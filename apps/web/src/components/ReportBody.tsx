@@ -1,0 +1,202 @@
+import type { ReactNode } from "react";
+import Icon from "./Icon";
+import Panel from "./Panel";
+import ReportRail from "./ReportRail";
+import SeverityDonut from "./SeverityDonut";
+import SeverityChart from "./SeverityChart";
+import AttackCoverage from "./AttackCoverage";
+import FindingsExplorer, { type ExplorerFinding } from "./FindingsExplorer";
+import SeverityChip from "./SeverityChip";
+import { attackLabel, countByAttack, countBySeverity } from "./chart-theme";
+
+export interface ReportEvent {
+  ts: string;
+  agent: string;
+  level: string;
+  message: string;
+}
+
+/**
+ * The report layout, shared by the live scan and the demo so the two can never
+ * drift apart. Layout is a rail plus a single working column: summary numbers
+ * on the left, evidence and the fix list on the right, transcript collapsed
+ * until asked for.
+ */
+export default function ReportBody({
+  sourceName,
+  status,
+  riskScore,
+  summary,
+  error,
+  findings,
+  events,
+  live,
+  startedAt,
+  duration,
+  engine,
+  footer,
+}: {
+  sourceName: string;
+  status: string;
+  riskScore: number | null;
+  summary: string | null;
+  error: string | null;
+  findings: ExplorerFinding[];
+  events: ReportEvent[];
+  live: boolean;
+  startedAt?: string;
+  duration?: string;
+  engine?: string;
+  footer?: ReactNode;
+}) {
+  const sevCounts = countBySeverity(findings);
+  const attackCounts = countByAttack(findings);
+  const vectors = Object.keys(attackCounts).length;
+  const done = status === "done" || status === "failed";
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-[248px_minmax(0,1fr)]">
+      <ReportRail
+        sourceName={sourceName}
+        status={status}
+        riskScore={riskScore}
+        counts={sevCounts}
+        total={findings.length}
+        vectors={vectors}
+        live={live}
+        startedAt={startedAt}
+        duration={duration}
+        engine={engine}
+        index={[
+          { href: "#verdict", label: "verdict" },
+          { href: "#charts", label: "breakdown" },
+          { href: "#transcript", label: "transcript", count: events.length },
+          { href: "#findings", label: "findings", count: findings.length },
+        ]}
+      />
+
+      <div className="min-w-0 space-y-4">
+        {/* Verdict — one sentence, then the score. No paragraph dump. */}
+        <section className="panel" id="verdict" aria-live="polite">
+          <header className="panel-head">
+            <h2 className="panel-label">verdict</h2>
+            {riskScore != null && <SeverityChip score={riskScore} />}
+          </header>
+          <div className="p-4">
+            {status === "failed" ? (
+              <p className="text-[13.5px] leading-relaxed text-crit">
+                {error ?? "Something broke while scanning."}
+              </p>
+            ) : summary ? (
+              <p className="max-w-3xl text-[15px] leading-relaxed text-fog">{summary}</p>
+            ) : (
+              <p className="flex items-center gap-2 font-mono text-[12px] text-mist">
+                <span className="cursor-blink h-1.5 w-1.5 rounded-full bg-crit" />
+                scanning — findings appear as they&apos;re confirmed
+              </p>
+            )}
+
+            {findings.length > 0 && (
+              <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line pt-3">
+                {["critical", "high", "medium", "low", "info"]
+                  .filter((s) => (sevCounts[s] ?? 0) > 0)
+                  .map((s) => (
+                    <span key={s} className="flex items-baseline gap-1.5">
+                      <span className="num text-[15px]">
+                        {sevCounts[s]}
+                      </span>
+                      <span className="kicker">{s}</span>
+                    </span>
+                  ))}
+                <span className="ml-auto font-mono text-[11px] text-mist">
+                  {vectors} attack {vectors === 1 ? "vector" : "vectors"} exercised
+                </span>
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* Breakdown charts */}
+        <div className="grid gap-4 md:grid-cols-3" id="charts">
+          <Panel label="severity mix">
+            <SeverityDonut counts={sevCounts} />
+          </Panel>
+          <Panel label="severity counts">
+            <SeverityChart counts={sevCounts} />
+          </Panel>
+          <Panel label="attack coverage">
+            <AttackCoverage counts={attackCounts} />
+          </Panel>
+        </div>
+
+        {/* Transcript — collapsed once the scan is finished, open while live. */}
+        <details className="panel" id="transcript" open={live || !done}>
+          <summary className="panel-head cursor-pointer list-none">
+            <h2 className="panel-label">op transcript</h2>
+            <span className="flex items-center gap-3">
+              <span className="panel-meta">{events.length} events</span>
+              {live && (
+                <span className="font-mono text-[10.5px] text-crit">
+                  <span className="cursor-blink">●</span> LIVE
+                </span>
+              )}
+              <Icon name="chevron-down" size={13} className="text-mist" />
+            </span>
+          </summary>
+          <div className="max-h-80 overflow-y-auto p-3">
+            {events.length === 0 ? (
+              <p className="logline">
+                <span className="ts">--:--</span>
+                <span className="agent">SYSTEM</span>
+                <span className="msg text-mist">waiting for scanner output…</span>
+              </p>
+            ) : (
+              events.map((e, i) => (
+                <p key={i} className={`logline level-${e.level}`}>
+                  <span className="ts">{e.ts.slice(11, 19)}</span>
+                  <span className="agent">{e.agent}</span>
+                  <span className="msg">{e.message}</span>
+                </p>
+              ))
+            )}
+            {live && (
+              <p className="logline">
+                <span className="ts" />
+                <span className="agent" />
+                <span className="msg cursor-blink text-amber">▌</span>
+              </p>
+            )}
+          </div>
+        </details>
+
+        {/* Findings table — the payload */}
+        {findings.length > 0 ? (
+          <FindingsExplorer findings={findings} />
+        ) : (
+          done && (
+            <Panel label="findings">
+              <div className="flex items-center gap-3 py-2">
+                <Icon name="shield-check" size={20} className="text-ok" />
+                <div>
+                  <p className="font-display text-[14px] font-semibold">Nothing exploitable found</p>
+                  <p className="font-mono text-[11px] text-mist">
+                    every vector in the pack came back clean
+                  </p>
+                </div>
+              </div>
+            </Panel>
+          )
+        )}
+
+        {/* Which vectors were exercised but came back empty — honest coverage. */}
+        {done && findings.length > 0 && (
+          <p className="px-1 font-mono text-[10.5px] leading-relaxed text-mist">
+            Vectors run: {Object.keys(attackCounts).map(attackLabel).join(" · ")}
+          </p>
+        )}
+
+        {footer}
+      </div>
+    </div>
+  );
+}

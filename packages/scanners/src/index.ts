@@ -1,0 +1,93 @@
+import type { RawFinding } from "@vibesec/core";
+import { GitleaksScanner, regexSecretScanAvailable } from "./fallbacks.js";
+import { SemgrepScanner } from "./semgrep.js";
+import { DepsScanner } from "./deps.js";
+import { NucleiScanner } from "./nuclei.js";
+import { bootLiveTarget, killLiveTarget, type LiveTarget } from "./live-target.js";
+import type { Scanner } from "./types.js";
+
+export { NucleiScanner } from "./nuclei.js";
+export { bootLiveTarget, killLiveTarget } from "./live-target.js";
+export type { LiveTarget } from "./live-target.js";
+
+export interface ScannerRunResult {
+  raw: RawFinding[];
+  warnings: string[];
+  toolsUsed: string[];
+}
+
+/**
+ * Run every available deterministic scanner against the repo.
+ * - gitleaks: binary if present, otherwise the offline regex scanner
+ * - semgrep: binary only (skipped with a warning when absent)
+ * - deps: lockfile advisories (no binary needed)
+ */
+export async function runDeterministicScanners(
+  repoPath: string,
+  signal?: AbortSignal
+): Promise<ScannerRunResult> {
+  const scanners: Scanner[] = [
+    new GitleaksScanner(),
+    new SemgrepScanner(),
+    new DepsScanner(),
+  ];
+
+  const raw: RawFinding[] = [];
+  const warnings: string[] = [];
+  const toolsUsed: string[] = [];
+
+  for (const scanner of scanners) {
+    if (signal?.aborted) break;
+    const ok = await scanner.available().catch(() => false);
+    if (!ok) {
+      warnings.push(`${scanner.name}: unavailable, skipped`);
+      continue;
+    }
+    try {
+      const res = await scanner.run(repoPath, signal);
+      raw.push(...(res.raw as RawFinding[]));
+      warnings.push(...res.warnings);
+      toolsUsed.push(scanner.name);
+    } catch (err) {
+      warnings.push(`${scanner.name}: failed: ${String(err)}`);
+    }
+  }
+
+  // Offline secret fallback whenever the gitleaks binary didn't run.
+  if (!toolsUsed.includes("gitleaks") && !signal?.aborted) {
+    try {
+      const fallback = await regexSecretScanAvailable(repoPath, signal);
+      raw.push(...fallback);
+      if (fallback.length > 0) toolsUsed.push("regex-secret");
+    } catch (err) {
+      warnings.push(`regex-secret: failed: ${String(err)}`);
+    }
+  }
+
+  return { raw, warnings, toolsUsed };
+}
+
+/**
+ * Live DAST pass: boot the app and run Nuclei against it.
+ * Returns null when live DAST is disabled (ENABLE_LIVE_DAST!=1), the app
+ * can't boot, or the nuclei binary is missing — the pipeline treats that
+ * as "skipped", never as a failure.
+ */
+export async function runLiveDast(
+  repoPath: string,
+  signal?: AbortSignal
+): Promise<{ raw: RawFinding[]; warnings: string[]; toolsUsed: string[] } | null> {
+  const target: LiveTarget | null = await bootLiveTarget(repoPath);
+  if (!target) return null;
+  try {
+    const scanner = new NucleiScanner({ targetUrl: target.url });
+    const ok = await scanner.available().catch(() => false);
+    if (!ok) {
+      return { raw: [], warnings: ["nuclei: binary unavailable, live DAST skipped"], toolsUsed: [] };
+    }
+    const res = await scanner.attack(signal);
+    return { raw: res.raw, warnings: res.warnings, toolsUsed: res.raw.length > 0 ? ["nuclei"] : [] };
+  } finally {
+    killLiveTarget(target);
+  }
+}

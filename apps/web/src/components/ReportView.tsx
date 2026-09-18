@@ -1,0 +1,110 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import ReportBody, { type ReportEvent } from "./ReportBody";
+import type { ExplorerFinding } from "./FindingsExplorer";
+
+/**
+ * Live scan report. Owns the event-stream state and hands everything to the
+ * shared ReportBody so the live view and the demo render identically.
+ *
+ * Findings come from the summary endpoint once the scan finishes rather than
+ * being patched in from the stream: the stream carries progress events, the
+ * summary carries the report.
+ */
+export default function ReportView(props: {
+  scanId: string;
+  sourceName: string;
+  initialStatus: string;
+  initialRiskScore: number | null;
+  initialSummary: string | null;
+  initialError: string | null;
+  initialFindings: ExplorerFinding[];
+  startedAt?: string;
+  duration?: string;
+}) {
+  const [events, setEvents] = useState<ReportEvent[]>([]);
+  const [status, setStatus] = useState(props.initialStatus);
+  const [riskScore, setRiskScore] = useState<number | null>(props.initialRiskScore);
+  const [summary, setSummary] = useState<string | null>(props.initialSummary);
+  const [error, setError] = useState<string | null>(props.initialError);
+  const [findings, setFindings] = useState<ExplorerFinding[]>(props.initialFindings);
+  const [live, setLive] = useState(false);
+  const [duration, setDuration] = useState(props.duration);
+
+  const finished = status === "done" || status === "failed";
+
+  useEffect(() => {
+    if (finished) return;
+
+    const es = new EventSource(`/api/scans/${props.scanId}/events`);
+    setLive(true);
+
+    es.addEventListener("event", (e) => {
+      const ev = JSON.parse((e as MessageEvent).data) as ReportEvent;
+      setEvents((prev) => [...prev.slice(-400), ev]);
+    });
+
+    es.addEventListener("status", (e) => {
+      const d = JSON.parse((e as MessageEvent).data) as {
+        status: string;
+        riskScore?: number | null;
+        verdictSummary?: string | null;
+        error?: string | null;
+      };
+      if (d.riskScore != null) setRiskScore(d.riskScore);
+      if (d.verdictSummary) setSummary(d.verdictSummary);
+      if (d.error) setError(d.error);
+
+      if (d.status === "done" || d.status === "failed") {
+        setStatus(d.status);
+        es.close();
+        setLive(false);
+
+        void fetch(`/api/scan-summary/${props.scanId}`)
+          .then((r) => (r.ok ? r.json() : null))
+          .then(
+            (
+              data:
+                | {
+                    findings?: ExplorerFinding[];
+                    riskScore?: number;
+                    verdictSummary?: string;
+                    finishedAt?: string | null;
+                  }
+                | null
+            ) => {
+              if (!data) return;
+              if (data.findings) setFindings(data.findings);
+              if (data.riskScore != null) setRiskScore(data.riskScore);
+              if (data.verdictSummary) setSummary(data.verdictSummary);
+              setDuration((prev) => prev ?? "complete");
+            }
+          );
+      }
+    });
+
+    es.onerror = () => {
+      es.close();
+      setLive(false);
+    };
+
+    return () => es.close();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.scanId, finished]);
+
+  return (
+    <ReportBody
+      sourceName={props.sourceName}
+      status={status}
+      riskScore={riskScore}
+      summary={summary}
+      error={error}
+      findings={findings}
+      events={events}
+      live={live}
+      startedAt={props.startedAt}
+      duration={duration}
+    />
+  );
+}

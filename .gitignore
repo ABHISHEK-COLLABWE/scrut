@@ -1,0 +1,21 @@
+node_modules/
+.next/
+dist/
+build/
+data/
+*.tsbuildinfo
+coverage/
+.DS_Store
+prisma/migrations/dev/
+
+# Secrets — never commit. .env.example is the shareable template.
+.env
+.env.local
+.env*.local
+
+# Uploaded project archives (may contain other people's secrets)
+*.zip
+
+# Local tooling state: agent logs, a Chrome profile, and launchers that hardcode
+# absolute paths from this machine. None of it belongs in the repository.
+.freebuff/

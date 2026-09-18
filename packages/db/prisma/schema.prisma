@@ -1,0 +1,96 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../../node_modules/.prisma/client"
+  // `native` covers local development; the explicit Linux target is what makes
+  // the client work on Vercel, whose functions run on Amazon Linux (OpenSSL 3).
+  // Without it the deploy succeeds and then every query fails at runtime with
+  // "Query engine binary for current platform could not be found".
+  binaryTargets = ["native", "rhel-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+/// A scan of one uploaded project.
+///
+/// There is no account system: a browser gets an anonymous visitor id in an
+/// httpOnly cookie (see `apps/web/src/middleware.ts`) and `ownerId` is that id.
+/// It exists so reports are private to the browser that started them — scan ids
+/// are sequential-looking, so an unscoped read would be a trivially enumerable
+/// IDOR into someone else's source code and secrets.
+model Scan {
+  id             String      @id @default(cuid())
+  ownerId        String
+  status         String      @default("queued") // queued | running | done | failed
+  sourceName     String
+  /// How the project arrived: "zip" (single archive) or "folder" (many files,
+  /// zipped server-side so the worker only ever deals with one code path).
+  sourceKind     String      @default("zip")
+  /// The uploaded archive itself. Held here rather than on a shared filesystem
+  /// because the web and worker services do not share a volume on Railway.
+  archive        Bytes?
+  archiveBytes   Int?
+  riskScore      Int?
+  verdictSummary String?
+  stats          Json?
+  error          String?
+  createdAt      DateTime    @default(now())
+  startedAt      DateTime?
+  finishedAt     DateTime?
+  events         ScanEvent[]
+  findings       Finding[]
+
+  @@index([ownerId, createdAt])
+  @@index([status, createdAt])
+}
+
+model Finding {
+  id            String  @id @default(cuid())
+  scanId        String
+  scan          Scan    @relation(fields: [scanId], references: [id], onDelete: Cascade)
+  severity      String // critical | high | medium | low | info
+  title         String
+  /// Plain-English trio — the actual product. Written by the analyst when an
+  /// API key is configured, otherwise derived from the scanner evidence.
+  whatIsWrong   String?
+  whyItMatters  String?
+  howToFix      String?
+  attackType    String? // secret-leak | auth-bypass | sql-injection | ...
+  cwe           String?
+  path          String?
+  lines         String?
+  source        String // secrets | sast | deps | analyst
+  confidence    Int?
+  reasoning     String?
+  exploitPath   String?
+  remediation   String?
+  dedupeKey     String
+  disputed      Boolean @default(false)
+  disputeReason String?
+
+  @@unique([scanId, dedupeKey])
+  @@index([scanId, severity])
+}
+
+model ScanEvent {
+  id      String   @id @default(cuid())
+  scanId  String
+  scan    Scan     @relation(fields: [scanId], references: [id], onDelete: Cascade)
+  ts      DateTime @default(now())
+  agent   String // SYSTEM | SCANNER | RT-01 | BT-02 | JUDGE
+  level   String   @default("info") // info | warn | error | success
+  message String
+  meta    Json?
+
+  @@index([scanId, ts])
+}
+
+/// Kept for the paywall capture that follows the free scans.
+model WaitlistEntry {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  source    String   @default("paywall")
+  createdAt DateTime @default(now())
+}

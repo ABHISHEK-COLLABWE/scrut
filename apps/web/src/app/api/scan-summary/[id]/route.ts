@@ -1,0 +1,62 @@
+import { NextResponse } from "next/server";
+import { getScan } from "@/lib/scans";
+import { getVisitorId, ownsResource } from "@/lib/visitor";
+
+export const dynamic = "force-dynamic";
+
+/** Polled by the report UI while a scan runs, and used to refresh after a dispute. */
+export async function GET(
+  _req: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const { id } = await params;
+
+  // Same ownership guard as the event stream — a report is the visitor's
+  // private vulnerability data, not public content.
+  const visitorId = await getVisitorId();
+  const scan = await getScan(id);
+  if (!scan || !ownsResource(scan.ownerId, visitorId)) {
+    return NextResponse.json({ error: "not found" }, { status: 404 });
+  }
+
+  return NextResponse.json({
+    id: scan.id,
+    status: scan.status,
+    sourceName: scan.sourceName,
+    sourceKind: scan.sourceKind,
+    riskScore: scan.riskScore,
+    verdictSummary: scan.verdictSummary,
+    error: scan.error,
+    createdAt: scan.createdAt.toISOString(),
+    finishedAt: scan.finishedAt?.toISOString() ?? null,
+    // The report renders these fields directly, so omitting any of them would
+    // leave the client with findings it cannot display.
+    findings: scan.findings.map((f) => ({
+      id: f.id,
+      severity: f.severity,
+      title: f.title,
+      whatIsWrong: f.whatIsWrong,
+      whyItMatters: f.whyItMatters,
+      howToFix: f.howToFix,
+      attackType: f.attackType,
+      cwe: f.cwe,
+      path: f.path,
+      lines: f.lines,
+      source: f.source,
+      confidence: f.confidence,
+      reasoning: f.reasoning,
+      exploitPath: f.exploitPath,
+      remediation: f.remediation,
+      disputed: f.disputed,
+      disputeReason: f.disputeReason,
+    })),
+    stats: {
+      total: scan.findings.length,
+      critical: scan.findings.filter((f) => f.severity === "critical").length,
+      high: scan.findings.filter((f) => f.severity === "high").length,
+      medium: scan.findings.filter((f) => f.severity === "medium").length,
+      low: scan.findings.filter((f) => f.severity === "low").length,
+      info: scan.findings.filter((f) => f.severity === "info").length,
+    },
+  });
+}

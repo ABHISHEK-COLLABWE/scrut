@@ -1,0 +1,226 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { z } from "zod";
+import type { Finding, RawFinding, RepoMap } from "@vibesec/core";
+import {
+  BlueTeamAssessmentSchema,
+  JudgeReportSchema,
+  RedTeamOutputSchema,
+  SEVERITY_ORDER,
+  normalizeRaw,
+  riskScore,
+} from "@vibesec/core";
+import type { Analyst, AnalystContext, AnalystResult } from "./interface.js";
+import { RT_SYSTEM, BT_SYSTEM, JUDGE_SYSTEM } from "./prompts.js";
+import { chatJson } from "./openrouter.js";
+
+// ---------------------------------------------------------------------------
+// OpenRouter-backed analyst (production path)
+// ---------------------------------------------------------------------------
+
+export class OpenRouterAnalyst implements Analyst {
+  analystName = "openrouter";
+
+  constructor(
+    private readonly apiKey: string,
+    private readonly model: string
+  ) {}
+
+  async analyze(ctx: AnalystContext): Promise<AnalystResult> {
+    const { emit } = ctx;
+    const files = selectFilesForReview(ctx.repoMap);
+    const digest = await buildDigest(ctx.repoPath, files);
+    const detSummary = ctx.deterministicFindings
+      .slice(0, 30)
+      .map((f) => `- [${f.tool}/${f.severity}] ${f.title} ${f.path ?? ""}:${f.startLine ?? ""}`)
+      .join("\n");
+
+    emit({ agent: "SYSTEM", level: "info", message: `Analyst model: ${this.model}` });
+    emit({ agent: "RT-01", level: "info", message: "Reading repo digest and enumerating attack paths" });
+
+    const red = await chatJson({
+      apiKey: this.apiKey,
+      model: this.model,
+      system: RT_SYSTEM,
+      user: `REPO MAP:\n${JSON.stringify({ languages: ctx.repoMap.languages, frameworks: ctx.repoMap.frameworks, fileCount: ctx.repoMap.fileCount })}\n\nFILES:\n${digest}\n\nDETERMINISTIC SCANNER FINDINGS (context only):\n${detSummary || "(none)"}\n\nEnumerate attack paths.`,
+      schema: RedTeamOutputSchema,
+      maxTokens: 4000,
+      signal: ctx.signal,
+      onEvent: emit,
+      label: "RT-01",
+    });
+
+    emit({ agent: "RT-01", level: "success", message: `Proposed ${red.attackPaths.length} attack path(s)` });
+
+    let blue;
+    if (red.attackPaths.length === 0) {
+      blue = { assessments: [] };
+    } else {
+      emit({ agent: "BT-02", level: "info", message: "Verifying proposed attack paths against code" });
+      const bt = await chatJson({
+        apiKey: this.apiKey,
+        model: this.model,
+        system: BT_SYSTEM,
+        user: `FILES:\n${digest}\n\nCANDIDATE ATTACK PATHS:\n${JSON.stringify(red.attackPaths, null, 2)}\n\nAssess each path.`,
+        schema: z.object({ assessments: z.array(BlueTeamAssessmentSchema) }),
+        maxTokens: 4000,
+        signal: ctx.signal,
+        onEvent: emit,
+        label: "BT-02",
+      });
+      blue = bt;
+      const kept = bt.assessments.filter((a) => a.verdict !== "false-positive").length;
+      emit({
+        agent: "BT-02",
+        level: "success",
+        message: `Verified: ${kept} upheld, ${bt.assessments.length - kept} rejected as false positives`,
+      });
+    }
+
+    emit({ agent: "JUDGE", level: "info", message: "Consolidating findings and writing the verdict" });
+    const deterministicNormalized = ctx.deterministicFindings.map(normalizeRaw);
+    const judge = await chatJson({
+      apiKey: this.apiKey,
+      model: this.model,
+      system: JUDGE_SYSTEM,
+      user: `ATTACK PATHS:\n${JSON.stringify(red.attackPaths, null, 2)}\n\nBLUE TEAM ASSESSMENTS:\n${JSON.stringify(blue.assessments, null, 2)}\n\nDETERMINISTIC FINDINGS:\n${JSON.stringify(deterministicNormalized, null, 2)}\n\nProduce the final report.`,
+      schema: JudgeReportSchema,
+      maxTokens: 5000,
+      signal: ctx.signal,
+      onEvent: emit,
+      label: "JUDGE",
+    });
+
+    const findings = sortFindings(judge.findings);
+    const score = riskScore(findings);
+    emit({ agent: "JUDGE", level: "success", message: `Final report ready — risk score ${score}/100, ${findings.length} finding(s)` });
+
+    return { findings, verdictSummary: judge.verdictSummary, analystName: `${this.analystName}:${this.model}` };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Offline heuristic analyst (no API key) — so the pipeline always works
+// ---------------------------------------------------------------------------
+
+export class HeuristicAnalyst implements Analyst {
+  analystName = "heuristic";
+
+  async analyze(ctx: AnalystContext): Promise<AnalystResult> {
+    const { emit } = ctx;
+    emit({ agent: "SYSTEM", level: "info", message: "No OPENROUTER_API_KEY set — running built-in heuristic analyst" });
+    emit({ agent: "RT-01", level: "info", message: "Pattern-matching the repo for known AI-code failure modes" });
+
+    const findings: Finding[] = ctx.deterministicFindings.map((f) => {
+      const n = normalizeRaw(f);
+      return {
+        ...n,
+        reasoning: n.reasoning ?? undefined,
+        remediation:
+          n.remediation ??
+          "Review this finding and apply the standard fix for this vulnerability class.",
+      } as Finding;
+    });
+
+    // A few code-level heuristics for the classic vibe-code misses.
+    const suspicious: Array<{ re: RegExp; title: string; severity: Finding["severity"]; cwe: string; rem: string }> = [
+      { re: /cors\(\s*\{\s*origin\s*:\s*["']\*["']/, title: "CORS wildcard origin", severity: "high", cwe: "CWE-942", rem: "Restrict CORS to the origins you actually serve." },
+      { re: /app\.use\(\s*express\.static\([^)]*\)\s*\)/, title: "Static file serving — verify scope", severity: "medium", cwe: "CWE-22", rem: "Ensure the static root cannot expose sensitive files and is not the repo root." },
+      { re: /console\.error\([^)]*\)/, title: "Verbose error logging in request path", severity: "low", cwe: "CWE-209", rem: "Return generic errors to clients; log details server-side only." },
+    ];
+    for (const f of ctx.repoMap.files) {
+      if (!/\.(js|ts|tsx|jsx|mjs|cjs|py)$/.test(f.path)) continue;
+      let content: string;
+      try {
+        content = await readFile(join(ctx.repoPath, f.path), "utf8");
+      } catch {
+        continue;
+      }
+      const lines = content.split("\n");
+      for (const s of suspicious) {
+        for (let i = 0; i < lines.length; i++) {
+          if (s.re.test(lines[i]!)) {
+            findings.push({
+              severity: s.severity,
+              title: s.title,
+              cwe: s.cwe,
+              path: f.path,
+              lines: `${i + 1}`,
+              source: "analyst",
+              confidence: 55,
+              reasoning: "Matched a known risky pattern (offline heuristic; not AI-verified).",
+              exploitPath: null,
+              remediation: s.rem,
+              dedupeKey: `heur:${s.title}:${f.path}:${Math.floor(i / 5) * 5}`,
+            });
+            break; // one per file per pattern
+          }
+        }
+      }
+    }
+
+    emit({ agent: "BT-02", level: "info", message: "Offline mode: assessments skipped, deterministic findings kept as-is" });
+    emit({ agent: "JUDGE", level: "info", message: "Writing verdict from heuristics only" });
+
+    const sorted = sortFindings(findings);
+    const score = riskScore(sorted);
+    const crit = sorted.filter((f) => f.severity === "critical").length;
+    const high = sorted.filter((f) => f.severity === "high").length;
+    const verdictSummary =
+      sorted.length === 0
+        ? "No issues surfaced in offline mode. Note: the AI analyst was not used (no API key configured), so this is not a clean bill of health — add OPENROUTER_API_KEY for full analysis."
+        : `Offline heuristic scan found ${sorted.length} issue(s)${crit ? `, ${crit} critical` : ""}${high ? `, ${high} high` : ""}. The AI red team was not used (no API key), so treat this as a lower bound, not a verdict.`;
+    emit({ agent: "JUDGE", level: "success", message: `Heuristic report ready — risk score ${score}/100, ${sorted.length} finding(s)` });
+
+    return { findings: sorted, verdictSummary, analystName: this.analystName };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Shared helpers
+// ---------------------------------------------------------------------------
+
+function selectFilesForReview(map: RepoMap): string[] {
+  const priority = /\.(env|key|pem|sql|ya?ml|toml|json|env\.local)$/i;
+  const code = /\.(ts|tsx|js|jsx|mjs|cjs|py|rb|go|php)$/i;
+  const scored = map.files
+    .map((f) => {
+      let score = 0;
+      if (priority.test(f.path)) score += 5;
+      if (code.test(f.ext) || code.test(f.path)) score += 3;
+      if (f.isConfig) score += 2;
+      if (/(auth|login|admin|api|route|controller|middleware|user|payment|webhook|db|database|secret|config)/i.test(f.path)) score += 4;
+      if (/(test|spec|\.min\.|mock|fixture|example|sample)/i.test(f.path)) score -= 4;
+      return { path: f.path, score };
+    })
+    .filter((f) => f.score > 0)
+    .sort((a, b) => b.score - a.score);
+  const picked = scored.slice(0, 25).map((f) => f.path);
+  return picked;
+}
+
+async function buildDigest(repoPath: string, files: string[]): Promise<string> {
+  const chunks: string[] = [];
+  let budget = 60_000; // ~60KB of code context
+  for (const rel of files) {
+    if (budget <= 0) break;
+    let content: string;
+    try {
+      content = await readFile(join(repoPath, rel), "utf8");
+    } catch {
+      continue;
+    }
+    if (content.length > 12_000) content = content.slice(0, 12_000) + "\n... (truncated)";
+    budget -= content.length;
+    chunks.push(`--- FILE: ${rel} ---\n${content}`);
+  }
+  return chunks.join("\n\n");
+}
+
+function sortFindings(findings: Finding[]): Finding[] {
+  return [...findings].sort(
+    (a, b) =>
+      SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] ||
+      (b.confidence ?? 0) - (a.confidence ?? 0)
+  );
+}

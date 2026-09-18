@@ -1,0 +1,384 @@
+"use client";
+
+import { Fragment, useMemo, useState } from "react";
+import Icon, { ATTACK_ICON } from "./Icon";
+import { SEV_COLOR, SEV_LABEL, SEV_ORDER, attackLabel } from "./chart-theme";
+
+/**
+ * The findings table.
+ *
+ * This is the component that replaces the wall of prose. Instead of stacking
+ * three paragraphs per issue, every finding is one scannable row: severity,
+ * what it is, which vector, where in the code, and how sure we are. The
+ * narrative only appears when a row is opened, so the default view answers
+ * "how bad is it and what do I fix first?" at a glance.
+ */
+
+export interface ExplorerFinding {
+  id: string;
+  severity: string;
+  title: string;
+  whatIsWrong: string;
+  whyItMatters: string;
+  howToFix: string;
+  cwe: string | null;
+  path: string | null;
+  lines: string | null;
+  source: string;
+  confidence: number | null;
+  attackType: string;
+  exploitPath: string | null;
+  remediation: string | null;
+  disputed: boolean;
+}
+
+const CHIP: Record<string, string> = {
+  critical: "chip-critical",
+  high: "chip-high",
+  medium: "chip-medium",
+  low: "chip-low",
+  info: "chip-info",
+};
+
+type SortKey = "severity" | "confidence" | "vector";
+
+export default function FindingsExplorer({
+  findings,
+  lockSeverity = null,
+}: {
+  findings: ExplorerFinding[];
+  lockSeverity?: string | null;
+}) {
+  const [sev, setSev] = useState<string | null>(lockSeverity);
+  const [sort, setSort] = useState<SortKey>("severity");
+  const [open, setOpen] = useState<Set<string>>(new Set());
+
+  const counts = useMemo(() => {
+    const c: Record<string, number> = {};
+    for (const f of findings) c[f.severity] = (c[f.severity] ?? 0) + 1;
+    return c;
+  }, [findings]);
+
+  const rows = useMemo(() => {
+    const filtered = sev ? findings.filter((f) => f.severity === sev) : findings.slice();
+    return filtered.sort((a, b) => {
+      if (sort === "severity") {
+        const d = SEV_ORDER.indexOf(a.severity as never) - SEV_ORDER.indexOf(b.severity as never);
+        if (d !== 0) return d;
+        return (b.confidence ?? 0) - (a.confidence ?? 0);
+      }
+      if (sort === "confidence") return (b.confidence ?? 0) - (a.confidence ?? 0);
+      return attackLabel(a.attackType).localeCompare(attackLabel(b.attackType));
+    });
+  }, [findings, sev, sort]);
+
+  function toggle(id: string) {
+    setOpen((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  const filt = (key: string) => counts[key] ?? 0;
+
+  return (
+    <section className="panel" id="findings">
+      <header className="panel-head">
+        <h2 className="panel-label">Findings</h2>
+        <span className="panel-meta">
+          {rows.length}
+          {rows.length !== findings.length && ` of ${findings.length}`} shown
+        </span>
+      </header>
+
+      {/* Filters: severity is the axis people triage on, so it gets the
+          controls. Counts live on the chip, not in the label text. */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
+        <button
+          type="button"
+          className="filt"
+          aria-pressed={sev === null}
+          onClick={() => setSev(null)}
+        >
+          All
+          <span className="opacity-70">{findings.length}</span>
+        </button>
+        {SEV_ORDER.filter((s) => filt(s) > 0).map((s) => (
+          <button
+            key={s}
+            type="button"
+            className="filt"
+            aria-pressed={sev === s}
+            onClick={() => setSev(sev === s ? null : s)}
+          >
+            <span
+              className="inline-block h-2 w-2 rounded-[2px]"
+              style={{ background: SEV_COLOR[s] }}
+              aria-hidden="true"
+            />
+            {SEV_LABEL[s]}
+            <span className="opacity-70">{filt(s)}</span>
+          </button>
+        ))}
+
+        <label className="ml-auto flex items-center gap-2">
+          <span className="kicker">sort</span>
+          <select
+            className="input w-auto py-1 font-mono text-[11px]"
+            value={sort}
+            onChange={(e) => setSort(e.target.value as SortKey)}
+          >
+            <option value="severity">Severity</option>
+            <option value="confidence">Confidence</option>
+            <option value="vector">Vector</option>
+          </select>
+        </label>
+      </div>
+
+      {rows.length === 0 ? (
+        <p className="p-6 text-center font-mono text-[11.5px] text-mist">
+          No findings match this filter.
+        </p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="tbl">
+            <thead>
+              <tr>
+                <th scope="col">Sev</th>
+                <th scope="col">Finding</th>
+                {/* Vector and Location collapse below md: both are also shown in
+                    the expanded row, so nothing becomes unreachable on a
+                    phone — the table just stops needing a horizontal scroll. */}
+                <th scope="col" className="hidden md:table-cell">
+                  Vector
+                </th>
+                <th scope="col" className="hidden md:table-cell">
+                  Location
+                </th>
+                <th scope="col" className="col-num">
+                  Conf
+                </th>
+                <th scope="col" style={{ width: 40 }}>
+                  <span className="sr-only">Details</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((f) => {
+                const isOpen = open.has(f.id);
+                return (
+                  <Fragment key={f.id}>
+                    <tr className="data-row">
+                      <td>
+                        <span className={`chip ${CHIP[f.severity] ?? "chip-info"}`}>
+                          {f.severity.slice(0, 4)}
+                        </span>
+                      </td>
+                      <td>
+                        <button
+                          type="button"
+                          onClick={() => toggle(f.id)}
+                          className="flex items-start gap-2 text-left"
+                          aria-expanded={isOpen}
+                        >
+                          <Icon
+                            name={ATTACK_ICON[f.attackType] ?? "alert"}
+                            size={14}
+                            className="mt-0.5 shrink-0 text-mist"
+                          />
+                          <span className="font-medium text-fog hover:underline">
+                            {f.title}
+                          </span>
+                        </button>
+                      </td>
+                      <td className="hidden font-mono text-[11.5px] text-mist md:table-cell">
+                        <span className="block max-w-[150px] truncate">{attackLabel(f.attackType)}</span>
+                      </td>
+                      <td className="hidden font-mono text-[11.5px] text-mist md:table-cell">
+                        <span className="block max-w-[220px] truncate">
+                          {f.path}
+                          {f.lines ? `:${f.lines}` : ""}
+                        </span>
+                      </td>
+                      <td className="col-num">
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="cov-track inline-block w-8 align-middle">
+                            <span
+                              className="cov-fill block"
+                              style={{
+                                width: `${f.confidence ?? 0}%`,
+                                background: SEV_COLOR[f.severity] ?? "#47626F",
+                              }}
+                            />
+                          </span>
+                          {f.confidence != null ? `${f.confidence}%` : "—"}
+                        </span>
+                      </td>
+                      <td>
+                        <button
+                          type="button"
+                          onClick={() => toggle(f.id)}
+                          aria-expanded={isOpen}
+                          aria-label={isOpen ? `Hide details for ${f.title}` : `Show details for ${f.title}`}
+                          className="grid h-6 w-6 place-items-center rounded-[3px] border border-line text-mist transition-colors hover:border-fog hover:text-fog"
+                        >
+                          <Icon
+                            name="chevron-down"
+                            size={13}
+                            style={{ transform: isOpen ? "rotate(180deg)" : "none", transition: "transform 160ms ease" }}
+                          />
+                        </button>
+                      </td>
+                    </tr>
+
+                    {isOpen && (
+                      <tr>
+                        <td colSpan={6} className="bg-panel-2/70 px-4 py-4">
+                          <div className="grid gap-5 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+                            {/* Plain English — the app's niche, kept in one
+                                column and labelled so it reads as a brief. */}
+                            <div className="space-y-3">
+                              <div>
+                                <p className="kicker text-crit">What&apos;s wrong</p>
+                                <p className="mt-1 text-[13.5px] leading-relaxed text-fog">
+                                  {f.whatIsWrong}
+                                </p>
+                              </div>
+                              <div>
+                                <p className="kicker">Why it matters</p>
+                                <p className="mt-1 text-[13.5px] leading-relaxed text-mist">
+                                  {f.whyItMatters}
+                                </p>
+                              </div>
+                              <div className="rounded-[4px] border border-ok/35 bg-ok/6 p-3">
+                                <p className="kicker text-ok">How to fix it</p>
+                                <p className="mt-1 text-[13.5px] leading-relaxed text-fog">
+                                  {f.howToFix}
+                                </p>
+                                {f.remediation && (
+                                  <pre className="mt-2 overflow-x-auto rounded-[3px] border border-line bg-ink/70 p-2 font-mono text-[11.5px] text-fog">
+                                    {f.remediation}
+                                  </pre>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Machine facts, in a definition list so each value
+                                is labelled — no guessing which mono string is what. */}
+                            <dl className="h-fit rounded-[4px] border border-line bg-ink/50 p-3 text-[11.5px]">
+                              <Meta label="CWE" value={f.cwe} />
+                              <Meta label="Vector" value={attackLabel(f.attackType)} />
+                              <Meta label="Source" value={f.source} />
+                              <Meta
+                                label="File"
+                                value={f.path ? `${f.path}${f.lines ? `:${f.lines}` : ""}` : null}
+                              />
+                              <Meta
+                                label="Confidence"
+                                value={f.confidence != null ? `${f.confidence}%` : null}
+                              />
+                              <Meta label="Attack path" value={f.exploitPath} tone="crit" />
+                              <div className="mt-2 border-t border-line pt-2">
+                                <Dispute findingId={f.id} disputed={f.disputed} />
+                              </div>
+                            </dl>
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function Meta({
+  label,
+  value,
+  tone,
+}: {
+  label: string;
+  value: string | null;
+  tone?: "crit";
+}) {
+  if (!value) return null;
+  return (
+    <div className="flex gap-2 py-0.5">
+      <dt className="w-[86px] shrink-0 font-mono text-[10.5px] tracking-[0.08em] text-mist uppercase">
+        {label}
+      </dt>
+      <dd className={`min-w-0 flex-1 break-words font-mono ${tone === "crit" ? "text-crit" : "text-fog"}`}>
+        {value}
+      </dd>
+    </div>
+  );
+}
+
+function Dispute({ findingId, disputed }: { findingId: string; disputed: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [done, setDone] = useState(disputed);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  if (done) {
+    return <p className="font-mono text-[11px] text-mist">disputed — this trains the analyst</p>;
+  }
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        className="font-mono text-[11px] text-mist underline underline-offset-2 hover:text-fog"
+        onClick={() => setOpen(true)}
+      >
+        this finding is wrong
+      </button>
+    );
+  }
+
+  return (
+    <form
+      className="space-y-2"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setBusy(true);
+        const res = await fetch(`/api/findings/${findingId}/dispute`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ reason }),
+        }).catch(() => null);
+        setBusy(false);
+        if (res?.ok) setDone(true);
+      }}
+    >
+      <textarea
+        className="input min-h-16 font-mono text-[11.5px]"
+        placeholder="Why is this wrong?"
+        value={reason}
+        onChange={(e) => setReason(e.target.value)}
+        required
+        minLength={3}
+        aria-label="Reason this finding is wrong"
+      />
+      <div className="flex gap-2">
+        <button type="submit" className="btn btn-ghost px-2.5 py-1 text-[11px]" disabled={busy || reason.length < 3}>
+          {busy ? "Sending…" : "Submit"}
+        </button>
+        <button
+          type="button"
+          className="btn btn-ghost px-2.5 py-1 text-[11px]"
+          onClick={() => setOpen(false)}
+        >
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}

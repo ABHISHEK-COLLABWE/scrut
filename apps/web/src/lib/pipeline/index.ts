@@ -1,0 +1,247 @@
+import { mkdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  consolidateFindings,
+  enrichFinding,
+  heuristicVerdict,
+  normalizeRaw,
+  riskScore,
+  type Finding,
+} from "@vibesec/core";
+import { runDeterministicScanners, runLiveDast } from "@vibesec/scanners";
+import {
+  createAnalystFromEnv,
+  type AnalystContext,
+  type AnalystEvent,
+} from "@vibesec/analyst";
+import { prisma, type Prisma } from "@vibesec/db";
+import { extractZip } from "./extract.js";
+import { buildRepoMap } from "./repomap.js";
+
+/**
+ * The scan pipeline.
+ *
+ * This runs *inside the request* that accepted the upload (kicked off with
+ * `after()` once the response has gone out), not in a separate worker process.
+ * That is a deliberate consequence of the deploy target: Vercel is serverless,
+ * so there is no long-lived process to host a queue consumer, and no way to
+ * install the gitleaks/nuclei/semgrep binaries. The pipeline therefore relies on
+ * the pure-JavaScript scanners (entropy/regex secrets and lockfile advisories),
+ * and each unavailable tool is reported in the transcript as skipped rather than
+ * silently counted as a clean result.
+ *
+ * Everything durable goes to Postgres, which is also what the UI reads, so a
+ * scan survives the function being frozen or recycled mid-run: the report is
+ * rebuilt from stored rows, and the status poll in the event stream terminates
+ * clients when a scan can no longer progress.
+ */
+
+/**
+ * Scratch space for extraction.
+ *
+ * Defaults to the OS temp directory rather than a project-relative folder: the
+ * deployed filesystem is read-only apart from /tmp, so anything else fails at
+ * the first mkdir.
+ */
+const WORK_DIR = join(process.env.UPLOAD_DIR?.trim() || join(tmpdir(), "loopguard"), "work");
+
+export interface ScanJobData {
+  scanId: string;
+}
+
+type EmitFn = (
+  agent: string,
+  level: "info" | "warn" | "error" | "success",
+  message: string,
+  meta?: Record<string, unknown>
+) => void;
+
+export async function processScanJob(
+  jobData: ScanJobData,
+  signal?: AbortSignal
+): Promise<void> {
+  const { scanId } = jobData;
+  const workdir = join(WORK_DIR, scanId);
+  let zipPath: string | null = null;
+
+  // Every event goes straight to Postgres — that single write is both the live
+  // feed (the client polls for new rows) and the permanent transcript. There is
+  // no second transport to keep in sync.
+  const emit: EmitFn = (agent, level, message, meta) => {
+    void prisma.scanEvent
+      .create({
+        data: {
+          scanId,
+          agent,
+          level,
+          message,
+          meta: meta === undefined ? undefined : (meta as Prisma.InputJsonValue),
+        },
+      })
+      .catch(() => {});
+  };
+
+  try {
+    const scan = await prisma.scan.findUnique({
+      where: { id: scanId },
+      select: { id: true, sourceName: true, archive: true, status: true },
+    });
+    if (!scan) throw new Error("scan row not found");
+    if (!scan.archive) throw new Error("scan has no uploaded archive to scan");
+
+    await prisma.scan.update({
+      where: { id: scanId },
+      data: { status: "running", startedAt: new Date() },
+    });
+    emit("SYSTEM", "info", `Scan of ${scan.sourceName} started`);
+
+    // 1. Materialise the archive the web service stored on the row.
+    await mkdir(WORK_DIR, { recursive: true });
+    zipPath = join(WORK_DIR, `${scanId}.zip`);
+    await writeFile(zipPath, Buffer.from(scan.archive));
+
+    // 2. Extract (zip-slip and decompression-bomb hardened).
+    const { files } = await extractZip(zipPath, workdir, signal);
+    emit("SCANNER", "info", `Extracted ${files} files`);
+
+    // 3. Repo map
+    const repoMap = await buildRepoMap(workdir);
+    if (repoMap.fileCount === 0) {
+      throw new Error("no files found after extraction — is this a valid project archive?");
+    }
+    emit(
+      "SYSTEM",
+      "info",
+      `Repo mapped: ${repoMap.fileCount} files · ${repoMap.languages.join(", ") || "unknown languages"}${repoMap.frameworks.length ? ` · ${repoMap.frameworks.join(", ")}` : ""}`
+    );
+
+    // 4. Deterministic pass
+    emit("SCANNER", "info", "Deterministic pass starting: secrets, SAST, dependency advisories");
+    const scanRes = await runDeterministicScanners(workdir, signal);
+    for (const w of scanRes.warnings) emit("SCANNER", "warn", w);
+    emit(
+      "SCANNER",
+      "success",
+      `Deterministic pass done: ${scanRes.raw.length} raw finding(s) via ${scanRes.toolsUsed.join(", ") || "no tools"}`
+    );
+
+    // 4.5 Live DAST pass (opt-in): boot the app, attack it with Nuclei
+    if (process.env.ENABLE_LIVE_DAST === "1") {
+      emit("RT-01", "info", "Live DAST: booting your app and attacking the running instance");
+      try {
+        const dast = await runLiveDast(workdir, signal);
+        if (dast) {
+          for (const w of dast.warnings) emit("RT-01", "warn", w);
+          if (dast.raw.length > 0) {
+            emit("RT-01", "error", `Live attacks landed: ${dast.raw.length} confirmed exploit(s) against the running app`);
+            scanRes.raw.push(...dast.raw);
+            scanRes.toolsUsed.push("nuclei");
+          } else {
+            emit("RT-01", "success", "Live DAST done: no exploitable hits from the template pack");
+          }
+        } else {
+          emit("RT-01", "info", "App not bootable in sandbox — static analysis only");
+        }
+      } catch (err) {
+        emit("RT-01", "warn", `Live DAST skipped: ${String(err).slice(0, 120)}`);
+      }
+    }
+
+    // 5. Analyst (buddy-agent pentest loop, RT/BT/Judge pipeline, or offline heuristics)
+    const analyst = createAnalystFromEnv();
+    const analystCtx: AnalystContext = {
+      repoPath: workdir,
+      repoMap,
+      deterministicFindings: scanRes.raw,
+      emit: (e: AnalystEvent) => emit(e.agent, e.level, e.message, e.meta),
+      signal,
+    };
+    emit("SYSTEM", "info", `Analyst starting: ${analyst.analystName}`);
+    const analystRes = await analyst.analyze(analystCtx);
+
+    // 6. Consolidate, then make every finding readable. The plain-English layer
+    // runs here rather than in the analyst so findings from the deterministic
+    // scanners get the same treatment as the AI's — the report cannot contain a
+    // row that is only a CWE and a file path.
+    const finalFindings = dedupeFindings(
+      consolidateFindings(scanRes.raw.map(normalizeRaw), analystRes.findings)
+    ).map((f) => enrichFinding(f));
+    const score = riskScore(finalFindings);
+
+    const verdict =
+      analystRes.verdictSummary?.trim() || heuristicVerdict(finalFindings, score);
+
+    await prisma.$transaction([
+      prisma.finding.deleteMany({ where: { scanId } }),
+      prisma.finding.createMany({
+        data: finalFindings.map((f) => ({
+          scanId,
+          severity: f.severity,
+          title: f.title,
+          whatIsWrong: f.whatIsWrong ?? null,
+          whyItMatters: f.whyItMatters ?? null,
+          howToFix: f.howToFix ?? null,
+          attackType: f.attackType ?? null,
+          cwe: f.cwe ?? null,
+          path: f.path ?? null,
+          lines: f.lines ?? null,
+          source: f.source,
+          confidence: f.confidence ?? null,
+          reasoning: f.reasoning ?? null,
+          exploitPath: f.exploitPath ?? null,
+          remediation: f.remediation ?? null,
+          dedupeKey: f.dedupeKey,
+        })),
+      }),
+      prisma.scan.update({
+        where: { id: scanId },
+        data: {
+          status: "done",
+          riskScore: score,
+          verdictSummary: verdict,
+          stats: {
+            files: repoMap.fileCount,
+            languages: repoMap.languages,
+            frameworks: repoMap.frameworks,
+            toolsUsed: scanRes.toolsUsed,
+            analyst: analystRes.analystName,
+            findingCount: finalFindings.length,
+          },
+          finishedAt: new Date(),
+        },
+      }),
+    ]);
+
+    emit("JUDGE", "success", `Verdict ready — risk score ${score}/100, ${finalFindings.length} finding(s)`);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error(`[scan ${scanId}] failed:`, message);
+    emit("SYSTEM", "error", `Scan failed: ${message.slice(0, 300)}`);
+    await prisma.scan
+      .update({
+        where: { id: scanId },
+        data: { status: "failed", error: message.slice(0, 500), finishedAt: new Date() },
+      })
+      .catch((dbErr) => console.error("[scan] failed to record failure", dbErr));
+  } finally {
+    // The uploaded code is only needed while the scan runs, and keeping a copy
+    // of someone's source (and its secrets) past that point is a liability.
+    if (zipPath) await rm(zipPath, { force: true }).catch(() => {});
+    await rm(workdir, { recursive: true, force: true }).catch(() => {});
+    await prisma.scan
+      .updateMany({ where: { id: scanId }, data: { archive: null } })
+      .catch(() => {});
+  }
+}
+
+function dedupeFindings(fs: Finding[]): Finding[] {
+  const seen = new Set<string>();
+  const out: Finding[] = [];
+  for (const f of fs) {
+    if (seen.has(f.dedupeKey)) continue;
+    seen.add(f.dedupeKey);
+    out.push(f);
+  }
+  return out;
+}
