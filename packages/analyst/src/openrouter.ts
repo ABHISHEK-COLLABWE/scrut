@@ -229,6 +229,17 @@ export async function chatJson<T>(opts: {
           model,
           max_tokens: maxTokens,
           temperature,
+          // Hybrid reasoning models (deepseek-v4 among them) can spend the
+          // ENTIRE max_tokens budget on invisible reasoning tokens and emit no
+          // answer at all — reproduced live: an attack-path call returned
+          // finish_reason=length with 1200/1200 reasoning tokens and empty
+          // content, exactly on the open-ended "think like an attacker" prompts
+          // that define the red team. Closed tasks ("assess this") never
+          // triggered it, which is why only the red team ever stalled. This
+          // pipeline needs the structured answer, not the essay, so reasoning
+          // is explicitly off; the provider ignores softer knobs like
+          // reasoning.effort here, so a hard disable is the only reliable form.
+          reasoning: { enabled: false },
           messages: [
             { role: "system", content: system + (repair ? REPAIR_SUFFIX : "") },
             { role: "user", content: user },
