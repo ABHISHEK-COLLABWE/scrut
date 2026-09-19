@@ -1,0 +1,62 @@
+name: CI
+
+# A security product shipping a known-vulnerable dependency is the kind of thing
+# that ends an argument. The audit step below is a gate, not a report: it fails
+# the build, because a warning nobody reads on a green run is not a control.
+#
+# This suite ran 10 advisories (1 critical) before it existed, all of them
+# invisible locally because nothing ever checked.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          # vitest 5 requires ^22.12.0; the app itself only needs >=20.
+          node-version: "22"
+          cache: npm
+
+      # `npm ci` rather than `npm install`: it installs exactly the lockfile and
+      # fails if package.json and the lockfile disagree, which is what makes the
+      # audit result below meaningful.
+      - name: Install
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build
+        env:
+          # Only needed to satisfy Prisma's client generation at build time; the
+          # build does not connect to a database.
+          DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+
+      - name: Audit dependencies
+        run: npm audit --audit-level=high
+
+      # Fails when a model in the shipped chain no longer exists on OpenRouter.
+      # That is not hypothetical: this project's default model was retired out
+      # from under it, and because the analyst runs inside the scan's try block,
+      # the first person to add an API key would have found every scan failing.
+      # The check skips itself when the catalogue is unreachable, so a network
+      # problem does not redden the build — only a genuine retirement does.
+      - name: Check the model chain against OpenRouter
+        run: npm run verify:ai
