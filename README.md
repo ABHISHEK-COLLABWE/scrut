@@ -125,6 +125,40 @@ Notes that matter for this target:
   functions run on Amazon Linux. Without it the deploy succeeds and then every
   query fails with "Query engine binary for current platform could not be found".
 
+## Keeping a free-tier database awake
+
+Supabase pauses a free project after 7 days with no activity, and Neon suspends an
+idle one. A paused database takes the live site down *silently*: every page that
+reads scan data starts returning 500 until someone restores it by hand.
+
+`GET /api/health` runs `SELECT 1` through Prisma, so a request to it is a real
+database connection — exactly the activity those providers count. Two schedulers
+hit it, deliberately overlapping:
+
+| Scheduler | Cadence | Why it exists |
+| --- | --- | --- |
+| `apps/web/vercel.json` cron | once a day | runs regardless of repository activity |
+| `.github/workflows/keepalive.yml` | every 30 minutes | surfaces an outage within the hour instead of via a user |
+
+Each covers the other's failure mode: GitHub disables scheduled workflows after 60
+days without repository activity, and Vercel's Hobby plan caps crons at once per
+day — an expression like `*/30 * * * *` **fails the deploy** with *"Hobby accounts
+are limited to daily cron jobs"*. A daily ping is already seven times more margin
+than the 7-day pause threshold needs.
+
+Two placement details that are easy to get wrong:
+
+- `vercel.json` belongs in `apps/web/`, **not** the repository root. Vercel reads
+  project configuration from the configured Root Directory; at the root the file
+  is silently ignored and no cron is ever registered.
+- The GitHub workflow stays at the repository root, because that is the only place
+  GitHub looks.
+
+The cadence is 30 minutes rather than 15 because GitHub bills each run rounded up
+to a whole minute: at 15 minutes that is ~2,880 minutes/month against the 2,000 a
+private repository gets, while 30 minutes fits in ~1,440. For tighter monitoring
+with alerting, a free uptime service checking every 5 minutes is the better tool.
+
 ## Safety notes
 
 - Zip extraction is hardened (path traversal, entry count, uncompressed and
