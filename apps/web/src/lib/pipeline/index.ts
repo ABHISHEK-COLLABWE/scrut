@@ -14,6 +14,7 @@ import {
   createAnalystFromEnv,
   type AnalystContext,
   type AnalystEvent,
+  type AnalystResult,
 } from "@vibesec/analyst";
 import { prisma, type Prisma } from "@vibesec/db";
 import { extractZip } from "./extract.js";
@@ -172,16 +173,54 @@ export async function processScanJob(
     }
 
     // 5. Analyst (buddy-agent pentest loop, RT/BT/Judge pipeline, or offline heuristics)
+    //
+    // The AI phase gets a bounded slice of this function's lifetime. Without a
+    // deadline, one slow free model turns the platform's 60s cap into a scan
+    // that never finishes: the invocation is killed, the row stays "running"
+    // forever, the user's trial is burned, and nothing is reported. With one,
+    // whatever the models produced in time still counts, and the scan
+    // finalizes on the deterministic findings instead of hanging.
     const analyst = createAnalystFromEnv();
+    const aiBudgetMs = Number(process.env.AI_BUDGET_MS ?? 45_000);
+    const aiSignal = AbortSignal.any(
+      [signal, AbortSignal.timeout(aiBudgetMs)].filter(
+        (s): s is AbortSignal => s !== undefined
+      )
+    );
     const analystCtx: AnalystContext = {
       repoPath: workdir,
       repoMap,
       deterministicFindings: scanRes.raw,
       emit: (e: AnalystEvent) => emit(e.agent, e.level, e.message, e.meta),
-      signal,
+      signal: aiSignal,
     };
     emit("SYSTEM", "info", `Analyst starting: ${analyst.analystName}`);
-    const analystRes = await analyst.analyze(analystCtx);
+    let analystRes: AnalystResult;
+    try {
+      analystRes = await analyst.analyze(analystCtx);
+    } catch (err) {
+      const isAbort =
+        err instanceof Error &&
+        (err.name === "AbortError" ||
+          err.name === "TimeoutError" ||
+          /abort/i.test(err.message));
+      // Only a deadline abort converts to a partial result; an explicit
+      // cancellation (or any other failure) still fails the scan loudly.
+      if (isAbort && aiSignal.aborted && !signal?.aborted) {
+        emit(
+          "SYSTEM",
+          "warn",
+          `AI phase hit its ${Math.round(aiBudgetMs / 1000)}s budget — finalizing with the deterministic findings and whatever the models reported in time`
+        );
+        analystRes = {
+          findings: [],
+          verdictSummary: "",
+          analystName: `${analyst.analystName} (deadline)`,
+        };
+      } else {
+        throw err;
+      }
+    }
 
     // 6. Consolidate, then make every finding readable. The plain-English layer
     // runs here rather than in the analyst so findings from the deterministic
