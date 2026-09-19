@@ -1,12 +1,14 @@
 import type { RawFinding } from "@vibesec/core";
 import { GitleaksScanner, regexSecretScanAvailable } from "./fallbacks.js";
 import { SemgrepScanner } from "./semgrep.js";
+import { EslintSastScanner } from "./eslint-sast.js";
 import { DepsScanner } from "./deps.js";
 import { NucleiScanner } from "./nuclei.js";
 import { bootLiveTarget, killLiveTarget, type LiveTarget } from "./live-target.js";
 import type { Scanner } from "./types.js";
 
 export { NucleiScanner } from "./nuclei.js";
+export { EslintSastScanner } from "./eslint-sast.js";
 export { bootLiveTarget, killLiveTarget } from "./live-target.js";
 export type { LiveTarget } from "./live-target.js";
 
@@ -20,6 +22,8 @@ export interface ScannerRunResult {
  * Run every available deterministic scanner against the repo.
  * - gitleaks: binary if present, otherwise the offline regex scanner
  * - semgrep: binary only (skipped with a warning when absent)
+ * - eslint-security: OSS security rules through ESLint's Node API — no binary,
+ *   so this is the SAST that actually runs on serverless
  * - deps: lockfile advisories (no binary needed)
  */
 export async function runDeterministicScanners(
@@ -29,6 +33,7 @@ export async function runDeterministicScanners(
   const scanners: Scanner[] = [
     new GitleaksScanner(),
     new SemgrepScanner(),
+    new EslintSastScanner(),
     new DepsScanner(),
   ];
 
