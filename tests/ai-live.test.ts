@@ -25,6 +25,8 @@ import {
   fetchKeyStatus,
   resetModelCooldowns,
 } from "../packages/analyst/src/openrouter.js";
+import { clearModelCache, listFreeModels } from "../packages/analyst/src/models.js";
+import { resolveRedTeamPanel } from "../packages/analyst/src/red-team.js";
 import {
   RT_SYSTEM,
   BT_SYSTEM,
@@ -106,6 +108,30 @@ describe.skipIf(!LIVE)("AI verification", () => {
         `Retired model ids in DEFAULT_MODEL_CHAIN: ${missing.join(", ")}. ` +
           `Replace them in packages/analyst/src/openrouter.ts with ids from the live catalogue.`
       ).toEqual([]);
+    },
+    CALL_TIMEOUT
+  );
+
+  it(
+    "discovers a ranked free-model pool from the live catalogue",
+    async () => {
+      // No key needed: the catalogue is public. This is the real discovery code
+      // against the real endpoint, so it answers "what would the panel actually
+      // run?" rather than what a fixture says it should.
+      clearModelCache();
+      const pool = await listFreeModels();
+      console.log(`  discovered ${pool.length} usable free model(s):`);
+      for (const m of pool) {
+        console.log(
+          `    ${(m.codingIndex ?? 0).toFixed(1).padStart(5)}  ctx=${String(m.contextLength).padStart(9)}  ${m.id}`
+        );
+      }
+      const panel = await resolveRedTeamPanel({});
+      console.log(`  panel size ${panel.length} -> ${panel.join(", ")}`);
+      expect(pool.length).toBeGreaterThan(0);
+      expect(panel.length).toBeGreaterThan(0);
+      // The panel must be drawn from the pool, not from a stale fallback.
+      for (const id of panel) expect(pool.map((m) => m.id)).toContain(id);
     },
     CALL_TIMEOUT
   );
