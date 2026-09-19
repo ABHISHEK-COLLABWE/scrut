@@ -11,11 +11,12 @@ export {
   extractJson,
   OpenRouterError,
   usageNote,
+  fetchKeyStatus,
   DEFAULT_MODEL_CHAIN,
   makeChainResolver,
   resetModelCooldowns,
 } from "./openrouter.js";
-export type { ChatJsonResult, Role } from "./openrouter.js";
+export type { ChatJsonResult, KeyStatus, Role } from "./openrouter.js";
 
 /**
  * Pick the analyst implementation from env:

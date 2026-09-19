@@ -381,6 +381,58 @@ export function extractJson(text: string): unknown {
   throw new Error("unbalanced JSON in model reply");
 }
 
+export interface KeyStatus {
+  label: string;
+  /** False once the account has ever purchased credits. */
+  isFreeTier: boolean;
+  /** Free-model requests allowed per UTC day. Null when the account has no cap. */
+  freeDailyLimit: number | null;
+  freeDailyUsed: number | null;
+  freeDailyRemaining: number | null;
+  usageUsd: number | null;
+}
+
+/**
+ * Read the account's own rate-limit state instead of guessing it.
+ *
+ * Free-model allowances are the binding constraint on this product's AI spend:
+ * a buddy-mode scan costs roughly (recon turns + 3) requests, and if the daily
+ * allowance runs out the analyst falls through the chain to the offline
+ * heuristic — which still produces a report, so the exhaustion is otherwise
+ * invisible. Reading the real numbers from the API is the only honest way to
+ * plan capacity, and the numbers are not ours to hardcode.
+ */
+export async function fetchKeyStatus(apiKey: string): Promise<KeyStatus> {
+  const res = await fetch("https://openrouter.ai/api/v1/key", {
+    headers: { Authorization: `Bearer ${apiKey}` },
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    throw new OpenRouterError(
+      `openrouter /api/v1/key ${res.status}: ${body.slice(0, 200) || res.statusText}`,
+      res.status
+    );
+  }
+  const { data } = (await res.json()) as {
+    data?: {
+      label?: string;
+      is_free_tier?: boolean;
+      usage?: number;
+      free_model_daily_requests?: { used?: number; limit?: number; remaining?: number };
+    };
+  };
+  const free = data?.free_model_daily_requests;
+  return {
+    label: data?.label ?? "(unnamed)",
+    isFreeTier: data?.is_free_tier ?? false,
+    freeDailyLimit: free?.limit ?? null,
+    freeDailyUsed: free?.used ?? null,
+    freeDailyRemaining: free?.remaining ?? null,
+    usageUsd: data?.usage ?? null,
+  };
+}
+
 /** One-line cost/effort note for the transcript, so spend is visible while it happens. */
 export function usageNote(usage?: Usage): string {
   if (!usage?.total_tokens) return "";

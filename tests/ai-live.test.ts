@@ -22,6 +22,7 @@ import {
 import {
   DEFAULT_MODEL_CHAIN,
   chatJson,
+  fetchKeyStatus,
   resetModelCooldowns,
 } from "../packages/analyst/src/openrouter.js";
 import {
@@ -110,6 +111,32 @@ describe.skipIf(!LIVE)("AI verification", () => {
   );
 
   describe.skipIf(!KEY)("models", () => {
+    it(
+      "the key is valid and has free-model allowance left today",
+      async () => {
+        // Also the budget check: the AI layer's binding constraint is the
+        // per-account free-model allowance, not money. Exhausting it makes the
+        // analyst fall through to the offline heuristics while scans keep
+        // completing, so the remaining count belongs in the transcript.
+        const status = await fetchKeyStatus(KEY!);
+        const perScan = (Number(process.env.BUDDY_MAX_TURNS) || 8) + 3;
+        console.log(`  key "${status.label}" — free tier: ${status.isFreeTier}`);
+        console.log(
+          `  free-model requests today: ${status.freeDailyUsed ?? "?"} used of ${status.freeDailyLimit ?? "unlimited"}` +
+            (status.freeDailyRemaining !== null ? ` (${status.freeDailyRemaining} left)` : "")
+        );
+        console.log(`  this harness spends ~6 more; a real scan costs ~${perScan} in ${process.env.ANALYST_MODE ?? "buddy"} mode`);
+        if (status.freeDailyRemaining !== null && status.freeDailyLimit !== null) {
+          const scans = Math.floor(status.freeDailyRemaining / perScan);
+          console.log(`  allowance left ≈ ${scans} scan(s) at this setting`);
+          expect
+            .soft(status.freeDailyRemaining, "no free-model requests left today")
+            .toBeGreaterThan(0);
+        }
+      },
+      CALL_TIMEOUT
+    );
+
     it(
       "recon chooses a valid tool call",
       async () => {

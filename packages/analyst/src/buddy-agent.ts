@@ -24,7 +24,15 @@ import { chatJson, makeChainResolver, usageNote, type Role } from "./openrouter.
 // pipeline owns the sandbox and safety rails.
 // ---------------------------------------------------------------------------
 
-const MAX_TURNS = 8;
+/**
+ * Recon turns before the loop is forced to wrap up.
+ *
+ * Configurable because it is the single biggest lever on API spend: a scan costs
+ * (turns + 3) model calls, and free-tier allowances are per account, not per
+ * scan. Dropping this to 4 takes a scan from ~11 calls to ~7 without losing the
+ * RT/BT/judge stages, which are the ones that produce the report.
+ */
+const MAX_TURNS = Math.min(Math.max(Number(process.env.BUDDY_MAX_TURNS) || 8, 1), 20);
 
 const AgentStepSchema = z.object({
   thought: z.string().max(400),
@@ -50,7 +58,7 @@ export class BuddyAgentAnalyst implements Analyst {
     emit({
       agent: "SYSTEM",
       level: "info",
-      message: `buddy-agent online — autonomous attack loop, max ${MAX_TURNS} turns, recon chain: ${this.chain("recon").join(" → ")}`,
+      message: `buddy-agent online — autonomous attack loop, max ${MAX_TURNS} turns (≈${MAX_TURNS + 3} model calls per scan), recon chain: ${this.chain("recon").join(" → ")}`,
     });
     const served = new Set<string>();
 
