@@ -7,7 +7,7 @@ import SeverityDonut from "@/components/SeverityDonut";
 import SeverityChart from "@/components/SeverityChart";
 import AttackCoverage from "@/components/AttackCoverage";
 import { SEV_COLOR, SEV_ORDER, attackLabel, countByAttack, countBySeverity } from "@/components/chart-theme";
-import { DEMO_FINDINGS, DEMO_RISK, DEMO_SUMMARY, DEMO_TARGET } from "@/lib/demo-data";
+import { DEMO_FINDINGS, DEMO_PANEL, DEMO_RISK, DEMO_SUMMARY, DEMO_TARGET } from "@/lib/demo-data";
 
 /**
  * Landing page.
@@ -18,7 +18,11 @@ import { DEMO_FINDINGS, DEMO_RISK, DEMO_SUMMARY, DEMO_TARGET } from "@/lib/demo-
  * customer sees after a scan. Copy is cut to labels.
  */
 
-const ENGINES = ["nuclei", "gitleaks", "semgrep", "npm-audit", "buddy-agent", "entropy"];
+// What the deployed pipeline actually executes. It previously named nuclei,
+// gitleaks and semgrep — all three need binaries a serverless function cannot
+// install, so on the site people are looking at they never ran. eslint-security
+// is the SAST that does, and the panel of models was the one engine missing.
+const ENGINES = ["eslint-security", "npm-audit", "secret-entropy", "buddy-agent", "model-panel"];
 
 const STEPS = [
   {
@@ -220,6 +224,9 @@ export default async function Landing() {
                         Location
                       </th>
                       <th scope="col" className="col-num">
+                        Agreed
+                      </th>
+                      <th scope="col" className="col-num">
                         Conf
                       </th>
                     </tr>
@@ -240,6 +247,28 @@ export default async function Landing() {
                             {f.lines ? `:${f.lines}` : ""}
                           </span>
                         </td>
+                        <td className="col-num">
+                          {/* Agreement, not an average: the count of models that
+                              independently arrived at this finding. One model
+                              saying something is still worth reporting, so the
+                              uncorroborated case shows a bare number rather
+                              than a badge that would imply consensus. */}
+                          {(f.corroboration ?? 0) > 1 ? (
+                            <span
+                              className="inline-block rounded-[3px] border border-line px-1 font-mono text-[10px] leading-[15px] text-mist"
+                              title={`Independently reported by ${f.corroboration} of ${DEMO_PANEL.length} models`}
+                            >
+                              {f.corroboration}/{DEMO_PANEL.length}
+                            </span>
+                          ) : (
+                            <span
+                              className="font-mono text-[11px] text-mist"
+                              title="Reported by one model — nothing agreed with it"
+                            >
+                              1
+                            </span>
+                          )}
+                        </td>
                         <td className="col-num">{f.confidence}%</td>
                       </tr>
                     ))}
@@ -247,10 +276,18 @@ export default async function Landing() {
                 </table>
               </div>
               <div className="flex items-center justify-between gap-3 border-t border-line px-4 py-2.5">
-                <p className="flex items-center gap-2 font-mono text-[11px] text-mist">
-                  <Icon name="chevron-down" size={12} />
-                  every row expands to plain-English what / why / fix
-                </p>
+                <div className="flex flex-col gap-1 font-mono text-[11px] text-mist">
+                  <p className="flex items-center gap-2">
+                    <Icon name="chevron-down" size={12} />
+                    every row expands to plain-English what / why / fix
+                  </p>
+                  {/* A bare "4/4" means nothing to someone who has never met a
+                      model panel, and the whole point is that they can see the
+                      agreement. One line, in the same voice as the rest. */}
+                  <p>
+                    agreed = of {DEMO_PANEL.length} independent models, how many found it
+                  </p>
+                </div>
                 <Link href="/scan/demo" className="font-mono text-[11.5px] text-fog underline underline-offset-2">
                   see all {DEMO_FINDINGS.length}
                 </Link>
