@@ -6,6 +6,7 @@ import ReportBody, { type ReportEvent } from "@/components/ReportBody";
 import type { ExplorerFinding } from "@/components/FindingsExplorer";
 import {
   DEMO_FINDINGS,
+  DEMO_PANEL,
   DEMO_RISK,
   DEMO_STEPS,
   DEMO_SUMMARY,
@@ -83,6 +84,7 @@ export default function DemoScan() {
       findings={findings}
       events={events}
       live={!done}
+      panel={DEMO_PANEL}
       startedAt={new Date().toISOString().slice(11, 16)}
       duration={done ? "0m 12s" : undefined}
       engine="demo corpus"

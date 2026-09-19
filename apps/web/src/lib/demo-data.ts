@@ -10,6 +10,20 @@ import type { ExplorerFinding } from "@/components/FindingsExplorer";
 
 export const DEMO_TARGET = "my-lovable-app";
 export const DEMO_RISK = 87;
+
+/**
+ * The models that reviewed this report.
+ *
+ * The real, current free pool, in the order the discovery step ranks it — so
+ * the demo shows the panel the product would actually assemble, and the names a
+ * user sees here are the names they will see on their own report.
+ */
+export const DEMO_PANEL = [
+  "deepseek/deepseek-v4-flash-0731:free",
+  "qwen/qwen3.8-27b:free",
+  "google/gemma-4-31b-it:free",
+  "nvidia/nemotron-3-super-120b-a12b:free",
+];
 export const DEMO_SUMMARY =
   "Six exploitable issues, two of them urgent: anyone can delete your users, and your AWS key is in the source. Everything else is fixable in an afternoon.";
 
@@ -32,6 +46,10 @@ export const DEMO_FINDINGS: ExplorerFinding[] = [
     attackType: "auth-bypass",
     exploitPath: "POST /api/admin/delete-user → 200 OK, user deleted, no token required",
     remediation: "app.use('/api/admin', requireAuth, requireRole('admin'))",
+    // Unanimous: a route mounted with no auth middleware is the first thing any
+    // model notices, so this is what maximum agreement looks like in the UI.
+    models: DEMO_PANEL,
+    corroboration: 4,
     disputed: false,
   },
   {
@@ -52,6 +70,8 @@ export const DEMO_FINDINGS: ExplorerFinding[] = [
     attackType: "secret-leak",
     exploitPath: "read config.js → extract AWS_SECRET_ACCESS_KEY → use with any AWS CLI command",
     remediation: "const key = process.env.AWS_SECRET_ACCESS_KEY;",
+    models: DEMO_PANEL.slice(0, 3),
+    corroboration: 3,
     disputed: false,
   },
   {
@@ -71,6 +91,11 @@ export const DEMO_FINDINGS: ExplorerFinding[] = [
     attackType: "information-disclosure",
     exploitPath: "GET /api/users?id=broken → full stack trace and file paths returned",
     remediation: "app.set('env', 'production')",
+    // The interesting case: one model's claim, uncorroborated. It is still
+    // reported and still fixable — it just does not get the agreement badge, and
+    // the expanded row says so rather than implying the panel endorsed it.
+    models: [DEMO_PANEL[0]!],
+    corroboration: 1,
     disputed: false,
   },
   {
@@ -90,6 +115,8 @@ export const DEMO_FINDINGS: ExplorerFinding[] = [
     attackType: "denial-of-service",
     exploitPath: "100 req/s → event loop saturated → all users receive timeouts",
     remediation: "app.use(rateLimit({ windowMs: 60_000, max: 100 }))",
+    models: DEMO_PANEL.slice(0, 2),
+    corroboration: 2,
     disputed: false,
   },
   {
@@ -110,6 +137,8 @@ export const DEMO_FINDINGS: ExplorerFinding[] = [
     attackType: "sql-injection",
     exploitPath: "GET /api/users?id=1' OR '1'='1 → returns all 847 records",
     remediation: "db.query('SELECT * FROM users WHERE id = $1', [userId])",
+    models: [DEMO_PANEL[0]!, DEMO_PANEL[1]!, DEMO_PANEL[2]!],
+    corroboration: 3,
     disputed: false,
   },
   {
@@ -130,6 +159,8 @@ export const DEMO_FINDINGS: ExplorerFinding[] = [
     attackType: "cross-site-scripting",
     exploitPath: "POST a comment containing <script> → executes for every viewer",
     remediation: "el.textContent = comment; // not el.innerHTML",
+    models: [DEMO_PANEL[3]!],
+    corroboration: 1,
     disputed: false,
   },
 ];
@@ -139,8 +170,12 @@ export const DEMO_STEPS: Array<{ agent: string; level: string; message: string; 
   { agent: "SYSTEM", level: "info", message: "target acquired: demo-vulnerable-app.zip (47 files)", wait: 500 },
   { agent: "SCANNER", level: "info", message: "repo mapped: 47 files · javascript, ejs · express", wait: 700 },
   { agent: "SCANNER", level: "warn", message: "gitleaks: hardcoded AWS key in config.js:5", wait: 900 },
-  { agent: "SCANNER", level: "warn", message: "semgrep: sql injection db.js:15 · xss views/profile.ejs:22", wait: 900 },
+  // eslint-security, not semgrep: semgrep needs a binary that a serverless
+  // function cannot install, so this is the SAST that actually runs.
+  { agent: "SCANNER", level: "warn", message: "eslint-security: sql injection db.js:15 · xss views/profile.ejs:22", wait: 900 },
+  { agent: "SCANNER", level: "error", message: "eslint-security: code execution via eval server.js:61", wait: 800 },
   { agent: "SCANNER", level: "warn", message: "dependency audit: 3 packages with known advisories", wait: 700 },
+  { agent: "RT-01", level: "info", message: `enumerating attack paths across ${DEMO_PANEL.length} independent models: ${DEMO_PANEL.map((m) => m.split("/")[1]?.split(":")[0] ?? m).join(", ")}`, wait: 900 },
   { agent: "RT-01", level: "info", message: "attack surface: 8 routes, 2 modules, 1 config", wait: 900 },
   { agent: "RT-01", level: "info", message: "probing /api/admin/delete-user without credentials…", wait: 800 },
   { agent: "RT-01", level: "error", message: "confirmed: 200 OK — user deleted, no token required", wait: 700 },
@@ -150,5 +185,6 @@ export const DEMO_STEPS: Array<{ agent: string; level: string; message: string; 
   { agent: "RT-01", level: "error", message: "injection returned all 847 user records", wait: 700 },
   { agent: "BT-02", level: "info", message: "adversarially verifying 13 proposed attack paths…", wait: 1000 },
   { agent: "BT-02", level: "success", message: "6 upheld as exploitable · 7 rejected as false positives", wait: 700 },
+  { agent: "JUDGE", level: "info", message: "3 findings independently reported by more than one model", wait: 600 },
   { agent: "JUDGE", level: "success", message: "verdict: 6 findings · risk 87/100 · 2 critical, 2 high, 2 medium", wait: 600 },
 ];
