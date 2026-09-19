@@ -5,14 +5,20 @@ import type { Finding, RawFinding, RepoMap } from "@vibesec/core";
 import {
   BlueTeamAssessmentSchema,
   JudgeReportSchema,
-  RedTeamOutputSchema,
   SEVERITY_ORDER,
   normalizeRaw,
   riskScore,
 } from "@vibesec/core";
 import type { Analyst, AnalystContext, AnalystResult } from "./interface.js";
-import { RT_SYSTEM, BT_SYSTEM, JUDGE_SYSTEM, untrusted } from "./prompts.js";
+import { BT_SYSTEM, JUDGE_SYSTEM, untrusted } from "./prompts.js";
 import { chatJson, makeChainResolver, usageNote, type Role } from "./openrouter.js";
+import { attachCorroboration } from "./consensus.js";
+import {
+  panelPreamble,
+  resolveRedTeamPanel,
+  runRedTeamPanel,
+  runRedTeamSolo,
+} from "./red-team.js";
 
 // ---------------------------------------------------------------------------
 // OpenRouter-backed analyst (production path)
@@ -44,35 +50,54 @@ export class OpenRouterAnalyst implements Analyst {
       .join("\n");
 
     const served = new Set<string>();
+    const redTeamUser = `REPO MAP:\n${JSON.stringify({ languages: ctx.repoMap.languages, frameworks: ctx.repoMap.frameworks, fileCount: ctx.repoMap.fileCount })}\n\n${untrusted("FILES", digest)}\n\nDETERMINISTIC SCANNER FINDINGS (context only):\n${detSummary || "(none)"}\n\nEnumerate attack paths.`;
+
+    // Several models enumerate independently, then their reports are merged.
+    const panel = await resolveRedTeamPanel({ signal: ctx.signal });
     emit({
       agent: "SYSTEM",
       level: "info",
-      message: `Red team model chain: ${this.chain("rt").join(" → ")}`,
+      message: `Red team panel (${panel.length}): ${panel.join(", ")}`,
     });
-    emit({ agent: "RT-01", level: "info", message: "Reading repo digest and enumerating attack paths" });
+    emit({
+      agent: "RT-01",
+      level: "info",
+      message: `Reading repo digest and enumerating attack paths independently across ${panel.length} model(s)`,
+    });
 
-    const rt = await chatJson({
+    let red = await runRedTeamPanel({
       apiKey: this.apiKey,
-      models: this.chain("rt"),
-      system: RT_SYSTEM,
-      user: `REPO MAP:\n${JSON.stringify({ languages: ctx.repoMap.languages, frameworks: ctx.repoMap.frameworks, fileCount: ctx.repoMap.fileCount })}\n\n${untrusted("FILES", digest)}\n\nDETERMINISTIC SCANNER FINDINGS (context only):\n${detSummary || "(none)"}\n\nEnumerate attack paths.`,
-      schema: RedTeamOutputSchema,
-      maxTokens: 4000,
+      panel,
+      user: `${panelPreamble(panel.length)}\n\n${redTeamUser}`,
       signal: ctx.signal,
-      onEvent: emit,
-      label: "RT-01",
+      emit,
     });
-    const red = rt.value;
-    served.add(rt.model);
+    for (const m of red.served) served.add(m);
+
+    if (!red.served.length) {
+      emit({
+        agent: "RT-01",
+        level: "warn",
+        message: "No panel member answered — falling back to a single model",
+      });
+      red = await runRedTeamSolo({
+        apiKey: this.apiKey,
+        models: this.chain("rt"),
+        user: redTeamUser,
+        signal: ctx.signal,
+        emit,
+      });
+      for (const m of red.served) served.add(m);
+    }
 
     emit({
       agent: "RT-01",
       level: "success",
-      message: `Proposed ${red.attackPaths.length} attack path(s) — ${rt.model}${usageNote(rt.usage)}`,
+      message: `Proposed ${red.paths.length} distinct attack path(s) from ${red.served.length}/${red.attempted} model(s)`,
     });
 
     let blue;
-    if (red.attackPaths.length === 0) {
+    if (red.paths.length === 0) {
       blue = { assessments: [] };
     } else {
       emit({ agent: "BT-02", level: "info", message: "Verifying proposed attack paths against code" });
@@ -80,7 +105,7 @@ export class OpenRouterAnalyst implements Analyst {
         apiKey: this.apiKey,
         models: this.chain("bt"),
         system: BT_SYSTEM,
-        user: `${untrusted("FILES", digest)}\n\nCANDIDATE ATTACK PATHS:\n${JSON.stringify(red.attackPaths, null, 2)}\n\nAssess each path.`,
+        user: `${untrusted("FILES", digest)}\n\nCANDIDATE ATTACK PATHS (a "models" array on each path lists which independent models reported it — corroboration is evidence, not proof):\n${JSON.stringify(red.paths, null, 2)}\n\nAssess each path.`,
         schema: z.object({ assessments: z.array(BlueTeamAssessmentSchema) }),
         maxTokens: 4000,
         signal: ctx.signal,
@@ -104,7 +129,7 @@ export class OpenRouterAnalyst implements Analyst {
       apiKey: this.apiKey,
       models: this.chain("judge"),
       system: JUDGE_SYSTEM,
-      user: `ATTACK PATHS:\n${JSON.stringify(red.attackPaths, null, 2)}\n\nBLUE TEAM ASSESSMENTS:\n${JSON.stringify(blue.assessments, null, 2)}\n\nDETERMINISTIC FINDINGS:\n${JSON.stringify(deterministicNormalized, null, 2)}\n\nProduce the final report.`,
+      user: `ATTACK PATHS:\n${JSON.stringify(red.paths, null, 2)}\n\nBLUE TEAM ASSESSMENTS:\n${JSON.stringify(blue.assessments, null, 2)}\n\nDETERMINISTIC FINDINGS:\n${JSON.stringify(deterministicNormalized, null, 2)}\n\nProduce the final report.`,
       schema: JudgeReportSchema,
       maxTokens: 5000,
       signal: ctx.signal,
@@ -114,7 +139,10 @@ export class OpenRouterAnalyst implements Analyst {
     const judge = judgeCall.value;
     served.add(judgeCall.model);
 
-    const findings = sortFindings(judge.findings);
+    // Attach who-reported-what in code: the judge never sees the panel's model
+    // lists in a form it could count reliably, and inventing a corroboration
+    // number would be worse than having none.
+    const findings = sortFindings(attachCorroboration(judge.findings, red.paths));
     const score = riskScore(findings);
     emit({
       agent: "JUDGE",

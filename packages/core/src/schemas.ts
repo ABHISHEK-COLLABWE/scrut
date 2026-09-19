@@ -73,6 +73,15 @@ export const FindingSchema = z.object({
   whyItMatters: z.string().nullish(),
   howToFix: z.string().nullish(),
   attackType: z.string().nullish(),
+  /**
+   * Which models independently reported this, when the red team ran as a panel.
+   * Agreement between different model families is evidence a single model cannot
+   * give, so it is recorded rather than discarded into one merged paragraph.
+   * Null when the analyst ran solo or offline.
+   */
+  models: z.array(z.string()).nullish(),
+  /** How many models reported it; 1 means one model's word alone. */
+  corroboration: z.number().int().nonnegative().nullish(),
 });
 export type Finding = z.infer<typeof FindingSchema>;
 
@@ -104,6 +113,9 @@ export const AttackPathSchema = z.object({
   reasoning: z.string(), // attack narrative: entry point -> steps -> impact
   exploitSummary: z.string().nullish(),
   confidence: z.number().min(0).max(100),
+  /** Filled by the panel merge, not by the model. See analyst/consensus.ts. */
+  models: z.array(z.string()).nullish(),
+  corroboration: z.number().int().nonnegative().nullish(),
 });
 export type AttackPath = z.infer<typeof AttackPathSchema>;
 

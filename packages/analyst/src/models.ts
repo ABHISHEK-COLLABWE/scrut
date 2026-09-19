@@ -1,0 +1,199 @@
+/**
+ * Discovers OpenRouter's free models from the live catalogue.
+ *
+ * Why this exists rather than a hand-written list: a hardcoded model id is a
+ * time bomb. This project already shipped one — `google/gemini-2.0-flash-001` —
+ * that OpenRouter retired, and because the analyst runs inside the scan's try
+ * block, adding an API key would have failed every scan.
+ *
+ * The catalogue also carries far better signals than a human picking favourites:
+ *   - `benchmarks.artificial_analysis.coding_index` — a measured coding score,
+ *     so the pool is ordered by ability instead of guesswork
+ *   - `architecture.output_modalities` — filters out audio/image models that
+ *     cannot answer a JSON role prompt at all
+ *   - `expiration_date` — the catalogue telling us a model is about to vanish
+ *   - `supported_parameters` — whether structured/JSON output is available
+ *
+ * Cached per process for an hour. Any failure degrades to DEFAULT_MODEL_CHAIN,
+ * so a catalogue outage can never take scanning down.
+ */
+import { DEFAULT_MODEL_CHAIN, type ModelListing } from "./openrouter.js";
+
+const CATALOGUE_URL = "https://openrouter.ai/api/v1/models";
+const CACHE_TTL_MS = 60 * 60 * 1000;
+
+export interface ModelInfo {
+  id: string;
+  name: string;
+  contextLength: number;
+  /** Measured coding ability, when the catalogue has it. Higher is better. */
+  codingIndex: number | null;
+  intelligenceIndex: number | null;
+  structured: boolean;
+  responseFormat: boolean;
+}
+
+interface CachedCatalogue {
+  at: number;
+  models: ModelInfo[];
+}
+
+let cache: CachedCatalogue | null = null;
+
+/** Test hook — the cache is process-wide and would leak between assertions. */
+export function clearModelCache(): void {
+  cache = null;
+}
+
+const ZERO = new Set(["0", "0.0", "0.000000", ""]);
+
+/** True when both prompt and completion are free. */
+function isFree(m: ModelListing): boolean {
+  const p = m.pricing ?? {};
+  return ZERO.has(String(p.prompt ?? "")) && ZERO.has(String(p.completion ?? ""));
+}
+
+/**
+ * Pulls a usable free-model pool out of raw catalogue entries.
+ *
+ * Exported separately from the network call so the filtering rules can be tested
+ * against a fixed catalogue, with no network and no cache involved.
+ */
+export function selectFreeModels(
+  catalogue: ModelListing[],
+  opts: { minContext?: number; now?: number } = {}
+): ModelInfo[] {
+  const minContext = opts.minContext ?? (Number(process.env.MODEL_MIN_CONTEXT) || 100_000);
+  const now = opts.now ?? Date.now();
+
+  const picked: ModelInfo[] = [];
+  for (const m of catalogue) {
+    if (!m?.id || !isFree(m)) continue;
+    // A router entry ("openrouter/free") picks a model for us, which defeats the
+    // point of a panel: we would not know which model produced which finding.
+    if (m.id.startsWith("openrouter/")) continue;
+
+    const params = m.supported_parameters ?? [];
+    const structured = params.includes("structured_outputs");
+    const responseFormat = params.includes("response_format");
+    // Without one of these, JSON discipline rests entirely on the prompt. Still
+    // workable (we validate and repair), but not a model we choose deliberately.
+    if (!structured && !responseFormat) continue;
+
+    // Text in, text out. A model that emits audio cannot answer a role prompt.
+    const outs = m.architecture?.output_modalities ?? ["text"];
+    if (!outs.includes("text") || outs.length > 1) continue;
+
+    if ((m.context_length ?? 0) < minContext) continue;
+
+    // The catalogue tells us when a model is being retired; believe it.
+    if (m.expiration_date) {
+      const expires = Date.parse(m.expiration_date);
+      if (Number.isFinite(expires) && expires < now) continue;
+    }
+
+    picked.push({
+      id: m.id,
+      name: m.name ?? m.id,
+      contextLength: m.context_length ?? 0,
+      codingIndex: m.benchmarks?.artificial_analysis?.coding_index ?? null,
+      intelligenceIndex: m.benchmarks?.artificial_analysis?.intelligence_index ?? null,
+      structured,
+      responseFormat,
+    });
+  }
+
+  // Measured coding ability first, then context, then id for a stable order.
+  return picked.sort(
+    (a, b) =>
+      (b.codingIndex ?? -1) - (a.codingIndex ?? -1) ||
+      b.contextLength - a.contextLength ||
+      a.id.localeCompare(b.id)
+  );
+}
+
+/**
+ * The free-model pool, best first. Empty array means "catalogue unavailable" —
+ * callers must fall back rather than treat that as "no models exist".
+ */
+export async function listFreeModels(opts: { signal?: AbortSignal } = {}): Promise<ModelInfo[]> {
+  if (cache && Date.now() - cache.at < CACHE_TTL_MS) return cache.models;
+  try {
+    const res = await fetch(CATALOGUE_URL, {
+      signal: opts.signal ?? AbortSignal.timeout(30_000),
+    });
+    if (!res.ok) return cache?.models ?? [];
+    const { data } = (await res.json()) as { data?: ModelListing[] };
+    const models = selectFreeModels(data ?? []);
+    if (!models.length) return cache?.models ?? [];
+    cache = { at: Date.now(), models };
+    return models;
+  } catch {
+    return cache?.models ?? [];
+  }
+}
+
+/**
+ * Ordered model ids to try for a given job.
+ *
+ * Precedence: explicit env chain > discovered free pool > shipped static chain.
+ * The discovered pool is what makes "use all of OpenRouter's free models" real:
+ * it grows automatically as OpenRouter publishes new free models, and it is
+ * ordered by measured coding score rather than by anyone's opinion.
+ */
+export async function resolveModelPool(
+  opts: { size?: number; signal?: AbortSignal } = {}
+): Promise<string[]> {
+  const existing = process.env.OPENROUTER_MODEL?.trim();
+  if (existing) {
+    return existing
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+  const discovered = await listFreeModels({ signal: opts.signal });
+  const ids = discovered.length ? discovered.map((m) => m.id) : DEFAULT_MODEL_CHAIN;
+  if (opts.size && opts.size > 0) return ids.slice(0, opts.size);
+  return ids;
+}
+
+/** How many models a red-team panel should fan out across. */
+export function panelSize(): number {
+  const raw = (process.env.PANEL_SIZE ?? "").trim().toLowerCase();
+  if (raw === "all" || raw === "max") return Number.MAX_SAFE_INTEGER;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 1 ? Math.min(n, 12) : 3;
+}
+
+/**
+ * Runs a task across several models in parallel and returns every success.
+ *
+ * Deliberately never throws: a panel exists to produce more evidence, so one
+ * model failing must not lose the others. The caller decides what to do when
+ * every model failed.
+ */
+export async function runPanel<T>(
+  models: string[],
+  task: (model: string) => Promise<T>,
+  opts: { concurrency?: number; onEvent?: (message: string) => void; label?: string } = {}
+): Promise<{ model: string; value: T }[]> {
+  const concurrency = Math.max(1, opts.concurrency ?? 4);
+  const out: { model: string; value: T }[] = [];
+  let cursor = 0;
+
+  const worker = async (): Promise<void> => {
+    while (cursor < models.length) {
+      const model = models[cursor++]!;
+      try {
+        out.push({ model, value: await task(model) });
+      } catch (err) {
+        opts.onEvent?.(
+          `${opts.label ?? "panel"}: ${model} produced nothing — ${String(err).slice(0, 160)}`
+        );
+      }
+    }
+  };
+
+  await Promise.all(Array.from({ length: Math.min(concurrency, models.length) }, worker));
+  return out;
+}

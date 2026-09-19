@@ -6,14 +6,20 @@ import type { Finding, RepoMap } from "@vibesec/core";
 import {
   BlueTeamAssessmentSchema,
   JudgeReportSchema,
-  RedTeamOutputSchema,
   SEVERITY_ORDER,
   normalizeRaw,
   riskScore,
 } from "@vibesec/core";
 import type { Analyst, AnalystContext, AnalystResult } from "./interface.js";
-import { RT_SYSTEM, BT_SYSTEM, JUDGE_SYSTEM, buddySystem, untrusted } from "./prompts.js";
+import { BT_SYSTEM, JUDGE_SYSTEM, buddySystem, untrusted } from "./prompts.js";
 import { chatJson, makeChainResolver, usageNote, type Role } from "./openrouter.js";
+import { attachCorroboration } from "./consensus.js";
+import {
+  panelPreamble,
+  resolveRedTeamPanel,
+  runRedTeamPanel,
+  runRedTeamSolo,
+} from "./red-team.js";
 
 // ---------------------------------------------------------------------------
 // BuddyAgent — a HackingBuddyGPT-style autonomous pentest loop.
@@ -116,36 +122,48 @@ export class BuddyAgentAnalyst implements Analyst {
       }
     }
 
-    // ---- Exploit enumeration (RT) ----
-    emit({ agent: "RT-01", level: "info", message: "enumerating attack paths from recon data" });
-    const rt = await chatJson({
-      apiKey: this.apiKey,
-      models: this.chain("rt"),
-      system: RT_SYSTEM,
-      user: `${untrusted("RECON_LOG", toolLog.slice(0, 120).join("\n") || "(no tools run)")}\n\nREPO MAP:\n${JSON.stringify({ languages: repoMap.languages, frameworks: repoMap.frameworks, fileCount: repoMap.fileCount })}\n\nDETERMINISTIC FINDINGS:\n${ctx.deterministicFindings.slice(0, 30).map((f) => `- [${f.tool}/${f.severity}] ${f.title} ${f.path ?? ""}:${f.startLine ?? ""}`).join("\n") || "(none)"}\n\nEnumerate concrete attack paths grounded in the recon.`,
-      schema: RedTeamOutputSchema,
-      maxTokens: 4000,
-      signal: ctx.signal,
-      onEvent: ctx.emit,
-      label: "RT-01",
+    // ---- Exploit enumeration (RT), fanned out across a panel ----
+    const redTeamUser = `${untrusted("RECON_LOG", toolLog.slice(0, 120).join("\n") || "(no tools run)")}\n\nREPO MAP:\n${JSON.stringify({ languages: repoMap.languages, frameworks: repoMap.frameworks, fileCount: repoMap.fileCount })}\n\nDETERMINISTIC FINDINGS:\n${ctx.deterministicFindings.slice(0, 30).map((f) => `- [${f.tool}/${f.severity}] ${f.title} ${f.path ?? ""}:${f.startLine ?? ""}`).join("\n") || "(none)"}\n\nEnumerate concrete attack paths grounded in the recon.`;
+    const panel = await resolveRedTeamPanel({ signal: ctx.signal });
+    emit({
+      agent: "RT-01",
+      level: "info",
+      message: `enumerating attack paths across ${panel.length} independent model(s): ${panel.join(", ")}`,
     });
-    const red = rt.value;
-    served.add(rt.model);
+    let red = await runRedTeamPanel({
+      apiKey: this.apiKey,
+      panel,
+      user: `${panelPreamble(panel.length)}\n\n${redTeamUser}`,
+      signal: ctx.signal,
+      emit: ctx.emit,
+    });
+    for (const m of red.served) served.add(m);
+    if (!red.served.length) {
+      emit({ agent: "RT-01", level: "warn", message: "no panel member answered — falling back to a single model" });
+      red = await runRedTeamSolo({
+        apiKey: this.apiKey,
+        models: this.chain("rt"),
+        user: redTeamUser,
+        signal: ctx.signal,
+        emit: ctx.emit,
+      });
+      for (const m of red.served) served.add(m);
+    }
     emit({
       agent: "RT-01",
       level: "success",
-      message: `proposed ${red.attackPaths.length} attack path(s) — ${rt.model}${usageNote(rt.usage)}`,
+      message: `proposed ${red.paths.length} distinct attack path(s) from ${red.served.length}/${red.attempted} model(s)`,
     });
 
     // ---- Verification (BT) ----
     let blue: { assessments: z.infer<typeof BlueTeamAssessmentSchema>[] } = { assessments: [] };
-    if (red.attackPaths.length > 0) {
+    if (red.paths.length > 0) {
       emit({ agent: "BT-02", level: "info", message: "adversarially verifying each proposed path" });
       const btCall = await chatJson({
         apiKey: this.apiKey,
         models: this.chain("bt"),
         system: BT_SYSTEM,
-        user: `${untrusted("RECON_LOG", toolLog.slice(0, 120).join("\n"))}\n\nCANDIDATE ATTACK PATHS:\n${JSON.stringify(red.attackPaths, null, 2)}\n\nAssess each path — try to refute it.`,
+        user: `${untrusted("RECON_LOG", toolLog.slice(0, 120).join("\n"))}\n\nCANDIDATE ATTACK PATHS (a "models" array on each path lists which independent models reported it — corroboration is evidence, not proof):\n${JSON.stringify(red.paths, null, 2)}\n\nAssess each path — try to refute it.`,
         schema: z.object({ assessments: z.array(BlueTeamAssessmentSchema) }),
         maxTokens: 4000,
         signal: ctx.signal,
@@ -169,7 +187,7 @@ export class BuddyAgentAnalyst implements Analyst {
       apiKey: this.apiKey,
       models: this.chain("judge"),
       system: JUDGE_SYSTEM,
-      user: `ATTACK PATHS:\n${JSON.stringify(red.attackPaths, null, 2)}\n\nBLUE TEAM ASSESSMENTS:\n${JSON.stringify(blue.assessments, null, 2)}\n\nDETERMINISTIC FINDINGS:\n${JSON.stringify(deterministicNormalized, null, 2)}\n\nProduce the final report.`,
+      user: `ATTACK PATHS:\n${JSON.stringify(red.paths, null, 2)}\n\nBLUE TEAM ASSESSMENTS:\n${JSON.stringify(blue.assessments, null, 2)}\n\nDETERMINISTIC FINDINGS:\n${JSON.stringify(deterministicNormalized, null, 2)}\n\nProduce the final report.`,
       schema: JudgeReportSchema,
       maxTokens: 5000,
       signal: ctx.signal,
@@ -179,7 +197,8 @@ export class BuddyAgentAnalyst implements Analyst {
     const judge = judgeCall.value;
     served.add(judgeCall.model);
 
-    const findings = sortFindings(judge.findings);
+    // Attach who-reported-what in code rather than asking the judge to count it.
+    const findings = sortFindings(attachCorroboration(judge.findings, red.paths));
     const score = riskScore(findings);
     emit({
       agent: "JUDGE",

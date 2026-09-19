@@ -26,6 +26,31 @@ export const DEFAULT_MODEL_CHAIN = [
 ];
 
 /**
+ * The subset of a raw OpenRouter catalogue entry this project actually reads.
+ * Declared here so the free-model pool can be filtered against a fixed fixture
+ * in tests without reaching for the network.
+ */
+export interface ModelListing {
+  id: string;
+  name?: string;
+  context_length?: number;
+  expiration_date?: string | null;
+  architecture?: {
+    modality?: string;
+    input_modalities?: string[];
+    output_modalities?: string[];
+  };
+  pricing?: { prompt?: string; completion?: string };
+  supported_parameters?: string[];
+  benchmarks?: {
+    artificial_analysis?: {
+      coding_index?: number | null;
+      intelligence_index?: number | null;
+    };
+  };
+}
+
+/**
  * Which prompt is being run. Each role can be pointed at its own chain, which
  * matters for quality: the blue team refuting the red team's own output is
  * strictly weaker if it is the same weights, because it re-derives the same

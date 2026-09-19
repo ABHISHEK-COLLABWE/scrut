@@ -3,6 +3,7 @@ import { HeuristicAnalyst } from "./pipeline.js";
 import { BuddyAgentAnalyst } from "./buddy-agent.js";
 import type { Analyst } from "./interface.js";
 import { DEFAULT_MODEL_CHAIN, makeChainResolver } from "./openrouter.js";
+import { panelSize } from "./models.js";
 
 export type { Analyst, AnalystContext, AnalystResult, AnalystEvent } from "./interface.js";
 export { OpenRouterAnalyst, HeuristicAnalyst } from "./pipeline.js";
@@ -16,7 +17,25 @@ export {
   makeChainResolver,
   resetModelCooldowns,
 } from "./openrouter.js";
-export type { ChatJsonResult, KeyStatus, Role } from "./openrouter.js";
+export type { ChatJsonResult, KeyStatus, ModelListing, Role } from "./openrouter.js";
+export {
+  clearModelCache,
+  listFreeModels,
+  panelSize,
+  resolveModelPool,
+  selectFreeModels,
+} from "./models.js";
+export type { ModelInfo } from "./models.js";
+export {
+  attachCorroboration,
+  corroborationNote,
+  isSameIssue,
+  mergeAttackPaths,
+  panelSeverity,
+  titleSimilarity,
+} from "./consensus.js";
+export type { CorroboratedPath } from "./consensus.js";
+export { resolveRedTeamPanel, runRedTeamPanel } from "./red-team.js";
 
 /**
  * Pick the analyst implementation from env:
@@ -47,13 +66,23 @@ export function createAnalystFromEnv(): Analyst {
 export function describeAnalystConfig(): {
   mode: string;
   configured: boolean;
+  panelSize: number;
+  panel: string[];
   chains: Record<string, string[]>;
 } {
   const key = Boolean(process.env.OPENROUTER_API_KEY?.trim());
   const chain = makeChainResolver(process.env.OPENROUTER_MODEL?.trim() || undefined);
+  const explicit = process.env.OPENROUTER_MODEL_RT?.trim() || process.env.OPENROUTER_MODEL?.trim();
+  // Synchronous view only: the discovered pool needs a network call, so health
+  // reports the configured chain and the panel size, not the live pool contents.
+  const panel = explicit
+    ? explicit.split(",").map((s) => s.trim()).filter(Boolean)
+    : DEFAULT_MODEL_CHAIN.slice(0, panelSize());
   return {
     mode: key ? process.env.ANALYST_MODE?.trim() || "buddy" : "heuristic (no OPENROUTER_API_KEY)",
     configured: key,
+    panelSize: panel.length,
+    panel,
     chains: {
       recon: chain("recon"),
       rt: chain("rt"),
