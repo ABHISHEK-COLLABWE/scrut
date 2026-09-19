@@ -77,7 +77,11 @@ export async function runRedTeamPanel(opts: {
         system: RT_SYSTEM,
         user,
         schema: RedTeamOutputSchema,
-        maxTokens: 4000,
+        // Full-length attack narratives do not survive a serverless window on
+        // free-tier latency: the model was still writing when the deadline hit.
+        // A bounded list stays schema-valid and small; depth belongs to the
+        // judge's prose, which runs on its own budget.
+        maxTokens: Number(process.env.RT_MAX_TOKENS) || 1200,
         signal,
         label: "RT-01",
       });
@@ -133,7 +137,7 @@ export async function runRedTeamSolo(opts: {
     system: RT_SYSTEM,
     user: opts.user,
     schema: RedTeamOutputSchema,
-    maxTokens: 4000,
+    maxTokens: Number(process.env.RT_MAX_TOKENS) || 1200,
     signal: opts.signal,
     label: "RT-01",
   });
