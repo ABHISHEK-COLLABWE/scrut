@@ -11,8 +11,8 @@ import {
   riskScore,
 } from "@vibesec/core";
 import type { Analyst, AnalystContext, AnalystResult } from "./interface.js";
-import { RT_SYSTEM, BT_SYSTEM, JUDGE_SYSTEM } from "./prompts.js";
-import { chatJson } from "./openrouter.js";
+import { RT_SYSTEM, BT_SYSTEM, JUDGE_SYSTEM, untrusted } from "./prompts.js";
+import { chatJson, makeChainResolver, usageNote, type Role } from "./openrouter.js";
 
 // ---------------------------------------------------------------------------
 // OpenRouter-backed analyst (production path)
@@ -20,11 +20,19 @@ import { chatJson } from "./openrouter.js";
 
 export class OpenRouterAnalyst implements Analyst {
   analystName = "openrouter";
+  private readonly chain: (role: Role) => string[];
 
   constructor(
     private readonly apiKey: string,
-    private readonly model: string
-  ) {}
+    /**
+     * Deprecated single-model argument, still honoured: pass one id or a
+     * comma-separated chain. Left in place so an existing deployment that sets
+     * a model explicitly keeps working; new callers should use env vars.
+     */
+    modelOverride?: string
+  ) {
+    this.chain = makeChainResolver(modelOverride);
+  }
 
   async analyze(ctx: AnalystContext): Promise<AnalystResult> {
     const { emit } = ctx;
@@ -35,53 +43,66 @@ export class OpenRouterAnalyst implements Analyst {
       .map((f) => `- [${f.tool}/${f.severity}] ${f.title} ${f.path ?? ""}:${f.startLine ?? ""}`)
       .join("\n");
 
-    emit({ agent: "SYSTEM", level: "info", message: `Analyst model: ${this.model}` });
+    const served = new Set<string>();
+    emit({
+      agent: "SYSTEM",
+      level: "info",
+      message: `Red team model chain: ${this.chain("rt").join(" → ")}`,
+    });
     emit({ agent: "RT-01", level: "info", message: "Reading repo digest and enumerating attack paths" });
 
-    const red = await chatJson({
+    const rt = await chatJson({
       apiKey: this.apiKey,
-      model: this.model,
+      models: this.chain("rt"),
       system: RT_SYSTEM,
-      user: `REPO MAP:\n${JSON.stringify({ languages: ctx.repoMap.languages, frameworks: ctx.repoMap.frameworks, fileCount: ctx.repoMap.fileCount })}\n\nFILES:\n${digest}\n\nDETERMINISTIC SCANNER FINDINGS (context only):\n${detSummary || "(none)"}\n\nEnumerate attack paths.`,
+      user: `REPO MAP:\n${JSON.stringify({ languages: ctx.repoMap.languages, frameworks: ctx.repoMap.frameworks, fileCount: ctx.repoMap.fileCount })}\n\n${untrusted("FILES", digest)}\n\nDETERMINISTIC SCANNER FINDINGS (context only):\n${detSummary || "(none)"}\n\nEnumerate attack paths.`,
       schema: RedTeamOutputSchema,
       maxTokens: 4000,
       signal: ctx.signal,
       onEvent: emit,
       label: "RT-01",
     });
+    const red = rt.value;
+    served.add(rt.model);
 
-    emit({ agent: "RT-01", level: "success", message: `Proposed ${red.attackPaths.length} attack path(s)` });
+    emit({
+      agent: "RT-01",
+      level: "success",
+      message: `Proposed ${red.attackPaths.length} attack path(s) — ${rt.model}${usageNote(rt.usage)}`,
+    });
 
     let blue;
     if (red.attackPaths.length === 0) {
       blue = { assessments: [] };
     } else {
       emit({ agent: "BT-02", level: "info", message: "Verifying proposed attack paths against code" });
-      const bt = await chatJson({
+      const btCall = await chatJson({
         apiKey: this.apiKey,
-        model: this.model,
+        models: this.chain("bt"),
         system: BT_SYSTEM,
-        user: `FILES:\n${digest}\n\nCANDIDATE ATTACK PATHS:\n${JSON.stringify(red.attackPaths, null, 2)}\n\nAssess each path.`,
+        user: `${untrusted("FILES", digest)}\n\nCANDIDATE ATTACK PATHS:\n${JSON.stringify(red.attackPaths, null, 2)}\n\nAssess each path.`,
         schema: z.object({ assessments: z.array(BlueTeamAssessmentSchema) }),
         maxTokens: 4000,
         signal: ctx.signal,
         onEvent: emit,
         label: "BT-02",
       });
+      const bt = btCall.value;
+      served.add(btCall.model);
       blue = bt;
       const kept = bt.assessments.filter((a) => a.verdict !== "false-positive").length;
       emit({
         agent: "BT-02",
         level: "success",
-        message: `Verified: ${kept} upheld, ${bt.assessments.length - kept} rejected as false positives`,
+        message: `Verified: ${kept} upheld, ${bt.assessments.length - kept} rejected as false positives — ${btCall.model}${usageNote(btCall.usage)}`,
       });
     }
 
     emit({ agent: "JUDGE", level: "info", message: "Consolidating findings and writing the verdict" });
     const deterministicNormalized = ctx.deterministicFindings.map(normalizeRaw);
-    const judge = await chatJson({
+    const judgeCall = await chatJson({
       apiKey: this.apiKey,
-      model: this.model,
+      models: this.chain("judge"),
       system: JUDGE_SYSTEM,
       user: `ATTACK PATHS:\n${JSON.stringify(red.attackPaths, null, 2)}\n\nBLUE TEAM ASSESSMENTS:\n${JSON.stringify(blue.assessments, null, 2)}\n\nDETERMINISTIC FINDINGS:\n${JSON.stringify(deterministicNormalized, null, 2)}\n\nProduce the final report.`,
       schema: JudgeReportSchema,
@@ -90,12 +111,22 @@ export class OpenRouterAnalyst implements Analyst {
       onEvent: emit,
       label: "JUDGE",
     });
+    const judge = judgeCall.value;
+    served.add(judgeCall.model);
 
     const findings = sortFindings(judge.findings);
     const score = riskScore(findings);
-    emit({ agent: "JUDGE", level: "success", message: `Final report ready — risk score ${score}/100, ${findings.length} finding(s)` });
+    emit({
+      agent: "JUDGE",
+      level: "success",
+      message: `Final report ready — risk score ${score}/100, ${findings.length} finding(s) — ${judgeCall.model}${usageNote(judgeCall.usage)}`,
+    });
 
-    return { findings, verdictSummary: judge.verdictSummary, analystName: `${this.analystName}:${this.model}` };
+    return {
+      findings,
+      verdictSummary: judge.verdictSummary,
+      analystName: `${this.analystName}:${[...served].join(",")}`,
+    };
   }
 }
 

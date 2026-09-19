@@ -3,82 +3,349 @@ import type { AnalystEvent } from "./interface.js";
 
 const API_URL = "https://openrouter.ai/api/v1/chat/completions";
 
+/**
+ * Default model chain, tried in order.
+ *
+ * Every id here was checked against OpenRouter's live catalogue before being
+ * written down. That check is not optional housekeeping: this file previously
+ * defaulted to `google/gemini-2.0-flash-001`, which has since been retired from
+ * the catalogue. A retired id does not degrade — OpenRouter answers 404, the
+ * analyst throws, and because the analyst runs inside the scan's try block the
+ * whole scan fails. A dead default silently converts a working product into one
+ * that cannot scan anything the moment a key is added.
+ *
+ * So: assume any single id can disappear, and carry a chain instead. Free models
+ * lead because they cost nothing, and every entry advertises structured/JSON
+ * output. Prefer models with a large context window — the repo digest is ~60KB.
+ */
+export const DEFAULT_MODEL_CHAIN = [
+  "deepseek/deepseek-v4-flash-0731:free", // 1M ctx, structured + json + tools
+  "nvidia/nemotron-3-super-120b-a12b:free", // 262k ctx, structured + json
+  "qwen/qwen3.8-27b:free", // 262k ctx, structured
+  "openrouter/free", // router that picks a free model for us
+];
+
+/**
+ * Which prompt is being run. Each role can be pointed at its own chain, which
+ * matters for quality: the blue team refuting the red team's own output is
+ * strictly weaker if it is the same weights, because it re-derives the same
+ * blind spots. Pointing `OPENROUTER_MODEL_BT` at a different family is the
+ * cheapest accuracy win available here.
+ */
+export type Role = "recon" | "rt" | "bt" | "judge";
+
 export class OpenRouterError extends Error {
-  constructor(message: string, readonly status?: number) {
+  constructor(
+    message: string,
+    readonly status?: number,
+    /** One line per model attempted, so the failure is diagnosable from the transcript. */
+    readonly detail: string[] = []
+  ) {
     super(message);
     this.name = "OpenRouterError";
   }
 }
 
+// ---------------------------------------------------------------------------
+// Model chain resolution
+// ---------------------------------------------------------------------------
+
+/**
+ * Builds a resolver so callers ask for a role and get an ordered chain.
+ * Precedence: per-role env > explicit override > OPENROUTER_MODEL > defaults.
+ */
+export function makeChainResolver(override?: string): (role: Role) => string[] {
+  return (role: Role) => {
+    const perRole = process.env[`OPENROUTER_MODEL_${role.toUpperCase()}`];
+    for (const raw of [perRole, override, process.env.OPENROUTER_MODEL]) {
+      const ids = (raw ?? "")
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (ids.length) return ids;
+    }
+    return DEFAULT_MODEL_CHAIN;
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Cooldowns
+// ---------------------------------------------------------------------------
+
+/**
+ * A scan makes ~11 model calls. Without this, one dead id costs 11 pointless
+ * round trips before the fallback is reached, which on a serverless function
+ * with a wall-clock budget is the difference between a report and a timeout.
+ * Cooldowns are per-process and therefore per-instance; that is fine, it only
+ * needs to outlive a single scan.
+ */
+const cooldownUntil = new Map<string, number>();
+const COOLDOWN_GONE = 24 * 60 * 60 * 1000; // removed from the catalogue
+const COOLDOWN_NO_CREDIT = 10 * 60 * 1000;
+const COOLDOWN_RATE_LIMIT = 60 * 1000;
+const COOLDOWN_TRANSIENT = 15 * 1000;
+
+const onCooldown = (model: string): boolean => (cooldownUntil.get(model) ?? 0) > Date.now();
+const setCooldown = (model: string, ms: number): void => {
+  cooldownUntil.set(model, Date.now() + ms);
+};
+/** Test hook — lets a suite assert fallback behaviour deterministically. */
+export function resetModelCooldowns(): void {
+  cooldownUntil.clear();
+}
+
+// ---------------------------------------------------------------------------
+// Request
+// ---------------------------------------------------------------------------
+
+/** Worth another attempt: overload, rate limit, or a gateway having a moment. */
+const TRANSIENT = new Set([408, 409, 425, 429, 500, 502, 503, 504, 520, 522, 524]);
+
+const MAX_TRIES_PER_MODEL = 3;
+/** Above this a Retry-After is not worth honouring mid-scan — fall through instead. */
+const RETRY_AFTER_CEILING_MS = 5_000;
+
+interface Usage {
+  prompt_tokens?: number;
+  completion_tokens?: number;
+  total_tokens?: number;
+}
+
+const sleep = (ms: number, signal?: AbortSignal): Promise<void> =>
+  new Promise((resolve, reject) => {
+    const t = setTimeout(resolve, ms);
+    signal?.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(t);
+        reject(new Error("aborted"));
+      },
+      { once: true }
+    );
+  });
+
+function envInt(name: string, fallback: number): number {
+  const raw = Number(process.env[name]);
+  return Number.isFinite(raw) && raw > 0 ? raw : fallback;
+}
+
+export interface ChatJsonResult<T> {
+  value: T;
+  /** The model that actually served this call — may be a fallback, not chain[0]. */
+  model: string;
+  usage?: Usage;
+}
+
 /**
  * One chat completion with strict JSON contract enforcement.
- * Retries once on invalid JSON after appending a repair instruction.
+ *
+ * Failure ladder, cheapest recovery first:
+ *   1. transient HTTP  -> retry the same model with backoff (honouring Retry-After)
+ *   2. bad JSON/schema -> retry the same model once with a repair instruction
+ *   3. model unusable  -> cool it down and move to the next model in the chain
+ *
+ * Only when the whole chain is exhausted does this throw, and the error carries
+ * one line per model attempted so the transcript explains itself.
  */
 export async function chatJson<T>(opts: {
   apiKey: string;
-  model: string;
+  /** Ordered chain — normally from `makeChainResolver`. */
+  models: string[];
   system: string;
   user: string;
   schema: z.ZodType<T>;
   maxTokens?: number;
+  temperature?: number;
+  /** Overrides AI_TIMEOUT_MS. */
+  timeoutMs?: number;
   signal?: AbortSignal;
   onEvent?: (event: AnalystEvent) => void;
+  /** Used in transcripts and error messages, e.g. "RT-01" or "JUDGE". */
   label: string;
-}): Promise<T> {
-  const { apiKey, model, system, user, schema, maxTokens = 4000, signal, onEvent, label } = opts;
+}): Promise<ChatJsonResult<T>> {
+  const {
+    apiKey,
+    models,
+    system,
+    user,
+    schema,
+    maxTokens = 4000,
+    temperature = 0.2,
+    timeoutMs = envInt("AI_TIMEOUT_MS", 90_000),
+    signal,
+    onEvent,
+    label,
+  } = opts;
 
-  const call = async (extraRepair: boolean): Promise<unknown> => {
-    const res = await fetch(API_URL, {
-      method: "POST",
-      signal,
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-        "HTTP-Referer": process.env.APP_URL ?? "https://vibesec.dev",
-        "X-Title": "VibeSec",
-      },
-      body: JSON.stringify({
-        model,
-        max_tokens: maxTokens,
-        temperature: 0.2,
-        messages: [
-          { role: "system", content: extraRepair ? `${system}\n\nCRITICAL: your previous reply was not valid JSON for the requested schema. Reply with ONLY the JSON object.` : system },
-          { role: "user", content: user },
-        ],
-      }),
-    });
+  const chain = models.filter(Boolean);
+  if (!chain.length) throw new OpenRouterError(`${label}: no model configured`);
 
-    if (!res.ok) {
-      const body = await res.text().catch(() => "");
-      throw new OpenRouterError(
-        `openrouter ${res.status}: ${body.slice(0, 300) || res.statusText}`,
-        res.status
-      );
-    }
-    const data = (await res.json()) as {
-      choices?: Array<{ message?: { content?: string } }>;
+  const detail: string[] = [];
+
+  const tryModel = async (
+    model: string,
+    repair: boolean
+  ): Promise<{ json: unknown; usage?: Usage }> => {
+    const call = async (): Promise<{ json: unknown; usage?: Usage }> => {
+      // compose our own deadline with the caller's cancellation signal
+      const timeout = AbortSignal.timeout(timeoutMs);
+      const composed = signal ? AbortSignal.any([signal, timeout]) : timeout;
+
+      const res = await fetch(API_URL, {
+        method: "POST",
+        signal: composed,
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+          "HTTP-Referer": process.env.APP_URL ?? "https://loopguardsec.vercel.app",
+          "X-Title": "LoopGuard",
+        },
+        body: JSON.stringify({
+          model,
+          max_tokens: maxTokens,
+          temperature,
+          messages: [
+            { role: "system", content: system + (repair ? REPAIR_SUFFIX : "") },
+            { role: "user", content: user },
+          ],
+        }),
+      });
+
+      if (!res.ok) {
+        const body = await res.text().catch(() => "");
+        const err = new OpenRouterError(
+          `openrouter ${res.status}: ${body.slice(0, 300) || res.statusText}`,
+          res.status
+        );
+        (err as OpenRouterError & { retryAfterMs?: number | null }).retryAfterMs =
+          parseRetryAfter(res.headers.get("retry-after"));
+        throw err;
+      }
+
+      const data = (await res.json()) as {
+        choices?: Array<{ message?: { content?: string } }>;
+        usage?: Usage;
+        error?: { message?: string };
+      };
+      if (data.error?.message) {
+        throw new OpenRouterError(`openrouter: ${data.error.message.slice(0, 200)}`);
+      }
+      return {
+        json: extractJson(data.choices?.[0]?.message?.content ?? ""),
+        usage: data.usage,
+      };
     };
-    return extractJson(data.choices?.[0]?.message?.content ?? "");
+
+    // (1) transient retries
+    let lastErr: unknown;
+    for (let attempt = 1; attempt <= MAX_TRIES_PER_MODEL; attempt++) {
+      try {
+        return await call();
+      } catch (err) {
+        lastErr = err;
+        if (signal?.aborted) throw err;
+
+        const status = err instanceof OpenRouterError ? err.status : undefined;
+        const network = !(err instanceof OpenRouterError);
+        const retryable = network || (status !== undefined && TRANSIENT.has(status));
+        if (!retryable || attempt === MAX_TRIES_PER_MODEL) throw err;
+
+        let wait = 600 * 2 ** (attempt - 1) + Math.floor(Math.random() * 300);
+        const retryAfter = (err as { retryAfterMs?: number | null }).retryAfterMs ?? null;
+        if (retryAfter !== null) {
+          if (retryAfter > RETRY_AFTER_CEILING_MS) {
+            // Not worth stalling a scan for — let the next model in the chain answer.
+            throw err;
+          }
+          wait = Math.max(wait, retryAfter);
+        }
+        onEvent?.({
+          agent: "SYSTEM",
+          level: "warn",
+          message: `${label}: ${model} returned ${status ?? "a network error"} — retry ${attempt}/${MAX_TRIES_PER_MODEL - 1} in ${Math.round(wait)}ms`,
+        });
+        await sleep(wait, signal);
+      }
+    }
+    throw lastErr;
   };
 
-  let parsed: unknown = await call(false);
-  try {
-    return schema.parse(parsed);
-  } catch (firstError) {
-    onEvent?.({
-      agent: "SYSTEM",
-      level: "warn",
-      message: `${label}: model output failed schema validation, retrying once with repair instruction`,
-    });
-    parsed = await call(true);
+  for (const model of chain) {
+    if (onCooldown(model)) {
+      detail.push(`${model}: skipped (cooling down after an earlier failure)`);
+      continue;
+    }
     try {
-      return schema.parse(parsed);
-    } catch (secondError) {
-      throw new OpenRouterError(
-        `${label}: model JSON did not match schema after repair. ${String(secondError).slice(0, 300)}`
-      );
+      let parsed: unknown;
+      let usage: Usage | undefined;
+      const first = await tryModel(model, false);
+      parsed = first.json;
+      usage = first.usage;
+
+      try {
+        return { value: schema.parse(parsed), model, usage };
+      } catch (schemaError) {
+        onEvent?.({
+          agent: "SYSTEM",
+          level: "warn",
+          message: `${label}: ${model} output failed schema validation — retrying once with a repair instruction`,
+        });
+        const repaired = await tryModel(model, true);
+        try {
+          return { value: schema.parse(repaired.json), model, usage: repaired.usage };
+        } catch (secondError) {
+          throw new OpenRouterError(
+            `${label}: ${model} JSON still invalid after repair — ${String(secondError).slice(0, 240)}`
+          );
+        }
+      }
+    } catch (err) {
+      // A bad key fails for every model, so stop rather than churn through the chain.
+      if (err instanceof OpenRouterError && err.status === 401) {
+        throw new OpenRouterError(
+          `${label}: OpenRouter rejected the API key (401). Check OPENROUTER_API_KEY.`,
+          401
+        );
+      }
+      if (signal?.aborted) throw err;
+
+      const status = err instanceof OpenRouterError ? err.status : undefined;
+      const message = String(err instanceof Error ? err.message : err).slice(0, 220);
+      detail.push(`${chain.indexOf(model) === 0 ? "" : "fallback "}${model}: ${message}`);
+
+      if (status === 404) setCooldown(model, COOLDOWN_GONE);
+      else if (status === 402) setCooldown(model, COOLDOWN_NO_CREDIT);
+      else if (status === 429) setCooldown(model, COOLDOWN_RATE_LIMIT);
+      else setCooldown(model, COOLDOWN_TRANSIENT);
+
+      const next = chain.slice(chain.indexOf(model) + 1).find((m) => !onCooldown(m));
+      if (next) {
+        onEvent?.({
+          agent: "SYSTEM",
+          level: "warn",
+          message: `${label}: ${model} unusable (${status ?? "error"}) — falling back to ${next}`,
+        });
+      }
     }
   }
+
+  throw new OpenRouterError(
+    `${label}: every model in the chain failed. Tried ${chain.join(", ")}.`,
+    undefined,
+    detail
+  );
+}
+
+const REPAIR_SUFFIX = `\n\nCRITICAL: your previous reply was not valid JSON for the requested schema. Reply with ONLY the JSON object, no prose and no markdown fences.`;
+
+/** Honours `Retry-After` in both seconds and HTTP-date form; null when absent/unsane. */
+function parseRetryAfter(header: string | null): number | null {
+  if (!header) return null;
+  const secs = Number(header);
+  if (Number.isFinite(secs) && secs >= 0) return Math.min(secs * 1000, 120_000);
+  const date = Date.parse(header);
+  if (Number.isFinite(date)) return Math.max(0, Math.min(date - Date.now(), 120_000));
+  return null;
 }
 
 /** Pull the first balanced JSON object/array out of an LLM reply. */
@@ -112,4 +379,12 @@ export function extractJson(text: string): unknown {
     }
   }
   throw new Error("unbalanced JSON in model reply");
+}
+
+/** One-line cost/effort note for the transcript, so spend is visible while it happens. */
+export function usageNote(usage?: Usage): string {
+  if (!usage?.total_tokens) return "";
+  const p = usage.prompt_tokens ?? 0;
+  const c = usage.completion_tokens ?? 0;
+  return ` (${p} in / ${c} out tokens)`;
 }
