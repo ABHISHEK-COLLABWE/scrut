@@ -68,19 +68,42 @@ export async function processScanJob(
   // Every event goes straight to Postgres — that single write is both the live
   // feed (the client polls for new rows) and the permanent transcript. There is
   // no second transport to keep in sync.
+  //
+  // Inserts are chained rather than fired off in parallel. In production the
+  // database sits behind a connection pooler and is frequently a long way from
+  // the function running this code; a burst of concurrent inserts starves the
+  // pool, and it is the *next* caller that suffers. The original version fired
+  // each event without awaiting, and the batch transaction below then waited out
+  // its entire pool timeout and failed the whole scan with:
+  //
+  //   Invalid `prisma.finding.deleteMany()` invocation:
+  //   Timed out fetching a new connection from the connection pool
+  //
+  // Chaining keeps at most one insert in flight, preserves the transcript's
+  // order, and — because a fire-and-forget write is invisible to `await` —
+  // `flushEvents()` is what lets the pipeline wait for the transcript before it
+  // flips the scan's status or returns. Without that, the last events are lost
+  // whenever the function is frozen as soon as the work is done.
+  let pendingEvents: Promise<unknown> = Promise.resolve();
+
   const emit: EmitFn = (agent, level, message, meta) => {
-    void prisma.scanEvent
-      .create({
-        data: {
-          scanId,
-          agent,
-          level,
-          message,
-          meta: meta === undefined ? undefined : (meta as Prisma.InputJsonValue),
-        },
-      })
+    pendingEvents = pendingEvents
+      .then(() =>
+        prisma.scanEvent.create({
+          data: {
+            scanId,
+            agent,
+            level,
+            message,
+            meta: meta === undefined ? undefined : (meta as Prisma.InputJsonValue),
+          },
+        })
+      )
       .catch(() => {});
   };
+
+  /** Resolve once every queued transcript write has been attempted. */
+  const flushEvents = () => pendingEvents;
 
   try {
     const scan = await prisma.scan.findUnique({
@@ -172,6 +195,10 @@ export async function processScanJob(
     const verdict =
       analystRes.verdictSummary?.trim() || heuristicVerdict(finalFindings, score);
 
+    // Let the transcript catch up first: these writes are chained onto the same
+    // pooled connection the transaction is about to need.
+    await flushEvents();
+
     await prisma.$transaction([
       prisma.finding.deleteMany({ where: { scanId } }),
       prisma.finding.createMany({
@@ -218,6 +245,9 @@ export async function processScanJob(
     const message = err instanceof Error ? err.message : String(err);
     console.error(`[scan ${scanId}] failed:`, message);
     emit("SYSTEM", "error", `Scan failed: ${message.slice(0, 300)}`);
+    // Persist the failure line before recording it as the scan's status, so a
+    // client reading the transcript sees why it stopped.
+    await flushEvents();
     await prisma.scan
       .update({
         where: { id: scanId },
@@ -225,6 +255,9 @@ export async function processScanJob(
       })
       .catch((dbErr) => console.error("[scan] failed to record failure", dbErr));
   } finally {
+    // Last chance to persist the closing events: nothing awaits `emit`, so
+    // without this the final transcript lines are routinely lost.
+    await flushEvents();
     // The uploaded code is only needed while the scan runs, and keeping a copy
     // of someone's source (and its secrets) past that point is a liability.
     if (zipPath) await rm(zipPath, { force: true }).catch(() => {});
