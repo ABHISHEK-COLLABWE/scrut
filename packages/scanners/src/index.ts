@@ -45,7 +45,12 @@ export async function runDeterministicScanners(
     if (signal?.aborted) break;
     const ok = await scanner.available().catch(() => false);
     if (!ok) {
-      warnings.push(`${scanner.name}: unavailable, skipped`);
+      // Include the reason when the scanner can give one. "unavailable" alone is
+      // undiagnosable: a missing module, a broken import shape and a bad install
+      // are indistinguishable from the transcript, and this project has already
+      // lost a deploy cycle to exactly that ambiguity.
+      const why = (scanner as { unavailable?: string }).unavailable;
+      warnings.push(`${scanner.name}: unavailable, skipped${why ? ` — ${why}` : ""}`);
       continue;
     }
     try {

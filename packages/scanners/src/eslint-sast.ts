@@ -205,43 +205,80 @@ async function countSourceFiles(root: string, budget: number): Promise<number> {
   return seen;
 }
 
+/**
+ * Read a member off an imported module, tolerating both ESM and CJS interop.
+ *
+ * Under a bundler, a dynamic import of an external CommonJS package can arrive
+ * as `{ default: module.exports }` with no synthesised named exports. Reading
+ * `.ESLint` directly then yields undefined and the scanner reports itself
+ * unavailable for a reason that has nothing to do with the code it is checking.
+ * This is exactly how the first production attempt failed.
+ */
+function pickMember<T>(mod: unknown, name: string): T | undefined {
+  const m = mod as Record<string, unknown> | null | undefined;
+  if (!m) return undefined;
+  const direct = m[name];
+  if (direct !== undefined) return direct as T;
+  const dflt = m.default as Record<string, unknown> | undefined;
+  const viaDefault = dflt?.[name] ?? (dflt && name === "default" ? dflt : undefined);
+  return viaDefault as T | undefined;
+}
+
+/** The whole module, preferring `.default` for CJS packages exported as one object. */
+function pickModule(mod: unknown): unknown {
+  const m = mod as Record<string, unknown> | null | undefined;
+  return m?.default ?? m;
+}
+
 export class EslintSastScanner implements Scanner {
   name = "eslint-security";
+  /**
+   * Why the last availability check failed, surfaced in the scan transcript.
+   * "unavailable" on its own is undiagnosable — a missing module, a bad import
+   * shape and a broken install all look identical from the outside.
+   */
+  unavailable?: string;
+
+  private async load(): Promise<{
+    ESLint: new (options: unknown) => { lintFiles: (globs: string[]) => Promise<unknown> };
+    security: object;
+    noUnsanitized: object;
+    tsParser: object;
+  }> {
+    const [eslintMod, securityMod, noUnsanitizedMod, tsParserMod] = await Promise.all([
+      import("eslint"),
+      import("eslint-plugin-security"),
+      import("eslint-plugin-no-unsanitized"),
+      import("@typescript-eslint/parser"),
+    ]);
+    const ESLint = pickMember<never>(eslintMod, "ESLint");
+    if (typeof ESLint !== "function") {
+      throw new Error("eslint: ESLint export not found on the imported module");
+    }
+    return {
+      ESLint: ESLint as never,
+      security: pickModule(securityMod) as object,
+      noUnsanitized: pickModule(noUnsanitizedMod) as object,
+      tsParser: pickModule(tsParserMod) as object,
+    };
+  }
 
   async available(): Promise<boolean> {
     try {
-      const [eslint, security, noUnsanitized, tsParser] = await Promise.all([
-        import("eslint"),
-        import("eslint-plugin-security"),
-        import("eslint-plugin-no-unsanitized"),
-        import("@typescript-eslint/parser"),
-      ]);
-      return Boolean(
-        (eslint as { ESLint?: unknown }).ESLint &&
-          (security as { default?: unknown }).default &&
-          (noUnsanitized as { default?: unknown }).default &&
-          (tsParser as { default?: unknown }).default
-      );
-    } catch {
+      await this.load();
+      this.unavailable = undefined;
+      return true;
+    } catch (err) {
       // Missing dependency is a skip, never a crash: the scan continues with the
       // scanners that are present and the transcript names this one as unavailable.
+      this.unavailable = String(err instanceof Error ? err.message : err).slice(0, 200);
       return false;
     }
   }
 
   async run(repoPath: string, signal?: AbortSignal): Promise<{ raw: RawFinding[]; warnings: string[] }> {
     const warnings: string[] = [];
-    const [{ ESLint }, securityMod, noUnsanitizedMod, tsParserMod] = await Promise.all([
-      import("eslint"),
-      import("eslint-plugin-security"),
-      import("eslint-plugin-no-unsanitized"),
-      import("@typescript-eslint/parser"),
-    ]);
-
-    // Interop: these plugins are CJS, so the plugin object may sit on `.default`.
-    const security = ((securityMod as { default?: unknown }).default ?? securityMod) as object;
-    const noUnsanitized = ((noUnsanitizedMod as { default?: unknown }).default ?? noUnsanitizedMod) as object;
-    const tsParser = ((tsParserMod as { default?: unknown }).default ?? tsParserMod) as object;
+    const { ESLint, security, noUnsanitized, tsParser } = await this.load();
 
     const sourceCount = await countSourceFiles(repoPath, MAX_FILES);
     if (sourceCount === 0) {
