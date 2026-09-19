@@ -21,6 +21,8 @@ export interface ScanRecord {
   createdAt: Date;
   startedAt: Date | null;
   finishedAt: Date | null;
+  /** Free-form pipeline stats; carries `panel` and `panelSize` for scans run with a model panel. */
+  stats: unknown;
   findings: FindingRecord[];
   events: EventRecord[];
 }
@@ -45,6 +47,10 @@ export interface FindingRecord {
   exploitPath: string | null;
   remediation: string | null;
   dedupeKey: string;
+  /** Which models independently reported this; empty when no panel ran. */
+  models: string[];
+  /** How many models reported it. Null means the panel never ran. */
+  corroboration: number | null;
   disputed: boolean;
   disputeReason: string | null;
 }
@@ -99,6 +105,8 @@ function toFinding(f: Finding): FindingRecord {
     exploitPath: f.exploitPath,
     remediation: f.remediation,
     dedupeKey: f.dedupeKey,
+    models: f.models,
+    corroboration: f.corroboration,
     disputed: f.disputed,
     disputeReason: f.disputeReason,
   };
@@ -129,6 +137,7 @@ function toScan(scan: Scan & { findings: Finding[]; events: ScanEvent[] }): Scan
     createdAt: scan.createdAt,
     startedAt: scan.startedAt,
     finishedAt: scan.finishedAt,
+    stats: scan.stats,
     findings: scan.findings.map(toFinding),
     events: scan.events.map(toEvent),
   };

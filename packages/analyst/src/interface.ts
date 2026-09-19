@@ -19,6 +19,15 @@ export interface AnalystResult {
   findings: Finding[];
   verdictSummary: string;
   analystName: string;
+  /**
+   * Every model that actually contributed, in the order they answered.
+   *
+   * Carried on the result because "3 of 5 models agreed" is only meaningful if
+   * the report can also say which five — and because the UI needs a denominator
+   * for the agreement count, which the count alone cannot supply. Empty for the
+   * offline analyst, which runs no models at all.
+   */
+  panel?: string[];
 }
 
 /**

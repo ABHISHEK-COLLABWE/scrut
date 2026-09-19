@@ -20,6 +20,7 @@ export default function ReportView(props: {
   initialSummary: string | null;
   initialError: string | null;
   initialFindings: ExplorerFinding[];
+  initialPanel?: string[];
   startedAt?: string;
   duration?: string;
 }) {
@@ -31,6 +32,7 @@ export default function ReportView(props: {
   const [findings, setFindings] = useState<ExplorerFinding[]>(props.initialFindings);
   const [live, setLive] = useState(false);
   const [duration, setDuration] = useState(props.duration);
+  const [panel, setPanel] = useState<string[]>(props.initialPanel ?? []);
 
   const finished = status === "done" || status === "failed";
 
@@ -71,6 +73,7 @@ export default function ReportView(props: {
                     riskScore?: number;
                     verdictSummary?: string;
                     finishedAt?: string | null;
+                    panel?: string[];
                   }
                 | null
             ) => {
@@ -78,6 +81,9 @@ export default function ReportView(props: {
               if (data.findings) setFindings(data.findings);
               if (data.riskScore != null) setRiskScore(data.riskScore);
               if (data.verdictSummary) setSummary(data.verdictSummary);
+              // A live scan starts with no panel recorded, so this is where the
+              // agreement line first becomes available to the reader.
+              if (data.panel) setPanel(data.panel);
               setDuration((prev) => prev ?? "complete");
             }
           );
@@ -103,6 +109,7 @@ export default function ReportView(props: {
       findings={findings}
       events={events}
       live={live}
+      panel={panel}
       startedAt={props.startedAt}
       duration={duration}
     />

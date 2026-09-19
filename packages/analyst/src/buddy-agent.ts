@@ -210,6 +210,7 @@ export class BuddyAgentAnalyst implements Analyst {
       findings,
       verdictSummary: judge.verdictSummary,
       analystName: `buddy-agent:${[...served].join(",")}`,
+      panel: [...served],
     };
   }
 

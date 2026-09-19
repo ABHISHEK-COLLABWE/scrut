@@ -189,6 +189,12 @@ export default async function Dashboard() {
                 attackType: f.attackType,
                 exploitPath: f.exploitPath,
                 remediation: f.remediation,
+                // Agreement travels with the finding, so the badge and the
+                // "agreed by 2+" filter work across the whole history. No panel
+                // size is passed here: the dashboard spans scans that may each
+                // have been reviewed by a different number of models.
+                models: f.models,
+                corroboration: f.corroboration,
                 disputed: f.disputed,
               }))}
             />

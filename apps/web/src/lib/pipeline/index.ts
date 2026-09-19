@@ -219,6 +219,11 @@ export async function processScanJob(
           exploitPath: f.exploitPath ?? null,
           remediation: f.remediation ?? null,
           dedupeKey: f.dedupeKey,
+          // Which models independently reported this. Dropped silently until
+          // these columns existed, which made the panel's whole point —
+          // cross-model agreement — invisible in the report it produced.
+          models: f.models ?? [],
+          corroboration: f.corroboration ?? null,
         })),
       }),
       prisma.scan.update({
@@ -234,6 +239,11 @@ export async function processScanJob(
             toolsUsed: scanRes.toolsUsed,
             analyst: analystRes.analystName,
             findingCount: finalFindings.length,
+            // The denominator for the agreement count shown on each finding.
+            // Stored, not inferred: deriving it by parsing the analyst name
+            // would break the moment that format changed.
+            panel: analystRes.panel ?? [],
+            panelSize: analystRes.panel?.length ?? 0,
           },
           finishedAt: new Date(),
         },

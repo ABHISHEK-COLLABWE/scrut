@@ -14,6 +14,20 @@ function formatDuration(from: Date | null, to: Date | null): string | undefined 
   return `${Math.floor(secs / 60)}m ${String(secs % 60).padStart(2, "0")}s`;
 }
 
+/**
+ * Which models reviewed this scan.
+ *
+ * Read defensively from the JSON stats column: every scan that already exists
+ * was written before the panel was recorded, so a missing or malformed value
+ * must render as "no panel" rather than throw on the report page.
+ */
+function panelOf(stats: unknown): string[] {
+  const panel = (stats as { panel?: unknown } | null)?.panel;
+  return Array.isArray(panel)
+    ? panel.filter((m): m is string => typeof m === "string")
+    : [];
+}
+
 export default async function ScanPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   // No sign-in, but the report is still private to the browser that ran the
@@ -47,6 +61,7 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
           initialRiskScore={scan.riskScore}
           initialSummary={scan.verdictSummary}
           initialError={scan.error}
+          initialPanel={panelOf(scan.stats)}
           startedAt={scan.startedAt?.toISOString().slice(11, 16)}
           duration={formatDuration(scan.startedAt, scan.finishedAt)}
           initialFindings={scan.findings.map((f) => ({
@@ -64,6 +79,8 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
             attackType: f.attackType,
             exploitPath: f.exploitPath,
             remediation: f.remediation,
+            models: f.models,
+            corroboration: f.corroboration,
             disputed: f.disputed,
           }))}
         />

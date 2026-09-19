@@ -34,6 +34,7 @@ export default function ReportBody({
   startedAt,
   duration,
   engine,
+  panel = [],
   footer,
 }: {
   sourceName: string;
@@ -47,12 +48,18 @@ export default function ReportBody({
   startedAt?: string;
   duration?: string;
   engine?: string;
+  /** The models that actually contributed, in the order they answered. */
+  panel?: string[];
   footer?: ReactNode;
 }) {
   const sevCounts = countBySeverity(findings);
   const attackCounts = countByAttack(findings);
   const vectors = Object.keys(attackCounts).length;
   const done = status === "done" || status === "failed";
+  // Findings more than one model found independently. This is the number the
+  // panel exists to produce, so it is stated where the verdict is read rather
+  // than left to be inferred from badges further down the page.
+  const corroborated = findings.filter((f) => (f.corroboration ?? 0) >= 2).length;
 
   return (
     <div className="grid gap-4 lg:grid-cols-[248px_minmax(0,1fr)]">
@@ -113,6 +120,26 @@ export default function ReportBody({
                 </span>
               </div>
             )}
+
+            {/* Who did the reviewing, and how much of it they agreed on. Stated
+                as a fact about the method, because a confidence percentage the
+                reader cannot interrogate is worth less than knowing three
+                independent models reached the same conclusion. */}
+            {panel.length > 0 && (
+              <p
+                className="mt-2 border-t border-line pt-2 font-mono text-[11px] text-mist"
+                title={panel.join(", ")}
+              >
+                {panel.length} independent {panel.length === 1 ? "model" : "models"} reviewed this
+                {corroborated > 0 && (
+                  <>
+                    {" · "}
+                    <span className="text-fog">{corroborated}</span>{" "}
+                    {corroborated === 1 ? "finding" : "findings"} confirmed by more than one
+                  </>
+                )}
+              </p>
+            )}
           </div>
         </section>
 
@@ -171,7 +198,7 @@ export default function ReportBody({
 
         {/* Findings table — the payload */}
         {findings.length > 0 ? (
-          <FindingsExplorer findings={findings} />
+          <FindingsExplorer findings={findings} panelSize={panel.length} />
         ) : (
           done && (
             <Panel label="findings">

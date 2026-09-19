@@ -154,6 +154,7 @@ export class OpenRouterAnalyst implements Analyst {
       findings,
       verdictSummary: judge.verdictSummary,
       analystName: `${this.analystName}:${[...served].join(",")}`,
+      panel: [...served],
     };
   }
 }

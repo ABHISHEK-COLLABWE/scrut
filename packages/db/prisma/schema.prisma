@@ -67,6 +67,14 @@ model Finding {
   exploitPath   String?
   remediation   String?
   dedupeKey     String
+  /// Which models independently reported this, when the red team ran as a panel.
+  /// Agreement between different model families is evidence a single model
+  /// cannot supply, so it is stored per finding rather than flattened into the
+  /// merged prose. Empty when the analyst ran offline or solo.
+  models        String[] @default([])
+  /// How many models reported it. Null means "not applicable" (offline run),
+  /// which is different from 1 (one model's word alone) — the UI distinguishes them.
+  corroboration Int?
   disputed      Boolean @default(false)
   disputeReason String?
 

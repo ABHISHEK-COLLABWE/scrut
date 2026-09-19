@@ -30,6 +30,13 @@ export interface ExplorerFinding {
   exploitPath: string | null;
   remediation: string | null;
   disputed: boolean;
+  /**
+   * Models that independently reported this. Null when the analyst ran offline
+   * or solo, which is different from an empty list: "no panel ran" is not the
+   * same claim as "the panel disagreed" and the UI says so.
+   */
+  models?: string[] | null;
+  corroboration?: number | null;
 }
 
 const CHIP: Record<string, string> = {
@@ -40,18 +47,32 @@ const CHIP: Record<string, string> = {
   info: "chip-info",
 };
 
-type SortKey = "severity" | "confidence" | "vector";
+type SortKey = "severity" | "confidence" | "vector" | "agreement";
+
+/** A single model's claim. Below this, agreement is not worth a badge. */
+const AGREED = 2;
 
 export default function FindingsExplorer({
   findings,
   lockSeverity = null,
+  panelSize = 0,
 }: {
   findings: ExplorerFinding[];
   lockSeverity?: string | null;
+  /** How many models reviewed the scan, for the "3 of 4" denominator. */
+  panelSize?: number;
 }) {
   const [sev, setSev] = useState<string | null>(lockSeverity);
   const [sort, setSort] = useState<SortKey>("severity");
+  const [agreedOnly, setAgreedOnly] = useState(false);
   const [open, setOpen] = useState<Set<string>>(new Set());
+
+  const agreedCount = useMemo(
+    () => findings.filter((f) => (f.corroboration ?? 0) >= AGREED).length,
+    [findings]
+  );
+  /** Whether any finding carries panel data at all — hides the control when none do. */
+  const hasPanel = useMemo(() => findings.some((f) => f.corroboration != null), [findings]);
 
   const counts = useMemo(() => {
     const c: Record<string, number> = {};
@@ -60,17 +81,26 @@ export default function FindingsExplorer({
   }, [findings]);
 
   const rows = useMemo(() => {
-    const filtered = sev ? findings.filter((f) => f.severity === sev) : findings.slice();
+    const bySev = sev ? findings.filter((f) => f.severity === sev) : findings.slice();
+    const filtered = agreedOnly
+      ? bySev.filter((f) => (f.corroboration ?? 0) >= AGREED)
+      : bySev;
     return filtered.sort((a, b) => {
       if (sort === "severity") {
         const d = SEV_ORDER.indexOf(a.severity as never) - SEV_ORDER.indexOf(b.severity as never);
         if (d !== 0) return d;
-        return (b.confidence ?? 0) - (a.confidence ?? 0);
+        // Within a severity, corroboration outranks confidence: agreement
+        // between independent models is evidence that no single model's
+        // self-reported confidence can provide.
+        return (b.corroboration ?? 0) - (a.corroboration ?? 0) || (b.confidence ?? 0) - (a.confidence ?? 0);
       }
       if (sort === "confidence") return (b.confidence ?? 0) - (a.confidence ?? 0);
+      if (sort === "agreement") {
+        return (b.corroboration ?? 0) - (a.corroboration ?? 0) || (b.confidence ?? 0) - (a.confidence ?? 0);
+      }
       return attackLabel(a.attackType).localeCompare(attackLabel(b.attackType));
     });
-  }, [findings, sev, sort]);
+  }, [findings, sev, sort, agreedOnly]);
 
   function toggle(id: string) {
     setOpen((prev) => {
@@ -123,6 +153,21 @@ export default function FindingsExplorer({
           </button>
         ))}
 
+        {/* Only offered when a panel actually ran. An "agreed" filter over a
+            scan no model reviewed would be a control that cannot do anything. */}
+        {hasPanel && (
+          <button
+            type="button"
+            className="filt"
+            aria-pressed={agreedOnly}
+            onClick={() => setAgreedOnly((v) => !v)}
+            title={`Findings reported independently by ${AGREED} or more models`}
+          >
+            agreed by 2+
+            <span className="opacity-70">{agreedCount}</span>
+          </button>
+        )}
+
         <label className="ml-auto flex items-center gap-2">
           <span className="kicker">sort</span>
           <select
@@ -133,6 +178,7 @@ export default function FindingsExplorer({
             <option value="severity">Severity</option>
             <option value="confidence">Confidence</option>
             <option value="vector">Vector</option>
+            {hasPanel && <option value="agreement">Model agreement</option>}
           </select>
         </label>
       </div>
@@ -191,6 +237,21 @@ export default function FindingsExplorer({
                           <span className="font-medium text-fog hover:underline">
                             {f.title}
                           </span>
+                          {/* Agreement at a glance. Short, non-wrapping and
+                              bordered so it reads as metadata attached to the
+                              finding rather than part of its title; the full
+                              list of models is in the expanded row. */}
+                          {(f.corroboration ?? 0) >= AGREED && (
+                            <span
+                              className="mt-px shrink-0 rounded-[3px] border border-line px-1 font-mono text-[10px] leading-[15px] text-mist"
+                              title={`Independently reported by ${f.models?.length ?? f.corroboration}${
+                                panelSize ? ` of ${panelSize}` : ""
+                              } models${f.models?.length ? `: ${f.models.join(", ")}` : ""}`}
+                            >
+                              {f.corroboration}
+                              {panelSize ? `/${panelSize}` : ""}
+                            </span>
+                          )}
                         </button>
                       </td>
                       <td className="hidden font-mono text-[11.5px] text-mist md:table-cell">
@@ -279,6 +340,32 @@ export default function FindingsExplorer({
                                 label="Confidence"
                                 value={f.confidence != null ? `${f.confidence}%` : null}
                               />
+                              <Meta
+                                label="Agreement"
+                                value={
+                                  f.corroboration == null
+                                    ? null
+                                    : f.corroboration >= AGREED
+                                      ? `${f.corroboration}${
+                                          panelSize ? ` of ${panelSize}` : ""
+                                        } models independently reported this`
+                                      : `1${panelSize ? ` of ${panelSize}` : ""} model reported this — not corroborated`
+                                }
+                              />
+                              {/* Which models agreed, named. The count is the
+                                  signal; the names are what make it checkable. */}
+                              {f.models && f.models.length > 0 && (
+                                <div className="mt-1 flex flex-wrap gap-1">
+                                  {f.models.map((m) => (
+                                    <span
+                                      key={m}
+                                      className="rounded-[3px] border border-line px-1 font-mono text-[10.5px] text-mist"
+                                    >
+                                      {m}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
                               <Meta label="Attack path" value={f.exploitPath} tone="crit" />
                               <div className="mt-2 border-t border-line pt-2">
                                 <Dispute findingId={f.id} disputed={f.disputed} />

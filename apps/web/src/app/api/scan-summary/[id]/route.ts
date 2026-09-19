@@ -4,6 +4,22 @@ import { getVisitorId, ownsResource } from "@/lib/visitor";
 
 export const dynamic = "force-dynamic";
 
+/**
+ * Which models reviewed this scan, read off the stored stats.
+ *
+ * Defensive about shape because `stats` is a JSON column written by an older
+ * version of the pipeline for every scan that already exists.
+ */
+function panelOf(stats: unknown): string[] {
+  const panel = (stats as { panel?: unknown } | null)?.panel;
+  return Array.isArray(panel) ? panel.filter((m): m is string => typeof m === "string") : [];
+}
+
+function panelSizeOf(stats: unknown): number {
+  const size = (stats as { panelSize?: unknown } | null)?.panelSize;
+  return typeof size === "number" && size > 0 ? size : panelOf(stats).length;
+}
+
 /** Polled by the report UI while a scan runs, and used to refresh after a dispute. */
 export async function GET(
   _req: Request,
@@ -47,9 +63,15 @@ export async function GET(
       reasoning: f.reasoning,
       exploitPath: f.exploitPath,
       remediation: f.remediation,
+      // Cross-model agreement. Null/empty when the analyst ran offline, which the
+      // UI must render as "not measured" rather than as "zero models agreed".
+      models: f.models,
+      corroboration: f.corroboration,
       disputed: f.disputed,
       disputeReason: f.disputeReason,
     })),
+    panel: panelOf(scan.stats),
+    panelSize: panelSizeOf(scan.stats),
     stats: {
       total: scan.findings.length,
       critical: scan.findings.filter((f) => f.severity === "critical").length,
