@@ -1,4 +1,5 @@
 import Link from "next/link";
+import BrandMark from "@/components/BrandMark";
 import Icon, { ATTACK_ICON } from "@/components/Icon";
 import Panel from "@/components/Panel";
 import StatCard from "@/components/StatCard";
@@ -88,17 +89,28 @@ export default async function Landing() {
 
   return (
     <main className="min-h-screen">
-      <header className="relative z-20 border-b border-fog/10">
+      <header className="relative z-20 border-b border-line">
         <div className="mx-auto flex max-w-[1180px] items-center gap-6 px-4 py-2.5">
-          <span className="flex items-center gap-2 font-display text-[15px] font-bold tracking-[0.22em] text-fog">
-            <Icon name="shield" size={17} />
-            LOOPGUARD
+          <span className="flex items-center gap-2.5">
+            <BrandMark size={19} className="brandmark" />
+            <span className="chrome-text font-display text-[15px] font-bold tracking-[0.22em]">
+              LOOPGUARD
+            </span>
           </span>
+          {/* Secondary links collapse under sm: at 390px the row squeezed the
+              brand and wrapped a link onto two lines. On a phone the one thing
+              that matters is the way in, so the CTA stays and the rest waits. */}
           <nav className="ml-auto flex items-center gap-5 text-[13.5px]">
-            <Link href="/scan/demo" className="text-mist transition-colors hover:text-fog">
+            <Link
+              href="/scan/demo"
+              className="hidden text-mist transition-colors hover:text-fog sm:inline"
+            >
               Live demo
             </Link>
-            <Link href="#pricing" className="text-mist transition-colors hover:text-fog">
+            <Link
+              href="#pricing"
+              className="hidden text-mist transition-colors hover:text-fog sm:inline"
+            >
               Pricing
             </Link>
             <Link
@@ -111,41 +123,71 @@ export default async function Landing() {
         </div>
       </header>
 
-      {/* ================= Hero ================= */}
-      <section className="hero-paper relative overflow-hidden">
-        <div className="hero-dots" aria-hidden="true" />
+      {/* ================= Hero — the lit stage =================
+          One light, one object, one statement. The mark is the supplied brand
+          art, feathered into the stage so its own rectangle never reads as a
+          box; the headline's first line wears the same chrome ramp as the
+          glyph. Everything enters on a single staggered reveal, in reading
+          order, so the page assembles itself once and then holds still. */}
+      <section className="stage">
+        <div className="mark-wall" aria-hidden="true" />
+        <div className="stage-glow" aria-hidden="true" />
+        <div className="stage-grid" aria-hidden="true" />
 
-        <div className="relative z-10 mx-auto max-w-[1180px] px-4 pt-16 pb-14 text-center md:pt-24 md:pb-20">
-          <p className="font-mono text-[10.5px] uppercase tracking-[0.3em] text-mist">
-            security review for vibe-coded apps
-          </p>
-          <h1 className="mx-auto mt-5 max-w-3xl font-display text-[44px] font-bold leading-[1.02] tracking-tight text-fog md:text-[68px]">
-            Ship fast.
-            <span className="block">Sleep sound.</span>
+        <div className="relative z-10 mx-auto max-w-[1180px] px-4 pt-14 pb-16 text-center md:pt-20 md:pb-24">
+          <span
+            className="reveal flex items-center justify-center gap-3"
+            style={{ "--d": "0ms" } as React.CSSProperties}
+          >
+            <BrandMark size={34} className="brandmark" />
+            <span className="chrome-text font-display text-[17px] font-semibold tracking-[0.36em] uppercase md:text-[20px]">
+              LoopGuard
+            </span>
+          </span>
+
+          <h1
+            className="reveal mx-auto mt-7 max-w-[20ch] font-display text-[38px] font-bold leading-[1.03] tracking-[-0.02em] text-fog md:mt-9 md:text-[62px]"
+            style={{ "--d": "340ms" } as React.CSSProperties}
+          >
+            <span className="chrome-text block">Your AI shipped it.</span>
+            <span className="block">We break into it.</span>
           </h1>
-          <p className="mx-auto mt-5 max-w-lg text-[15px] leading-relaxed text-mist md:text-[16.5px]">
-            Your AI wrote the app. We break into it, then tell you exactly what to fix.
+
+          <p
+            className="reveal mx-auto mt-6 max-w-[48ch] text-[15px] leading-relaxed text-mist md:text-[16.5px]"
+            style={{ "--d": "460ms" } as React.CSSProperties}
+          >
+            Upload the project. Scanners read every file, a red-team panel attacks what they
+            find, and you get a ranked report in plain English — with the fix for each one.
           </p>
-          <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
-            <Link href="/scan/demo" className="btn btn-primary btn-pill">
-              See a real report
-              <Icon name="arrow-up-right" size={15} />
-            </Link>
-            <Link href="/scan/new" className="btn btn-ghost btn-pill">
+
+          <div
+            className="reveal mt-8 flex flex-wrap items-center justify-center gap-3"
+            style={{ "--d": "580ms" } as React.CSSProperties}
+          >
+            <Link href="/scan/new" className="btn btn-primary btn-pill">
               Scan my project
             </Link>
+            <Link href="/scan/demo" className="btn btn-ghost btn-pill">
+              Watch a real scan
+              <Icon name="arrow-up-right" size={15} />
+            </Link>
           </div>
-          <p className="mt-3 font-mono text-[11px] text-mist">
+
+          <p
+            className="reveal mt-4 font-mono text-[11px] tracking-[0.06em] text-mist"
+            style={{ "--d": "700ms" } as React.CSSProperties}
+          >
             no card · 3 free scans · ~30 seconds
           </p>
         </div>
 
-        <div className="hero-grain" aria-hidden="true" />
-        <div className="hero-vignette" aria-hidden="true" />
+        <div className="stage-vignette" aria-hidden="true" />
+        <div className="stage-grain" aria-hidden="true" />
       </section>
 
       {/* Engine strip — proof, compressed to one line. */}
-      <section className="relative z-10 border-y border-fog/10">
+      <section className="relative z-10 border-y border-line">
         <div className="mx-auto flex max-w-[1180px] flex-wrap items-center justify-center gap-x-7 gap-y-2 px-4 py-3">
           <span className="kicker">the red team runs</span>
           {ENGINES.map((e) => (
@@ -376,11 +418,13 @@ export default async function Landing() {
         </Panel>
       </section>
 
-      <footer className="relative z-10 border-t border-fog/10">
+      <footer className="relative z-10 border-t border-line">
         <div className="mx-auto flex max-w-[1180px] flex-wrap items-center justify-between gap-3 px-4 py-6">
-          <span className="flex items-center gap-2 font-display text-[13px] font-bold tracking-[0.22em] text-fog">
-            <Icon name="shield" size={15} />
-            LOOPGUARD
+          <span className="flex items-center gap-2.5">
+            <BrandMark size={17} className="brandmark" />
+            <span className="chrome-text font-display text-[13px] font-bold tracking-[0.22em]">
+              LOOPGUARD
+            </span>
           </span>
           <p className="font-mono text-[11px] text-mist">
             security review for vibe-coded apps ·{" "}

@@ -289,7 +289,7 @@ export default function NewScanForm() {
               className="cursor-pointer rounded-[4px] border border-dashed p-8 text-center transition-colors"
               style={{
                 borderColor: dragging ? "var(--color-fog)" : "var(--color-line)",
-                background: dragging ? "rgba(15,45,56,0.05)" : "transparent",
+                background: dragging ? "rgba(255,255,255,0.05)" : "transparent",
               }}
             >
               <input

@@ -1,7 +1,14 @@
 "use client";
 
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from "recharts";
-import { SEV_COLOR, SEV_LABEL, SEV_ORDER, TOOLTIP_STYLE, TOOLTIP_LABEL_STYLE } from "./chart-theme";
+import {
+  SEV_COLOR,
+  SEV_LABEL,
+  SEV_ORDER,
+  TOOLTIP_STYLE,
+  TOOLTIP_LABEL_STYLE,
+  TOOLTIP_ITEM_STYLE,
+} from "./chart-theme";
 
 /**
  * Share-of-findings by severity.
@@ -50,7 +57,7 @@ export default function SeverityDonut({ counts }: { counts: Record<string, numbe
             </Pie>
             <Tooltip
               contentStyle={TOOLTIP_STYLE}
-              itemStyle={{ color: "#0F2D38" }}
+              itemStyle={TOOLTIP_ITEM_STYLE}
               labelStyle={TOOLTIP_LABEL_STYLE}
               formatter={(value, name) => [String(value), String(name)]}
             />

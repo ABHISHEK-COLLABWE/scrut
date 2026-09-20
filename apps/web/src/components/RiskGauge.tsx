@@ -1,6 +1,6 @@
 "use client";
 
-import { riskColor, riskLabel } from "./chart-theme";
+import { GRID_STROKE, riskColor, riskLabel } from "./chart-theme";
 
 /**
  * Semicircular risk dial.
@@ -47,7 +47,7 @@ export default function RiskGauge({ score, size = 132 }: { score: number; size?:
            centred readout at some sizes. Nothing here should be clipped. */
         style={{ overflow: "visible" }}
       >
-        <path d={arc} fill="none" stroke="#C9B697" strokeWidth={7} strokeLinecap="round" />
+        <path d={arc} fill="none" stroke={GRID_STROKE} strokeWidth={7} strokeLinecap="round" />
         <path
           d={arc}
           fill="none"
@@ -59,8 +59,8 @@ export default function RiskGauge({ score, size = 132 }: { score: number; size?:
           style={{ transition: "stroke-dashoffset 700ms cubic-bezier(0.22,1,0.36,1)" }}
         />
         {/* Band boundaries: 40 = high, 70 = critical */}
-        <line x1={t40.x1} y1={t40.y1} x2={t40.x2} y2={t40.y2} stroke="#8A958F" strokeWidth={1.25} />
-        <line x1={t70.x1} y1={t70.y1} x2={t70.x2} y2={t70.y2} stroke="#8A958F" strokeWidth={1.25} />
+        <line x1={t40.x1} y1={t40.y1} x2={t40.x2} y2={t40.y2} stroke="#5C6369" strokeWidth={1.25} />
+        <line x1={t70.x1} y1={t70.y1} x2={t70.x2} y2={t70.y2} stroke="#5C6369" strokeWidth={1.25} />
 
         <text
           x={cx}
@@ -78,7 +78,7 @@ export default function RiskGauge({ score, size = 132 }: { score: number; size?:
           x={cx}
           y={cy + 6}
           textAnchor="middle"
-          fill="#47626F"
+          fill="#878E96"
           fontSize={9.5}
           fontFamily="var(--font-mono)"
           letterSpacing="0.1em"

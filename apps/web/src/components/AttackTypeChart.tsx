@@ -5,6 +5,7 @@ import {
   ATTACK_COLOR,
   TOOLTIP_STYLE,
   TOOLTIP_LABEL_STYLE,
+  TOOLTIP_ITEM_STYLE,
   attackLabel,
 } from "./chart-theme";
 
@@ -56,7 +57,7 @@ export default function AttackTypeChart({ counts }: { counts: Record<string, num
             </Pie>
             <Tooltip
               contentStyle={TOOLTIP_STYLE}
-              itemStyle={{ color: "#0F2D38" }}
+              itemStyle={TOOLTIP_ITEM_STYLE}
               labelStyle={TOOLTIP_LABEL_STYLE}
               formatter={(value, name) => [String(value), String(name)]}
             />

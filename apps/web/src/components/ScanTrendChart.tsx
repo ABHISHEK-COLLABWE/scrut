@@ -10,7 +10,14 @@ import {
   ResponsiveContainer,
   ReferenceArea,
 } from "recharts";
-import { AXIS_TICK, GRID_STROKE, TOOLTIP_STYLE } from "./chart-theme";
+import {
+  AXIS_TICK,
+  DATA_INK,
+  GRID_STROKE,
+  SEV_COLOR,
+  TOOLTIP_LABEL_STYLE,
+  TOOLTIP_STYLE,
+} from "./chart-theme";
 
 type ScanPoint = { date: string; score: number; name: string };
 
@@ -32,14 +39,14 @@ export default function ScanTrendChart({ scans }: { scans: ScanPoint[] }) {
         <AreaChart data={data} margin={{ top: 8, right: 8, left: -24, bottom: 0 }}>
           <defs>
             <linearGradient id="trendFill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#0F2D38" stopOpacity={0.22} />
-              <stop offset="100%" stopColor="#0F2D38" stopOpacity={0.01} />
+              <stop offset="0%" stopColor={DATA_INK} stopOpacity={0.22} />
+              <stop offset="100%" stopColor={DATA_INK} stopOpacity={0.01} />
             </linearGradient>
           </defs>
 
           {/* Threshold bands, quietest possible so the data stays dominant. */}
-          <ReferenceArea y1={70} y2={100} fill="#B23A3A" fillOpacity={0.05} />
-          <ReferenceArea y1={40} y2={70} fill="#C07A2E" fillOpacity={0.05} />
+          <ReferenceArea y1={70} y2={100} fill={SEV_COLOR.critical} fillOpacity={0.06} />
+          <ReferenceArea y1={40} y2={70} fill={SEV_COLOR.high} fillOpacity={0.06} />
 
           <CartesianGrid strokeDasharray="2 3" stroke={GRID_STROKE} vertical={false} />
           <XAxis
@@ -57,18 +64,18 @@ export default function ScanTrendChart({ scans }: { scans: ScanPoint[] }) {
           />
           <Tooltip
             contentStyle={TOOLTIP_STYLE}
-            labelStyle={{ color: "#47626F", marginBottom: 2 }}
+            labelStyle={TOOLTIP_LABEL_STYLE}
             formatter={(value) => [String(value) + "/100", "risk score"]}
             labelFormatter={(label) => `scan ${String(label)}`}
           />
           <Area
             type="monotone"
             dataKey="score"
-            stroke="#0F2D38"
+            stroke={DATA_INK}
             strokeWidth={2}
             fill="url(#trendFill)"
-            dot={{ fill: "#0F2D38", r: 3.5, strokeWidth: 0 }}
-            activeDot={{ r: 5, fill: "#0F2D38" }}
+            dot={{ fill: DATA_INK, r: 3.5, strokeWidth: 0 }}
+            activeDot={{ r: 5, fill: DATA_INK }}
             isAnimationActive={false}
           />
         </AreaChart>

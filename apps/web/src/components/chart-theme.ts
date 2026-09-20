@@ -10,11 +10,11 @@ export const SEV_ORDER = ["critical", "high", "medium", "low", "info"] as const;
 export type Severity = (typeof SEV_ORDER)[number];
 
 export const SEV_COLOR: Record<string, string> = {
-  critical: "#B23A3A",
-  high: "#C07A2E",
-  medium: "#A8873B",
-  low: "#38767A",
-  info: "#47626F",
+  critical: "#FF5C5C",
+  high: "#FF9F45",
+  medium: "#E4C25C",
+  low: "#5FA8E8",
+  info: "#878E96",
 };
 
 export const SEV_LABEL: Record<string, string> = {
@@ -25,16 +25,16 @@ export const SEV_LABEL: Record<string, string> = {
   info: "Info",
 };
 
-/** Distinct enough at small sizes and in print. */
+/** Distinct enough at small sizes, in print, and against the dark panel. */
 export const ATTACK_COLOR = [
-  "#B23A3A",
-  "#C07A2E",
-  "#A8873B",
-  "#38767A",
-  "#4C8C4A",
-  "#47626F",
-  "#2E5A6B",
-  "#0F2D38",
+  "#FF5C5C",
+  "#FF9F45",
+  "#E4C25C",
+  "#5FA8E8",
+  "#4ADEA0",
+  "#A78BFA",
+  "#F472B6",
+  "#38BDF8",
 ];
 
 export const ATTACK_LABEL: Record<string, string> = {
@@ -53,31 +53,40 @@ export function attackLabel(key: string): string {
 }
 
 export const AXIS_TICK = {
-  fill: "#7C8C93",
+  fill: "#878E96",
   fontSize: 10.5,
   fontFamily: "var(--font-mono)",
 } as const;
 
-export const GRID_STROKE = "#C9B697";
+export const GRID_STROKE = "#202429";
+
+/** The primary data stroke on a dark ground — chrome, not a hue. */
+export const DATA_INK = "#E9ECEF";
+
+/** Recharts' hover band over a bar/point. */
+export const HOVER_FILL = "rgba(255,255,255,0.06)";
 
 export const TOOLTIP_STYLE = {
-  background: "#EAE1CE",
-  border: "1px solid #BFAE8F",
+  background: "#15181C",
+  border: "1px solid #2B3037",
   borderRadius: 4,
   fontFamily: "var(--font-mono)",
   fontSize: 11.5,
   padding: "6px 9px",
-  color: "#0F2D38",
+  color: "#E9ECEF",
 } as const;
 
-export const TOOLTIP_LABEL_STYLE = { color: "#47626F", marginBottom: 2 } as const;
+export const TOOLTIP_LABEL_STYLE = { color: "#878E96", marginBottom: 2 } as const;
+
+/** Series colour inside the tooltip box, which is legible on the dark panel. */
+export const TOOLTIP_ITEM_STYLE = { color: "#E9ECEF" } as const;
 
 /** Score bands: shared by the gauge, the chip, and the report rail. */
 export function riskColor(score: number): string {
-  if (score >= 70) return "#B23A3A";
-  if (score >= 40) return "#C07A2E";
-  if (score >= 20) return "#A8873B";
-  return "#4C8C4A";
+  if (score >= 70) return "#FF5C5C";
+  if (score >= 40) return "#FF9F45";
+  if (score >= 20) return "#E4C25C";
+  return "#4ADEA0";
 }
 
 export function riskLabel(score: number): string {

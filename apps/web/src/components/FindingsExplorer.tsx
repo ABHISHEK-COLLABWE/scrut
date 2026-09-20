@@ -270,7 +270,7 @@ export default function FindingsExplorer({
                               className="cov-fill block"
                               style={{
                                 width: `${f.confidence ?? 0}%`,
-                                background: SEV_COLOR[f.severity] ?? "#47626F",
+                                background: SEV_COLOR[f.severity] ?? "#878E96",
                               }}
                             />
                           </span>

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { countCompletedScans } from "@/lib/scans";
 import { getVisitorId } from "@/lib/visitor";
 import { FREE_SCAN_LIMIT } from "@/lib/trials";
+import BrandMark from "./BrandMark";
 import Icon from "./Icon";
 
 /**
@@ -23,15 +24,16 @@ export default async function Nav() {
   return (
     <header className="sticky top-0 z-30 border-b border-line bg-ink/92 backdrop-blur-sm">
       <div className="mx-auto flex max-w-[1180px] items-center gap-6 px-4 py-2.5">
-        <Link
-          href="/"
-          className="flex items-center gap-2 font-display text-[15px] font-bold tracking-[0.22em] text-fog"
-        >
-          <Icon name="shield" size={17} />
-          LOOPGUARD
+        <Link href="/" className="flex items-center gap-2.5" aria-label="LoopGuard home">
+          <BrandMark size={19} className="brandmark" />
+          <span className="chrome-text font-display text-[15px] font-bold tracking-[0.22em]">
+            LOOPGUARD
+          </span>
         </Link>
 
-        <nav className="flex items-center gap-5 text-[13.5px]" aria-label="Main">
+        {/* The links collapse on a phone: squeezing three of them next to the
+            wordmark clipped the brand and wrapped "Live demo" onto two lines. */}
+        <nav className="hidden items-center gap-5 text-[13.5px] sm:flex" aria-label="Main">
           <Link href="/dashboard" className="text-mist transition-colors hover:text-fog">
             Dashboard
           </Link>

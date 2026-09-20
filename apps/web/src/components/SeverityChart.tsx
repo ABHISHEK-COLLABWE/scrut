@@ -11,7 +11,17 @@ import {
   Cell,
   LabelList,
 } from "recharts";
-import { AXIS_TICK, GRID_STROKE, SEV_COLOR, SEV_LABEL, SEV_ORDER, TOOLTIP_STYLE } from "./chart-theme";
+import {
+  AXIS_TICK,
+  DATA_INK,
+  GRID_STROKE,
+  HOVER_FILL,
+  SEV_COLOR,
+  SEV_LABEL,
+  SEV_ORDER,
+  TOOLTIP_LABEL_STYLE,
+  TOOLTIP_STYLE,
+} from "./chart-theme";
 
 /**
  * Absolutes by severity. Each bar is labelled with its value so the reader
@@ -53,9 +63,9 @@ export default function SeverityChart({ counts }: { counts: Record<string, numbe
           domain={[0, Math.max(1, Math.ceil(max * 1.25))]}
         />
         <Tooltip
-          cursor={{ fill: "rgba(15,45,56,0.05)" }}
+          cursor={{ fill: HOVER_FILL }}
           contentStyle={TOOLTIP_STYLE}
-          labelStyle={{ color: "#47626F", marginBottom: 2 }}
+          labelStyle={TOOLTIP_LABEL_STYLE}
           formatter={(value) => [String(value), "findings"]}
         />
         <Bar dataKey="count" radius={[3, 3, 0, 0]} isAnimationActive={false}>
@@ -67,7 +77,7 @@ export default function SeverityChart({ counts }: { counts: Record<string, numbe
             position="top"
             offset={6}
             style={{
-              fill: "#0F2D38",
+              fill: DATA_INK,
               fontSize: 11,
               fontFamily: "var(--font-mono)",
               fontWeight: 600,
