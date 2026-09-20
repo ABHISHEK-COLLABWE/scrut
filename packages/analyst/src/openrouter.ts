@@ -19,7 +19,10 @@ const API_URL = "https://openrouter.ai/api/v1/chat/completions";
  * output. Prefer models with a large context window — the repo digest is ~60KB.
  */
 export const DEFAULT_MODEL_CHAIN = [
-  "deepseek/deepseek-v4-flash-0731:free", // 1M ctx, structured + json + tools
+  // Verified against the live catalogue and a real structured completion
+  // (json_schema, reasoning off): 200 in ~5s. deepseek-v4-flash:free was retired
+  // from the free tier (404: "unavailable for free") and is deliberately not
+  // listed — a dead first entry burns one attempt of every chain on every scan.
   "nvidia/nemotron-3-super-120b-a12b:free", // 262k ctx, structured + json
   "qwen/qwen3.8-27b:free", // 262k ctx, structured
   "openrouter/free", // router that picks a free model for us
