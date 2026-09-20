@@ -204,22 +204,34 @@ export async function processScanJob(
         (err.name === "AbortError" ||
           err.name === "TimeoutError" ||
           /abort/i.test(err.message));
-      // Only a deadline abort converts to a partial result; an explicit
-      // cancellation (or any other failure) still fails the scan loudly.
-      if (isAbort && aiSignal.aborted && !signal?.aborted) {
+      // An explicit user cancellation has nothing to report on and still fails
+      // the scan loudly. Everything else the AI phase can throw — a deadline
+      // abort, the provider rate-limiting every model in the chain, a pool
+      // outage — must not destroy the deterministic findings: the user's trial
+      // was already spent, so the scan finalizes with those and an honest
+      // transcript line instead of a dead scan.
+      if (signal?.aborted) {
+        throw err;
+      }
+      const message = err instanceof Error ? err.message : String(err);
+      if (isAbort && aiSignal.aborted) {
         emit(
           "SYSTEM",
           "warn",
           `AI phase hit its ${Math.round(aiBudgetMs / 1000)}s budget — finalizing with the deterministic findings and whatever the models reported in time`
         );
-        analystRes = {
-          findings: [],
-          verdictSummary: "",
-          analystName: `${analyst.analystName} (deadline)`,
-        };
       } else {
-        throw err;
+        emit(
+          "SYSTEM",
+          "warn",
+          `AI phase failed — finalizing with the deterministic findings (${message.slice(0, 160)})`
+        );
       }
+      analystRes = {
+        findings: [],
+        verdictSummary: "",
+        analystName: `${analyst.analystName}${isAbort && aiSignal.aborted ? " (deadline)" : " (unavailable)"}`,
+      };
     }
 
     // 6. Consolidate, then make every finding readable. The plain-English layer
