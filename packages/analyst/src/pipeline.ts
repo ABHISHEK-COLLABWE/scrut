@@ -12,6 +12,7 @@ import {
 import type { Analyst, AnalystContext, AnalystResult } from "./interface.js";
 import { BT_SYSTEM, JUDGE_SYSTEM, untrusted } from "./prompts.js";
 import { chatJson, makeChainResolver, usageNote, type Role } from "./openrouter.js";
+import { resolveModelPool } from "./models.js";
 import { attachCorroboration } from "./consensus.js";
 import {
   panelPreamble,
@@ -82,7 +83,11 @@ export class OpenRouterAnalyst implements Analyst {
       });
       red = await runRedTeamSolo({
         apiKey: this.apiKey,
-        models: this.chain("rt"),
+        // Solo recovery walks the whole model pool, not the red-team chain:
+        // OPENROUTER_MODEL_RT pins the panel so its members answer
+        // independently, and using it here collapsed the fallback to a single
+        // model — exactly when every model available should get a chance.
+        models: await resolveModelPool({ signal: ctx.signal }),
         user: redTeamUser,
         signal: ctx.signal,
         emit,

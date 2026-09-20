@@ -13,6 +13,7 @@ import {
 import type { Analyst, AnalystContext, AnalystResult } from "./interface.js";
 import { BT_SYSTEM, JUDGE_SYSTEM, buddySystem, untrusted } from "./prompts.js";
 import { chatJson, makeChainResolver, usageNote, type Role } from "./openrouter.js";
+import { resolveModelPool } from "./models.js";
 import { attachCorroboration } from "./consensus.js";
 import {
   panelPreamble,
@@ -142,7 +143,9 @@ export class BuddyAgentAnalyst implements Analyst {
       emit({ agent: "RT-01", level: "warn", message: "no panel member answered — falling back to a single model" });
       red = await runRedTeamSolo({
         apiKey: this.apiKey,
-        models: this.chain("rt"),
+        // Solo recovery walks the whole pool (see pipeline.ts) — the pinned
+        // panel chain would collapse the fallback to one model.
+        models: await resolveModelPool({ signal: ctx.signal }),
         user: redTeamUser,
         signal: ctx.signal,
         emit: ctx.emit,
