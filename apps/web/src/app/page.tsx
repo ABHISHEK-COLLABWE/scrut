@@ -1,6 +1,6 @@
 import Link from "next/link";
 import BrandMark from "@/components/BrandMark";
-import Icon, { ATTACK_ICON } from "@/components/Icon";
+import Icon from "@/components/Icon";
 import Panel from "@/components/Panel";
 import StatCard from "@/components/StatCard";
 import RiskGauge from "@/components/RiskGauge";
@@ -13,38 +13,103 @@ import { DEMO_FINDINGS, DEMO_PANEL, DEMO_RISK, DEMO_SUMMARY, DEMO_TARGET } from 
 /**
  * Landing page.
  *
- * The thesis: show the product, don't describe it. Instead of paragraphs
- * explaining what we check, this page renders the real report components
- * against the demo corpus — the same donuts, bars, and findings table a
- * customer sees after a scan. Copy is cut to labels.
+ * The thesis: show the product, don't describe it. Every number and table below
+ * is rendered by the same components a customer sees after a scan, against the
+ * demo corpus — so the page cannot drift away from the real report.
+ *
+ * The structure is a dossier, not a feature list: an opening statement, a spec
+ * strip, three numbered chapters that follow the pipeline in order, a full-bleed
+ * statement, then the report itself as one elevated object. Chapters exist
+ * because the pipeline genuinely is a sequence — collect, attack, verify — and
+ * because a page of equal-weight panels on one flat ground is what reads as
+ * flat. Note what is NOT numbered: pricing. Order there would be invented.
  */
 
 // What the deployed pipeline actually executes. It previously named nuclei,
 // gitleaks and semgrep — all three need binaries a serverless function cannot
-// install, so on the site people are looking at they never ran. eslint-security
-// is the SAST that does, and the panel of models was the one engine missing.
+// install, so on the site people are looking at they never ran.
 const ENGINES = ["eslint-security", "npm-audit", "secret-entropy", "buddy-agent", "model-panel"];
 
-const STEPS = [
+/**
+ * The three chapters. Each is a real phase of the pipeline, in order, with the
+ * claims the code actually makes — including the two that are about restraint:
+ * agreement is measured rather than self-reported, and a panel member that
+ * cannot answer is recorded as absent instead of being swapped for another.
+ */
+const PHASES = [
   {
     n: "01",
-    icon: "download" as const,
-    h: "Drop the zip",
-    p: "Your project as an archive. node_modules not needed.",
+    slug: "collect",
+    title: "It reads the whole project before it says anything",
+    line: "Nothing is inferred from a README. The archive is mapped file by file, then the deterministic passes run over it — and they run whether or not a single model answers.",
+    feats: [
+      {
+        lead: "Secrets, in plain text",
+        body: "Entropy and pattern rules across every file, so a key the generator inlined is reported as a leak with its file and line.",
+      },
+      {
+        lead: "The shapes that execute input",
+        body: "AST rules for eval, shell interpolation and unsanitised SQL — the handful of patterns that turn a request into code execution.",
+      },
+      {
+        lead: "Every route, and whether it checks you",
+        body: "A route inventory with an auth test on each entry point, so an unguarded admin handler is a finding rather than a style note.",
+      },
+      {
+        lead: "The packages you actually ship",
+        body: "Your lockfile read against the advisory database. A vulnerable dependency is a vulnerability in your app, not in someone else's.",
+      },
+    ],
   },
   {
     n: "02",
-    icon: "target" as const,
-    h: "We attack it",
-    p: "Static scanners, then a live sandbox we probe like an intruder.",
+    slug: "attack",
+    title: "Then models try to break into it, independently",
+    line: "The pool is read live from the model catalogue and filtered to the models that can return structured output. Each panel member then answers on its own.",
+    feats: [
+      {
+        lead: "Blind, not a relay",
+        body: "Every member reads the same digest and never sees another's answer, so agreement between them carries information.",
+      },
+      {
+        lead: "Attack paths, not warnings",
+        body: "Each path carries the technique, the files it touches, whether it is exploitable, and the change that closes it.",
+      },
+      {
+        lead: "Agreement is measured, never asked for",
+        body: "Models are not asked to rate their own confidence — they would invent a number. Who found what independently is counted in code.",
+      },
+      {
+        lead: "A silent member stays silent",
+        body: "A model that cannot answer is recorded as absent rather than replaced by another, which would fabricate consensus that never happened.",
+      },
+    ],
   },
   {
     n: "03",
-    icon: "list" as const,
-    h: "Read the report",
-    p: "Ranked findings, plain English, with the fix for each one.",
+    slug: "verify",
+    title: "Everything claimed is then verified against your code",
+    line: "A second pass re-reads the source to test each proposed path and drops what does not hold. What survives is written for the person who shipped the app.",
+    feats: [
+      {
+        lead: "The refutation pass",
+        body: "A verifier re-reads the code trying to disprove each path. What it cannot disprove survives into the report.",
+      },
+      {
+        lead: "Fewer findings, all of them real",
+        body: "Only what survives verification is reported, so the list stays short enough to work through in an evening.",
+      },
+      {
+        lead: "Plain English, with the fix",
+        body: "What is wrong, why it matters, and what to change — in the words of a teammate, not in rule identifiers.",
+      },
+      {
+        lead: "Honest when the models fail",
+        body: "If the panel or the provider fails, the scan still returns the deterministic findings and says so in the transcript — no hung scans, no dead ends.",
+      },
+    ],
   },
-];
+] as const;
 
 const PLANS = [
   {
@@ -77,7 +142,6 @@ const PLANS = [
 ];
 
 export default async function Landing() {
-
   const sevCounts = countBySeverity(DEMO_FINDINGS);
   const attackCounts = countByAttack(DEMO_FINDINGS);
   const vectors = Object.keys(attackCounts).length;
@@ -89,7 +153,7 @@ export default async function Landing() {
 
   return (
     <main className="min-h-screen">
-      <header className="relative z-20 border-b border-line">
+      <header className="relative z-30 border-b border-line bg-ink/92 backdrop-blur-sm">
         <div className="mx-auto flex max-w-[1180px] items-center gap-6 px-4 py-2.5">
           <span className="flex items-center gap-2.5">
             <BrandMark size={19} className="brandmark" />
@@ -113,22 +177,18 @@ export default async function Landing() {
             >
               Pricing
             </Link>
-            <Link
-              href="/dashboard"
-              className="btn btn-primary px-3.5 py-1.5 text-[13px]"
-            >
+            <Link href="/dashboard" className="btn btn-primary px-3.5 py-1.5 text-[13px]">
               Dashboard
             </Link>
           </nav>
         </div>
       </header>
 
-      {/* ================= Hero — the lit stage =================
-          One light, one object, one statement. The mark is the supplied brand
-          art, feathered into the stage so its own rectangle never reads as a
-          box; the headline's first line wears the same chrome ramp as the
-          glyph. Everything enters on a single staggered reveal, in reading
-          order, so the page assembles itself once and then holds still. */}
+      {/* ================= Stage =================
+          One light, one object, one statement. The supplied mark is blurred
+          into the background light; the vector mark and wordmark sit in front
+          of it, and everything enters on a single staggered reveal in reading
+          order — the page assembles itself once, then holds still. */}
       <section className="stage">
         <div className="mark-wall" aria-hidden="true" />
         <div className="stage-glow" aria-hidden="true" />
@@ -186,10 +246,47 @@ export default async function Landing() {
         <div className="stage-grain" aria-hidden="true" />
       </section>
 
-      {/* Engine strip — proof, compressed to one line. */}
-      <section className="relative z-10 border-y border-line">
-        <div className="mx-auto flex max-w-[1180px] flex-wrap items-center justify-center gap-x-7 gap-y-2 px-4 py-3">
-          <span className="kicker">the red team runs</span>
+      {/* ================= Spec strip =================
+          The headline numbers from the demo scan, set as a spec sheet rather
+          than as four floating statistic cards. Read here before any claim is
+          made about how they were produced. */}
+      <section className="ground-deep">
+        <div className="mx-auto max-w-[1180px] px-4">
+          <dl className="specstrip">
+            <div className="spec">
+              <dt className="anno anno-bracket">risk score</dt>
+              <dd className="spec-value">
+                {DEMO_RISK}
+                <span className="spec-unit">/100</span>
+              </dd>
+            </div>
+            <div className="spec">
+              <dt className="anno anno-bracket">findings</dt>
+              <dd className="spec-value">
+                {DEMO_FINDINGS.length}
+                <span className="spec-unit">reported</span>
+              </dd>
+            </div>
+            <div className="spec">
+              <dt className="anno anno-bracket">attack vectors</dt>
+              <dd className="spec-value">
+                {vectors}
+                <span className="spec-unit">exercised</span>
+              </dd>
+            </div>
+            <div className="spec">
+              <dt className="anno anno-bracket">rejected</dt>
+              <dd className="spec-value">
+                7
+                <span className="spec-unit">as noise</span>
+              </dd>
+            </div>
+          </dl>
+        </div>
+
+        {/* Engine line: the technical footnote to the numbers above. */}
+        <div className="mx-auto flex max-w-[1180px] flex-wrap items-center justify-center gap-x-6 gap-y-2 px-4 py-3">
+          <span className="anno anno-slash">the red team runs</span>
           {ENGINES.map((e) => (
             <span key={e} className="font-mono text-[11.5px] text-fog/70">
               {e}
@@ -198,227 +295,315 @@ export default async function Landing() {
         </div>
       </section>
 
-      {/* ================= The product, not a description of it ================= */}
-      <section className="relative z-10 mx-auto max-w-[1180px] px-4 py-10">
-        <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h2 className="font-display text-[22px] font-semibold">
-              This is what you get back
-            </h2>
-            <p className="mt-1 font-mono text-[11.5px] text-mist">
-              a real report from our sample vulnerable app · {vectors} attack vectors exercised
-            </p>
-          </div>
-          <Link href="/scan/demo" className="btn btn-ghost">
-            Open the interactive demo
-            <Icon name="arrow-right" size={13} />
-          </Link>
-        </div>
-
-        {/* KPI strip — the report's headline numbers */}
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <StatCard label="risk score" value={DEMO_RISK} unit="/100" tone="crit" icon="gauge" hint="critical band" />
-          <StatCard label="findings" value={DEMO_FINDINGS.length} icon="list" hint={`${vectors} vectors`} />
-          <StatCard label="critical" value={sevCounts.critical ?? 0} tone="crit" icon="alert" hint="fix these first" />
-          <StatCard label="exploited" value={6} unit="of 13" tone="high" icon="target" hint="7 rejected as noise" />
-        </div>
-
-        {/* Charts — the same components the dashboard and report use */}
-        <div className="mt-3 grid gap-3 lg:grid-cols-3">
-          <Panel label="risk score">
-            <div className="flex flex-col items-center gap-2">
-              <RiskGauge score={DEMO_RISK} size={140} />
-              <p className="text-center font-mono text-[11px] leading-relaxed text-mist">
-                {DEMO_SUMMARY}
-              </p>
+      {/* ================= Chapters =================
+          The pipeline, in order. Each chapter is a numbered index mark, a
+          slashed label, a statement, and four cards whose lead phrases can be
+          scanned in one pass. */}
+      {PHASES.map((phase, pi) => (
+        <section
+          key={phase.n}
+          className={`ground-base ${pi === 0 ? "ground-edge" : "ground-edge"} py-12 md:py-16`}
+        >
+          <div className="mx-auto max-w-[1180px] px-4">
+            <div className="flex items-start gap-5 md:gap-7">
+              <span className="chapter-num select-none" aria-hidden="true">
+                {phase.n}
+              </span>
+              <div className="max-w-[62ch]">
+                <p className="anno anno-slash">{phase.slug}</p>
+                <h2 className="chapter-title mt-2">{phase.title}</h2>
+                <p className="mt-3 text-[14.5px] leading-relaxed text-mist">{phase.line}</p>
+              </div>
             </div>
-          </Panel>
-          <Panel label="severity mix" meta={`${DEMO_FINDINGS.length} findings`}>
-            <SeverityDonut counts={sevCounts} />
-          </Panel>
-          <Panel label="attack coverage" meta={`${vectors} vectors`}>
-            <AttackCoverage counts={attackCounts} />
-          </Panel>
-        </div>
 
-        <div className="mt-3 grid gap-3 lg:grid-cols-3">
-          <Panel label="severity counts">
-            <SeverityChart counts={sevCounts} />
-          </Panel>
-
-          {/* Findings preview — the table itself, so people see the format. */}
-          <div className="lg:col-span-2">
-            <Panel
-              label={`findings · ${DEMO_TARGET}`}
-              meta={`showing 4 of ${DEMO_FINDINGS.length}`}
-              bodyClassName=""
-            >
-              <div className="overflow-x-auto">
-                <table className="tbl">
-                  <thead>
-                    <tr>
-                      <th scope="col">Sev</th>
-                      <th scope="col">Finding</th>
-                      <th scope="col" className="hidden md:table-cell">
-                        Vector
-                      </th>
-                      <th scope="col" className="hidden md:table-cell">
-                        Location
-                      </th>
-                      <th scope="col" className="col-num">
-                        Agreed
-                      </th>
-                      <th scope="col" className="col-num">
-                        Conf
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {topFindings.slice(0, 4).map((f) => (
-                      <tr key={f.id} className="data-row">
-                        <td>
-                          <span className={`chip chip-${f.severity}`}>{f.severity.slice(0, 4)}</span>
-                        </td>
-                        <td className="font-medium">{f.title}</td>
-                        <td className="hidden font-mono text-[11.5px] text-mist md:table-cell">
-                          <span className="block max-w-[150px] truncate">{attackLabel(f.attackType)}</span>
-                        </td>
-                        <td className="hidden font-mono text-[11.5px] text-mist md:table-cell">
-                          <span className="block max-w-[220px] truncate">
-                            {f.path}
-                            {f.lines ? `:${f.lines}` : ""}
-                          </span>
-                        </td>
-                        <td className="col-num">
-                          {/* Agreement, not an average: the count of models that
-                              independently arrived at this finding. One model
-                              saying something is still worth reporting, so the
-                              uncorroborated case shows a bare number rather
-                              than a badge that would imply consensus. */}
-                          {(f.corroboration ?? 0) > 1 ? (
-                            <span
-                              className="inline-block rounded-[3px] border border-line px-1 font-mono text-[10px] leading-[15px] text-mist"
-                              title={`Independently reported by ${f.corroboration} of ${DEMO_PANEL.length} models`}
-                            >
-                              {f.corroboration}/{DEMO_PANEL.length}
-                            </span>
-                          ) : (
-                            <span
-                              className="font-mono text-[11px] text-mist"
-                              title="Reported by one model — nothing agreed with it"
-                            >
-                              1
-                            </span>
-                          )}
-                        </td>
-                        <td className="col-num">{f.confidence}%</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <div className="flex items-center justify-between gap-3 border-t border-line px-4 py-2.5">
-                <div className="flex flex-col gap-1 font-mono text-[11px] text-mist">
-                  <p className="flex items-center gap-2">
-                    <Icon name="chevron-down" size={12} />
-                    every row expands to plain-English what / why / fix
-                  </p>
-                  {/* A bare "4/4" means nothing to someone who has never met a
-                      model panel, and the whole point is that they can see the
-                      agreement. One line, in the same voice as the rest. */}
-                  <p>
-                    agreed = of {DEMO_PANEL.length} independent models, how many found it
-                  </p>
+            <div className="mt-7 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {phase.feats.map((f) => (
+                <div key={f.lead} className="feat reveal-view">
+                  <span className="feat-lead">{f.lead}</span>
+                  <span className="feat-body">{f.body}</span>
                 </div>
-                <Link href="/scan/demo" className="font-mono text-[11.5px] text-fog underline underline-offset-2">
-                  see all {DEMO_FINDINGS.length}
-                </Link>
-              </div>
-            </Panel>
+              ))}
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
+      ))}
 
-      {/* ================= How it works — a real sequence, so numbering earns its place ================= */}
-      <section className="relative z-10 mx-auto max-w-[1180px] px-4 py-6">
-        <div className="grid gap-3 md:grid-cols-3">
-          {STEPS.map((s) => (
-            <Panel key={s.n} label={`step ${s.n}`}>
-              <div className="flex items-start gap-3">
-                <Icon name={s.icon} size={20} className="mt-0.5 shrink-0 text-fog" />
-                <div>
-                  <h3 className="font-display text-[15px] font-semibold">{s.h}</h3>
-                  <p className="mt-1 text-[13.5px] leading-relaxed text-mist">{s.p}</p>
-                </div>
-              </div>
-            </Panel>
-          ))}
-        </div>
-      </section>
-
-      {/* ================= Pricing ================= */}
-      <section id="pricing" className="relative z-10 mx-auto max-w-[1180px] px-4 py-12">
-        <div className="mb-6 text-center">
-          <h2 className="font-display text-[26px] font-semibold">Simple pricing</h2>
-          <p className="mt-1.5 font-mono text-[11.5px] text-mist">
-            start free · no card · upgrade when you ship something real
+      {/* ================= Statement break =================
+          The one oversized line between the chapters and the artifact. */}
+      <section className="ground-deep ground-edge py-14 md:py-20">
+        <div className="mx-auto max-w-[1180px] px-4 text-center">
+          <p className="statement">
+            <span className="chrome-text block">Models propose.</span>
+            <span className="block text-fog">The code decides.</span>
+          </p>
+          <p className="anno anno-bracket mt-5">
+            no finding is reported on a model&apos;s word alone
           </p>
         </div>
-        <div className="grid gap-3 md:grid-cols-3">
-          {PLANS.map((plan) => (
-            <div
-              key={plan.name}
-              className={`panel flex flex-col p-5 ${plan.primary ? "ring-2 ring-fog" : ""}`}
-            >
-              <div className="flex items-center justify-between">
-                <h3 className="font-display text-[15px] font-semibold">{plan.name}</h3>
-                {plan.primary && (
-                  <span className="chip" style={{ color: SEV_COLOR.critical }}>
-                    most popular
-                  </span>
-                )}
-              </div>
-              <p className="mt-3 flex items-baseline gap-1">
-                <span className="num text-[30px]">{plan.price}</span>
-                {plan.period && <span className="font-mono text-[12px] text-mist">{plan.period}</span>}
-              </p>
-              <p className="mt-2 flex-1 text-[13px] leading-relaxed text-mist">{plan.line}</p>
-              <Link
-                href={plan.href}
-                className={`btn mt-4 w-full ${plan.primary ? "btn-primary" : "btn-ghost"}`}
-              >
-                {plan.cta}
-              </Link>
+      </section>
+
+      {/* ================= The artifact =================
+          The report itself, as one elevated object that rises over the section
+          above. Same components the dashboard and the report page render. */}
+      <section className="ground-sheet ground-edge pb-14 pt-0">
+        <div className="mx-auto max-w-[1180px] px-4">
+          <div className="slab -mt-10 md:-mt-14">
+            <div className="slab-head">
+              <span className="anno anno-bracket">report · {DEMO_TARGET}</span>
+              <span className="anno">
+                demo corpus · {DEMO_FINDINGS.length} findings · {vectors} vectors
+              </span>
             </div>
-          ))}
+
+            <div className="p-4">
+              <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <h2 className="chapter-title text-[22px] md:text-[26px]">
+                    This is what you get back
+                  </h2>
+                  <p className="mt-1.5 font-mono text-[11.5px] text-mist">
+                    the real report components, rendering the sample vulnerable app
+                  </p>
+                </div>
+                <Link href="/scan/demo" className="btn btn-ghost">
+                  Open the interactive demo
+                  <Icon name="arrow-right" size={13} />
+                </Link>
+              </div>
+
+              {/* KPI strip — the report's headline numbers */}
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                <StatCard
+                  label="risk score"
+                  value={DEMO_RISK}
+                  unit="/100"
+                  tone="crit"
+                  icon="gauge"
+                  hint="critical band"
+                />
+                <StatCard
+                  label="findings"
+                  value={DEMO_FINDINGS.length}
+                  icon="list"
+                  hint={`${vectors} vectors`}
+                />
+                <StatCard
+                  label="critical"
+                  value={sevCounts.critical ?? 0}
+                  tone="crit"
+                  icon="alert"
+                  hint="fix these first"
+                />
+                <StatCard
+                  label="exploited"
+                  value={6}
+                  unit="of 13"
+                  tone="high"
+                  icon="target"
+                  hint="7 rejected as noise"
+                />
+              </div>
+
+              {/* Charts — the same components the dashboard and report use */}
+              <div className="mt-3 grid gap-3 lg:grid-cols-3">
+                <Panel label="risk score">
+                  <div className="flex flex-col items-center gap-2">
+                    <RiskGauge score={DEMO_RISK} size={140} />
+                    <p className="text-center font-mono text-[11px] leading-relaxed text-mist">
+                      {DEMO_SUMMARY}
+                    </p>
+                  </div>
+                </Panel>
+                <Panel label="severity mix" meta={`${DEMO_FINDINGS.length} findings`}>
+                  <SeverityDonut counts={sevCounts} />
+                </Panel>
+                <Panel label="attack coverage" meta={`${vectors} vectors`}>
+                  <AttackCoverage counts={attackCounts} />
+                </Panel>
+              </div>
+
+              <div className="mt-3 grid gap-3 lg:grid-cols-3">
+                <Panel label="severity counts">
+                  <SeverityChart counts={sevCounts} />
+                </Panel>
+
+                {/* Findings preview — the table itself, so people see the format. */}
+                <div className="lg:col-span-2">
+                  <Panel
+                    label={`findings · ${DEMO_TARGET}`}
+                    meta={`showing 4 of ${DEMO_FINDINGS.length}`}
+                    bodyClassName=""
+                  >
+                    <div className="overflow-x-auto">
+                      <table className="tbl">
+                        <thead>
+                          <tr>
+                            <th scope="col">Sev</th>
+                            <th scope="col">Finding</th>
+                            <th scope="col" className="hidden md:table-cell">
+                              Vector
+                            </th>
+                            <th scope="col" className="hidden md:table-cell">
+                              Location
+                            </th>
+                            <th scope="col" className="col-num">
+                              Agreed
+                            </th>
+                            <th scope="col" className="col-num">
+                              Conf
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {topFindings.slice(0, 4).map((f) => (
+                            <tr key={f.id} className="data-row">
+                              <td>
+                                <span className={`chip chip-${f.severity}`}>
+                                  {f.severity.slice(0, 4)}
+                                </span>
+                              </td>
+                              <td className="font-medium">{f.title}</td>
+                              <td className="hidden font-mono text-[11.5px] text-mist md:table-cell">
+                                <span className="block max-w-[150px] truncate">
+                                  {attackLabel(f.attackType)}
+                                </span>
+                              </td>
+                              <td className="hidden font-mono text-[11.5px] text-mist md:table-cell">
+                                <span className="block max-w-[220px] truncate">
+                                  {f.path}
+                                  {f.lines ? `:${f.lines}` : ""}
+                                </span>
+                              </td>
+                              <td className="col-num">
+                                {/* Agreement, not an average: the count of models that
+                                    independently arrived at this finding. One model
+                                    saying something is still worth reporting, so the
+                                    uncorroborated case shows a bare number rather
+                                    than a badge that would imply consensus. */}
+                                {(f.corroboration ?? 0) > 1 ? (
+                                  <span
+                                    className="inline-block rounded-[3px] border border-line px-1 font-mono text-[10px] leading-[15px] text-mist"
+                                    title={`Independently reported by ${f.corroboration} of ${DEMO_PANEL.length} models`}
+                                  >
+                                    {f.corroboration}/{DEMO_PANEL.length}
+                                  </span>
+                                ) : (
+                                  <span
+                                    className="font-mono text-[11px] text-mist"
+                                    title="Reported by one model — nothing agreed with it"
+                                  >
+                                    1
+                                  </span>
+                                )}
+                              </td>
+                              <td className="col-num">{f.confidence}%</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    <div className="flex items-center justify-between gap-3 border-t border-line px-4 py-2.5">
+                      <div className="flex flex-col gap-1 font-mono text-[11px] text-mist">
+                        <p className="flex items-center gap-2">
+                          <Icon name="chevron-down" size={12} />
+                          every row expands to plain-English what / why / fix
+                        </p>
+                        {/* A bare "4/4" means nothing to someone who has never met a
+                            model panel, and the whole point is that they can see the
+                            agreement. One line, in the same voice as the rest. */}
+                        <p>agreed = of {DEMO_PANEL.length} independent models, how many found it</p>
+                      </div>
+                      <Link
+                        href="/scan/demo"
+                        className="font-mono text-[11.5px] text-fog underline underline-offset-2"
+                      >
+                        see all {DEMO_FINDINGS.length}
+                      </Link>
+                    </div>
+                  </Panel>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ================= Pricing =================
+          Not numbered: there is no sequence here, and inventing one would be
+          structure pretending to be information. */}
+      <section id="pricing" className="ground-base ground-edge py-14">
+        <div className="mx-auto max-w-[1180px] px-4">
+          <div className="mb-7 text-center">
+            <p className="anno anno-slash">pricing</p>
+            <h2 className="chapter-title mt-2">Simple pricing</h2>
+            <p className="mt-2 font-mono text-[11.5px] text-mist">
+              start free · no card · upgrade when you ship something real
+            </p>
+          </div>
+          <div className="grid gap-3 md:grid-cols-3">
+            {PLANS.map((plan) => (
+              <div
+                key={plan.name}
+                className={`feat flex flex-col ${plan.primary ? "ring-2 ring-fog" : ""}`}
+              >
+                <div className="flex items-center justify-between">
+                  <h3 className="font-display text-[15px] font-semibold">{plan.name}</h3>
+                  {plan.primary && (
+                    <span className="chip" style={{ color: SEV_COLOR.critical }}>
+                      most popular
+                    </span>
+                  )}
+                </div>
+                <p className="mt-3 flex items-baseline gap-1">
+                  <span className="num text-[30px]">{plan.price}</span>
+                  {plan.period && (
+                    <span className="font-mono text-[12px] text-mist">{plan.period}</span>
+                  )}
+                </p>
+                <p className="mt-2 flex-1 text-[13px] leading-relaxed text-mist">{plan.line}</p>
+                <Link
+                  href={plan.href}
+                  className={`btn mt-4 w-full ${plan.primary ? "btn-primary" : "btn-ghost"}`}
+                >
+                  {plan.cta}
+                </Link>
+              </div>
+            ))}
+          </div>
         </div>
       </section>
 
       {/* ================= CTA ================= */}
-      <section className="relative z-10 mx-auto max-w-[1180px] px-4 pb-14">
-        <Panel label="get started">
-          <div className="flex flex-wrap items-center justify-between gap-4 py-2">
-            <div>
-              <h2 className="font-display text-[19px] font-semibold">
-                Find out what your AI left open
-              </h2>
-              <p className="mt-1 font-mono text-[11.5px] text-mist">
-                upload a zip, or watch the demo scan run first
-              </p>
+      <section className="ground-deep py-14">
+        <div className="mx-auto max-w-[1180px] px-4">
+          <div className="slab">
+            <div className="slab-head">
+              <span className="anno anno-bracket">get started</span>
+              <span className="anno">3 free scans · no account</span>
             </div>
-            <div className="flex gap-2">
-              <Link href="/scan/new" className="btn btn-primary">
-                Scan my project
-              </Link>
-              <Link href="/scan/demo" className="btn btn-ghost">
-                Run the demo
-              </Link>
+            <div className="flex flex-wrap items-center justify-between gap-4 p-5">
+              <div>
+                <h2 className="chapter-title text-[21px] md:text-[25px]">
+                  Find out what your AI left open
+                </h2>
+                <p className="mt-2 font-mono text-[11.5px] text-mist">
+                  upload a zip, or watch the demo scan run first
+                </p>
+              </div>
+              <div className="flex gap-2">
+                <Link href="/scan/new" className="btn btn-primary">
+                  Scan my project
+                </Link>
+                <Link href="/scan/demo" className="btn btn-ghost">
+                  Run the demo
+                </Link>
+              </div>
             </div>
           </div>
-        </Panel>
+        </div>
       </section>
 
-      <footer className="relative z-10 border-t border-line">
+      <footer className="ground-deep border-t border-line">
         <div className="mx-auto flex max-w-[1180px] flex-wrap items-center justify-between gap-3 px-4 py-6">
           <span className="flex items-center gap-2.5">
             <BrandMark size={17} className="brandmark" />

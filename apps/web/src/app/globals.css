@@ -654,6 +654,213 @@ body {
   );
 }
 
+/* ------------------------------------------------------------------ */
+/* Section grounds.                                                     */
+/*                                                                      */
+/* A page of equal-weight panels on one flat background is what reads as */
+/* flat. Stepping the ground between sections — deepest for the stage,   */
+/* canvas for the chapters, a raised sheet for the report artifact, then */
+/* back into the dark for the closing statement — gives the scroll a     */
+/* cadence without adding a single border.                              */
+/* ------------------------------------------------------------------ */
+
+.ground-deep { background-color: #0A0B0D; }
+.ground-base { background-color: var(--color-ink); }
+.ground-sheet { background-color: #101317; }
+.ground-edge { border-top: 1px solid var(--color-line); }
+
+/* ------------------------------------------------------------------ */
+/* The annotation layer.                                                */
+/*                                                                      */
+/* Taken from technical dossiers: labels carry brackets, sections carry  */
+/* a slash, and real measurements sit in mono next to the thing they     */
+/* describe. It is what keeps a dense page legible — the small type is   */
+/* the map, the large type is the content.                              */
+/* ------------------------------------------------------------------ */
+
+.anno {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--color-mist);
+}
+
+.anno-bracket::before { content: "["; }
+.anno-bracket::after { content: "]"; }
+
+.anno-slash::before { content: "/"; }
+
+/* A datum inside a line of prose — the one number that matters there. */
+.anno-datum { color: var(--color-fog); }
+
+/* Chapter header: an outlined numeral the size of a headline, beside a
+   slashed label and a title. The numeral is stroked rather than filled so it
+   reads as an index mark, not as content competing with the heading. */
+.chapter-num {
+  font-family: var(--font-display);
+  font-size: clamp(40px, 6vw, 68px);
+  font-weight: 700;
+  line-height: 0.86;
+  letter-spacing: -0.03em;
+  color: transparent;
+  -webkit-text-stroke: 1px color-mix(in srgb, var(--color-accent-light) 30%, transparent);
+}
+
+.chapter-title {
+  font-family: var(--font-display);
+  font-size: clamp(23px, 3.2vw, 36px);
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  color: var(--color-fog);
+  text-wrap: balance;
+}
+
+/* ------------------------------------------------------------------ */
+/* Spec strip — label over value, hairline-separated.                   */
+/* ------------------------------------------------------------------ */
+
+.specstrip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-top: 1px solid var(--color-line);
+  border-bottom: 1px solid var(--color-line);
+}
+
+@media (min-width: 768px) {
+  .specstrip { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+.spec {
+  padding: 14px 16px;
+  border-right: 1px solid var(--color-line);
+  border-bottom: 1px solid var(--color-line);
+}
+
+@media (min-width: 768px) {
+  .spec { border-bottom: 0; }
+}
+
+.spec:nth-child(2n) { border-right: 0; }
+
+@media (min-width: 768px) {
+  .spec:nth-child(2n) { border-right: 1px solid var(--color-line); }
+  .spec:nth-child(4n) { border-right: 0; }
+}
+
+.spec-value {
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+  font-size: clamp(24px, 3.4vw, 34px);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  color: var(--color-fog);
+  display: block;
+  margin-top: 8px;
+}
+
+.spec-unit {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--color-mist);
+  margin-left: 4px;
+}
+
+/* ------------------------------------------------------------------ */
+/* Feature card.                                                        */
+/*                                                                      */
+/* Depth comes from three cheap things: a top sheen so the face catches  */
+/* light, a hairline that brightens on hover, and a lift on hover. The   */
+/* lead phrase is a heading, not a colour chip — that is what lets four  */
+/* cards in a row be scanned rather than read.                           */
+/* ------------------------------------------------------------------ */
+
+.feat {
+  position: relative;
+  padding: 16px;
+  border: 1px solid var(--color-line);
+  border-radius: 6px;
+  background-color: var(--color-panel);
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.04),
+    rgba(255, 255, 255, 0) 46%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.04),
+    0 1px 2px rgba(0, 0, 0, 0.5);
+  transition:
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms ease,
+    box-shadow 180ms ease;
+}
+
+.feat:hover {
+  transform: translateY(-3px);
+  border-color: color-mix(in srgb, var(--color-accent-light) 22%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 18px 44px -14px rgba(0, 0, 0, 0.9);
+}
+
+.feat-lead {
+  display: block;
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--color-fog);
+}
+
+.feat-body {
+  display: block;
+  margin-top: 6px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--color-mist);
+}
+
+/* ------------------------------------------------------------------ */
+/* Artifact slab — the report, presented as one object rather than a     */
+/* grid of small ones. It rises over the section above it, which is the  */
+/* cheapest way to give a flat page a foreground and a background.       */
+/* ------------------------------------------------------------------ */
+
+.slab {
+  position: relative;
+  z-index: 20;
+  border: 1px solid var(--color-line);
+  border-radius: 10px;
+  background-color: #0F1114;
+  overflow: hidden;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.045),
+    0 40px 90px -30px rgba(0, 0, 0, 0.95);
+}
+
+.slab-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--color-line);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0));
+}
+
+/* The statement break: the one oversized line between dense sections. */
+.statement {
+  font-family: var(--font-display);
+  font-size: clamp(29px, 5.4vw, 64px);
+  font-weight: 700;
+  line-height: 1.02;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
 /* Reduced motion: kill ambient loops and long transitions, keep state
    changes legible. */
 @media (prefers-reduced-motion: reduce) {
