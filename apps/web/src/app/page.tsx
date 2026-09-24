@@ -185,109 +185,67 @@ export default async function Landing() {
       </header>
 
       {/* ================= Hero =================
-          Built from the third reference: a warm light stage, the statement on
-          the left, one large object on the right with two floating readout
-          cards, and a giant ghost wordmark bleeding across the bottom edge.
-          Everything is vector — no raster to key, no box edges to blend. */}
+          The first screen IS the brand: one full-viewport stage — statement,
+          two actions, and the ghost wordmark fully visible along the bottom.
+          Everything else waits behind the Explore anchor. */}
       <section className="stage">
         <div className="stage-grain" aria-hidden="true" />
         <span className="stage-ghost" aria-hidden="true">SECURA</span>
 
-        <div className="relative z-10 mx-auto grid max-w-[1180px] items-center gap-10 px-4 pt-12 pb-24 md:pt-16 md:pb-28 lg:grid-cols-[1.05fr_0.95fr] lg:gap-6">
-          {/* The statement. */}
-          <div className="max-w-[560px]">
-            <p
-              className="reveal anno anno-bracket"
-              style={{ "--d": "0ms" } as React.CSSProperties}
-            >
-              ai red team for vibe-coded apps
-            </p>
+        <div className="relative z-10 mx-auto w-full max-w-[1180px] px-4 pb-[clamp(150px,24vh,240px)]">
+          <p
+            className="reveal anno anno-bracket"
+            style={{ "--d": "0ms" } as React.CSSProperties}
+          >
+            autonomous application security
+          </p>
 
-            <h1
-              className="reveal mt-5 font-display text-[40px] font-bold leading-[1.04] tracking-[-0.02em] md:text-[60px]"
-              style={{ "--d": "180ms" } as React.CSSProperties}
-            >
-              <span className="chrome-text block">Your AI shipped it.</span>
-              <span className="block text-fog">We break into it.</span>
-            </h1>
+          <h1
+            className="reveal mt-5 max-w-[17ch] font-display text-[42px] font-bold leading-[1.06] tracking-[-0.02em] md:text-[64px]"
+            style={{ "--d": "180ms" } as React.CSSProperties}
+          >
+            <span className="chrome-text block">Security that keeps</span>
+            <span className="block text-fog">pace with how you build.</span>
+          </h1>
 
-            <p
-              className="reveal mt-6 max-w-[46ch] text-[15px] leading-relaxed text-mist md:text-[16.5px]"
-              style={{ "--d": "320ms" } as React.CSSProperties}
-            >
-              Upload the project. Scanners read every file, a panel of models attacks
-              what they find, and you get a ranked report in plain English — with
-              a ready-to-paste fix prompt for each one.
-            </p>
+          <p
+            className="reveal mt-6 max-w-[54ch] text-[15px] leading-relaxed text-mist md:text-[16.5px]"
+            style={{ "--d": "320ms" } as React.CSSProperties}
+          >
+            Secura reviews your codebase the moment you ship it — surfacing
+            vulnerabilities, exposed secrets and unsafe configurations, and
+            returning a clear, prioritized report with a remedy for every
+            finding.
+          </p>
 
-            <div
-              className="reveal mt-8 flex flex-wrap items-center gap-3"
-              style={{ "--d": "440ms" } as React.CSSProperties}
-            >
-              <Link href="/scan/new" className="btn btn-primary btn-pill">
-                Start testing
-              </Link>
-              <Link href="/scan/demo" className="btn btn-ghost btn-pill">
-                Watch a real scan
-                <Icon name="arrow-up-right" size={15} />
-              </Link>
-            </div>
-
-            <p
-              className="reveal mt-8 font-mono text-[11px] tracking-[0.06em] text-mist"
-              style={{ "--d": "560ms" } as React.CSSProperties}
-            >
-              — no card · 3 free scans · ~30 seconds
-            </p>
+          <div
+            className="reveal mt-9 flex flex-wrap items-center gap-3"
+            style={{ "--d": "440ms" } as React.CSSProperties}
+          >
+            <a href="#explore" className="btn btn-primary btn-pill">
+              Explore the app
+              <Icon name="arrow-down" size={15} />
+            </a>
+            <Link href="/scan/demo" className="btn btn-ghost btn-pill">
+              View sample report
+              <Icon name="arrow-up-right" size={15} />
+            </Link>
           </div>
 
-          {/* The object: the mark as a sculpture over a pool of moss light,
-              with the two readouts pinned to it on desktop. */}
-          <div className="reveal" style={{ "--d": "260ms" } as React.CSSProperties}>
-            <div className="sentinel mx-auto max-w-[420px]">
-              <div className="sentinel-glow" aria-hidden="true" />
-              <div className="sentinel-ring flex items-center justify-center py-10">
-                <BrandMark size={240} className="brandmark" />
-              </div>
-
-              <div className="float-row">
-                <div className="float-card float-a">
-                  <div className="flex items-center gap-2.5">
-                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-accent text-[#FBF9F1]">
-                      <Icon name="shield-check" size={16} />
-                    </span>
-                    <div>
-                      <p className="font-display text-[13px] font-semibold text-fog">
-                        AI red team active
-                      </p>
-                      <p className="font-mono text-[10px] text-mist">
-                        6 attack vectors · blind panel
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="float-card float-b">
-                  <p className="kicker">risk score</p>
-                  <p className="num mt-1 text-[26px] text-fog">
-                    {DEMO_RISK}
-                    <span className="font-mono text-[11px] font-normal text-mist">/100</span>
-                  </p>
-                  <p className="mt-0.5 font-mono text-[10px] text-mist">
-                    demo scan · {DEMO_FINDINGS.length} findings
-                  </p>
-                </div>
-              </div>
-            </div>
-          </div>
+          <p
+            className="reveal mt-8 font-mono text-[11px] tracking-[0.06em] text-mist"
+            style={{ "--d": "560ms" } as React.CSSProperties}
+          >
+            free to begin · no card required
+          </p>
         </div>
       </section>
 
-      {/* ================= Spec strip =================
-          The headline numbers from the demo scan, set as a spec sheet rather
-          than as four floating statistic cards. Read here before any claim is
-          made about how they were produced. */}
-      <section className="ground-deep">
+      {/* ================= The product =================
+          Everything below the first screen — spec strip, chapters, artifact,
+          pricing — anchored at #explore so the hero's primary action lands
+          here. */}
+      <section id="explore" className="ground-deep scroll-mt-10">
         <div className="mx-auto max-w-[1180px] px-4">
           <dl className="specstrip">
             <div className="spec">

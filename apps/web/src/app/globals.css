@@ -67,6 +67,14 @@ html {
   overflow-x: clip;
 }
 
+/* Anchor jumps (Explore the app) glide instead of snapping, where the
+   platform allows — reduced-motion users get the instant jump. */
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
 body {
   background-color: var(--color-ink);
   color: var(--color-fog);
@@ -496,18 +504,22 @@ body {
 /* ------------------------------------------------------------------ */
 /* Hero — the signature composition.                                   */
 /*                                                                     */
-/* Built from the third reference (ClearPath): a warm light ground, a   */
-/* statement heading on the left, a large object on the right, and a    */
-/* giant ghost wordmark bleeding across the bottom edge. The warmth of  */
-/* the ground comes from the vanilla ramp; the object and the floating  */
-/* readout cards carry the moss. Everything is vector — no raster art   */
-/* to key, no box edges to blend.                                       */
+/* The first screen IS the brand: one full-viewport stage, the statement */
+/* on the left, and the giant ghost wordmark fully visible along the     */
+/* bottom. Nothing else competes — the product sits one scroll away,     */
+/* behind the Explore-the-app anchor.                                    */
 /* ------------------------------------------------------------------ */
 
 .stage {
   position: relative;
   isolation: isolate;
   overflow: hidden;
+  display: flex;
+  align-items: center;
+  /* Minus the height of the header above it — otherwise the stage ends a
+     header's height below the fold and the ghost wordmark's baseline is
+     clipped on first paint on phones. */
+  min-height: calc(100svh - 52px);
   background:
     radial-gradient(90% 70% at 76% 6%, rgba(255, 255, 255, 0.55), transparent 62%),
     linear-gradient(168deg, #F3EDDC 0%, #EBE4CE 48%, #DFD7BC 100%);
@@ -527,74 +539,26 @@ body {
   z-index: 6;
 }
 
-/* The giant ghost wordmark across the bottom — the reference's signature
-   move. It is decoration: aria-hidden, unselectable, and clipped by the
-   stage's overflow so it can never widen the page. */
+/* The giant ghost wordmark, fully visible and centered along the bottom —
+   the brand rendered as the stage itself. Content above carries bottom
+   padding that clears it. aria-hidden decoration; pointer-events none. */
 .stage-ghost {
   position: absolute;
-  left: -0.04em;
-  bottom: -0.26em;
+  left: 0;
+  right: 0;
+  bottom: 18px;
   z-index: 1;
+  text-align: center;
   font-family: var(--font-display);
-  font-size: clamp(110px, 21vw, 300px);
+  font-size: clamp(64px, 14.5vw, 210px);
   font-weight: 700;
   letter-spacing: -0.03em;
   line-height: 1;
   color: #FBF8EE;
-  opacity: 0.6;
+  opacity: 0.65;
   white-space: nowrap;
   user-select: none;
   pointer-events: none;
-}
-
-/* The right-side object: the open-loop mark as a sculpture, floating over
-   a soft pool of moss light. */
-.sentinel {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-}
-
-.sentinel-glow {
-  position: absolute;
-  inset: -18%;
-  background: radial-gradient(
-    46% 46% at 50% 46%,
-    rgba(62, 92, 72, 0.16),
-    transparent 70%
-  );
-  pointer-events: none;
-}
-
-.sentinel-ring {
-  position: relative;
-  filter: drop-shadow(0 24px 40px rgba(42, 64, 50, 0.3));
-}
-
-/* Floating readout cards — the one piece taken from the first reference.
-   Frosted panels pinned to the object on desktop; a plain row beneath it
-   on small screens. */
-.float-card {
-  background: color-mix(in srgb, #FFFFFF 84%, transparent);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  border: 1px solid var(--color-line);
-  border-radius: 12px;
-  padding: 10px 14px;
-  box-shadow: 0 12px 32px -14px rgba(47, 58, 51, 0.4);
-}
-
-.float-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
-
-@media (min-width: 1024px) {
-  /* contents removes the row's box, so the cards position against
-     .sentinel (the nearest positioned ancestor) instead. */
-  .float-row { display: contents; }
-  .float-card { position: absolute; z-index: 3; }
-  .float-a { top: 6%; right: -4%; }
-  .float-b { bottom: 4%; left: -8%; }
 }
 
 /* The vector mark, lifted off its ground by a moss-tinted shadow. */
