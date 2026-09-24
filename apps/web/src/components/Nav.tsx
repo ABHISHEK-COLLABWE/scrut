@@ -24,10 +24,10 @@ export default async function Nav() {
   return (
     <header className="sticky top-0 z-30 border-b border-line bg-ink/92 backdrop-blur-sm">
       <div className="mx-auto flex max-w-[1180px] items-center gap-6 px-4 py-2.5">
-        <Link href="/" className="flex items-center gap-2.5" aria-label="LoopGuard home">
+        <Link href="/" className="flex items-center gap-2.5" aria-label="Secura home">
           <BrandMark size={19} className="brandmark" />
           <span className="chrome-text font-display text-[15px] font-bold tracking-[0.22em]">
-            LOOPGUARD
+            SECURA
           </span>
         </Link>
 

@@ -158,7 +158,7 @@ export default async function Landing() {
           <span className="flex items-center gap-2.5">
             <BrandMark size={19} className="brandmark" />
             <span className="chrome-text font-display text-[15px] font-bold tracking-[0.22em]">
-              LOOPGUARD
+              SECURA
             </span>
           </span>
           {/* Secondary links collapse under sm: at 390px the row squeezed the
@@ -184,66 +184,103 @@ export default async function Landing() {
         </div>
       </header>
 
-      {/* ================= Stage =================
-          One light, one object, one statement. The supplied mark is blurred
-          into the background light; the vector mark and wordmark sit in front
-          of it, and everything enters on a single staggered reveal in reading
-          order — the page assembles itself once, then holds still. */}
+      {/* ================= Hero =================
+          Built from the third reference: a warm light stage, the statement on
+          the left, one large object on the right with two floating readout
+          cards, and a giant ghost wordmark bleeding across the bottom edge.
+          Everything is vector — no raster to key, no box edges to blend. */}
       <section className="stage">
-        <div className="mark-wall" aria-hidden="true" />
-        <div className="stage-glow" aria-hidden="true" />
-        <div className="stage-grid" aria-hidden="true" />
+        <div className="stage-grain" aria-hidden="true" />
+        <span className="stage-ghost" aria-hidden="true">SECURA</span>
 
-        <div className="relative z-10 mx-auto max-w-[1180px] px-4 pt-14 pb-16 text-center md:pt-20 md:pb-24">
-          <span
-            className="reveal flex items-center justify-center gap-3"
-            style={{ "--d": "0ms" } as React.CSSProperties}
-          >
-            <BrandMark size={34} className="brandmark" />
-            <span className="chrome-text font-display text-[17px] font-semibold tracking-[0.36em] uppercase md:text-[20px]">
-              LoopGuard
-            </span>
-          </span>
+        <div className="relative z-10 mx-auto grid max-w-[1180px] items-center gap-10 px-4 pt-12 pb-24 md:pt-16 md:pb-28 lg:grid-cols-[1.05fr_0.95fr] lg:gap-6">
+          {/* The statement. */}
+          <div className="max-w-[560px]">
+            <p
+              className="reveal anno anno-bracket"
+              style={{ "--d": "0ms" } as React.CSSProperties}
+            >
+              ai red team for vibe-coded apps
+            </p>
 
-          <h1
-            className="reveal mx-auto mt-7 max-w-[20ch] font-display text-[38px] font-bold leading-[1.03] tracking-[-0.02em] text-fog md:mt-9 md:text-[62px]"
-            style={{ "--d": "340ms" } as React.CSSProperties}
-          >
-            <span className="chrome-text block">Your AI shipped it.</span>
-            <span className="block">We break into it.</span>
-          </h1>
+            <h1
+              className="reveal mt-5 font-display text-[40px] font-bold leading-[1.04] tracking-[-0.02em] md:text-[60px]"
+              style={{ "--d": "180ms" } as React.CSSProperties}
+            >
+              <span className="chrome-text block">Your AI shipped it.</span>
+              <span className="block text-fog">We break into it.</span>
+            </h1>
 
-          <p
-            className="reveal mx-auto mt-6 max-w-[48ch] text-[15px] leading-relaxed text-mist md:text-[16.5px]"
-            style={{ "--d": "460ms" } as React.CSSProperties}
-          >
-            Upload the project. Scanners read every file, a red-team panel attacks what they
-            find, and you get a ranked report in plain English — with the fix for each one.
-          </p>
+            <p
+              className="reveal mt-6 max-w-[46ch] text-[15px] leading-relaxed text-mist md:text-[16.5px]"
+              style={{ "--d": "320ms" } as React.CSSProperties}
+            >
+              Upload the project. Scanners read every file, a panel of models attacks
+              what they find, and you get a ranked report in plain English — with
+              a ready-to-paste fix prompt for each one.
+            </p>
 
-          <div
-            className="reveal mt-8 flex flex-wrap items-center justify-center gap-3"
-            style={{ "--d": "580ms" } as React.CSSProperties}
-          >
-            <Link href="/scan/new" className="btn btn-primary btn-pill">
-              Scan my project
-            </Link>
-            <Link href="/scan/demo" className="btn btn-ghost btn-pill">
-              Watch a real scan
-              <Icon name="arrow-up-right" size={15} />
-            </Link>
+            <div
+              className="reveal mt-8 flex flex-wrap items-center gap-3"
+              style={{ "--d": "440ms" } as React.CSSProperties}
+            >
+              <Link href="/scan/new" className="btn btn-primary btn-pill">
+                Start testing
+              </Link>
+              <Link href="/scan/demo" className="btn btn-ghost btn-pill">
+                Watch a real scan
+                <Icon name="arrow-up-right" size={15} />
+              </Link>
+            </div>
+
+            <p
+              className="reveal mt-8 font-mono text-[11px] tracking-[0.06em] text-mist"
+              style={{ "--d": "560ms" } as React.CSSProperties}
+            >
+              — no card · 3 free scans · ~30 seconds
+            </p>
           </div>
 
-          <p
-            className="reveal mt-4 font-mono text-[11px] tracking-[0.06em] text-mist"
-            style={{ "--d": "700ms" } as React.CSSProperties}
-          >
-            no card · 3 free scans · ~30 seconds
-          </p>
-        </div>
+          {/* The object: the mark as a sculpture over a pool of moss light,
+              with the two readouts pinned to it on desktop. */}
+          <div className="reveal" style={{ "--d": "260ms" } as React.CSSProperties}>
+            <div className="sentinel mx-auto max-w-[420px]">
+              <div className="sentinel-glow" aria-hidden="true" />
+              <div className="sentinel-ring flex items-center justify-center py-10">
+                <BrandMark size={240} className="brandmark" />
+              </div>
 
-        <div className="stage-vignette" aria-hidden="true" />
-        <div className="stage-grain" aria-hidden="true" />
+              <div className="float-row">
+                <div className="float-card float-a">
+                  <div className="flex items-center gap-2.5">
+                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-accent text-[#FBF9F1]">
+                      <Icon name="shield-check" size={16} />
+                    </span>
+                    <div>
+                      <p className="font-display text-[13px] font-semibold text-fog">
+                        AI red team active
+                      </p>
+                      <p className="font-mono text-[10px] text-mist">
+                        6 attack vectors · blind panel
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="float-card float-b">
+                  <p className="kicker">risk score</p>
+                  <p className="num mt-1 text-[26px] text-fog">
+                    {DEMO_RISK}
+                    <span className="font-mono text-[11px] font-normal text-mist">/100</span>
+                  </p>
+                  <p className="mt-0.5 font-mono text-[10px] text-mist">
+                    demo scan · {DEMO_FINDINGS.length} findings
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
       </section>
 
       {/* ================= Spec strip =================
@@ -606,9 +643,8 @@ export default async function Landing() {
       <footer className="ground-deep border-t border-line">
         <div className="mx-auto flex max-w-[1180px] flex-wrap items-center justify-between gap-3 px-4 py-6">
           <span className="flex items-center gap-2.5">
-            <BrandMark size={17} className="brandmark" />
-            <span className="chrome-text font-display text-[13px] font-bold tracking-[0.22em]">
-              LOOPGUARD
+            <BrandMark size={17} className="brandmark" />              <span className="chrome-text font-display text-[13px] font-bold tracking-[0.22em]">
+              SECURA
             </span>
           </span>
           <p className="font-mono text-[11px] text-mist">

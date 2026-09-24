@@ -1,13 +1,10 @@
 /**
- * LoopGuard mark.
+ * Secura mark.
  *
- * Vector, not the supplied raster: the supplied art is a rendered scene whose
- * ground is a soft radial gradient, so every attempt to key it left a visible
- * rectangle against the hero's overhead light. This is the same idea — an open
- * loop bridged by a bar — drawn as geometry, so it is crisp at 18px in the nav
- * and at any size in the hero, and composites onto any dark surface for free.
+ * Vector: an open loop bridged by a bar, drawn as geometry so it is crisp at
+ * 18px in the nav and at any size in the hero, on any surface.
  *
- * The chrome ramp is the brand's material: it is reused by the wordmark
+ * The moss ramp is the brand's material: it is reused by the wordmark
  * (`.chrome-text`) and the primary button so the three read as one system.
  * Widths are in the 44-unit viewBox, so a caller only picks the height.
  */
@@ -29,11 +26,9 @@ export default function BrandMark({
     >
       <defs>
         <linearGradient id="lg-chrome" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#FFFFFF" />
-          <stop offset="0.38" stopColor="#D3D9DF" />
-          <stop offset="0.55" stopColor="#8C939B" />
-          <stop offset="0.72" stopColor="#E7EAEE" />
-          <stop offset="1" stopColor="#A8AFB7" />
+          <stop offset="0" stopColor="#4A6B54" />
+          <stop offset="0.52" stopColor="#35503E" />
+          <stop offset="1" stopColor="#28402F" />
         </linearGradient>
       </defs>
 

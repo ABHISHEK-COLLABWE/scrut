@@ -2,47 +2,49 @@
 
 @theme {
   /* ---------------------------------------------------------------- */
-  /* Palette — chrome on near-black, taken from the brand mark itself. */
+  /* Palette — forest moss on vanilla silk.                            */
   /*                                                                   */
-  /* The role names are unchanged from the earlier cream build, so      */
+  /* The role names are unchanged from the earlier dark build, so       */
   /* every component re-skins at once: `ink` is still the page ground,  */
   /* `fog` is still primary text and `mist` secondary — only the values */
-  /* moved. The canvas is #0D0E10 rather than pure black because that   */
-  /* is the ground the supplied logo art sits on, so the glyph's own    */
-  /* rectangle disappears into the page instead of showing as a box.    */
+  /* moved, and the polarity flipped: fog is now deep moss ink on a     */
+  /* warm cream canvas instead of pale text on near-black.              */
+  /*                                                                   */
+  /* Forest moss  #3E5C48 (accent) · #2F4A3C (ink text)                 */
+  /* Vanilla silk #F7F3E8 (ground) · #FDFBF4 (panel)                    */
   /* ---------------------------------------------------------------- */
-  --color-ink: #0D0E10;
-  --color-panel: #121417;
-  --color-panel-2: #171A1E;
-  --color-raise: #1D2126;
-  --color-line: #262A30;
-  --color-fog: #E9ECEF;
-  --color-mist: #878E96;
+  --color-ink: #F7F3E8;
+  --color-panel: #FDFBF4;
+  --color-panel-2: #F1EBDA;
+  --color-raise: #FFFFFF;
+  --color-line: #DCD3BC;
+  --color-fog: #2F4A3C;
+  --color-mist: #5F7264;
 
   /* Data-viz neutrals: gridlines must be quieter than the data. */
-  --color-grid: #202429;
-  --color-axis: #878E96;
+  --color-grid: #E7E0CC;
+  --color-axis: #5F7264;
 
-  /* The brand accent is not a hue — it is the chrome ramp itself. */
-  --color-accent: #C7CCD2;
-  --color-accent-light: #EEF1F4;
+  /* The brand accent is the moss ramp itself. */
+  --color-accent: #3E5C48;
+  --color-accent-light: #2A4032;
 
-  /* Severity ramp — re-tuned for a dark ground: each step keeps a distinct
-     hue AND a distinct lightness, so the gauges stay readable for
-     color-blind readers and survive a greyscale print. */
-  --color-crit: #FF5C5C;
-  --color-high: #FF9F45;
-  --color-med: #E4C25C;
-  --color-low: #5FA8E8;
-  --color-ok: #4ADEA0;
+  /* Severity ramp — re-tuned for a light ground: each step keeps a distinct
+     hue AND passes 4.5:1 against the panel surface, so the gauges stay
+     readable for color-blind readers and survive a greyscale print. */
+  --color-crit: #C0392B;
+  --color-high: #B45309;
+  --color-med: #8A6D1A;
+  --color-low: #1D6FB8;
+  --color-ok: #1E7A4E;
 
-  --font-display: var(--font-space-grotesk), system-ui, sans-serif;
-  --font-body: var(--font-inter), system-ui, sans-serif;
+  --font-display: var(--font-poppins), system-ui, sans-serif;
+  --font-body: var(--font-poppins), system-ui, sans-serif;
   --font-mono: var(--font-jetbrains), ui-monospace, monospace;
 }
 
 html {
-  color-scheme: dark;
+  color-scheme: light;
 }
 
 /* ------------------------------------------------------------------ */
@@ -76,11 +78,11 @@ body {
 }
 
 ::selection {
-  background: rgba(233, 236, 239, 0.17);
+  background: rgba(62, 92, 72, 0.18);
 }
 
 :focus-visible {
-  outline: 2px solid var(--color-accent-light);
+  outline: 2px solid var(--color-accent);
   outline-offset: 2px;
   border-radius: 2px;
 }
@@ -93,11 +95,9 @@ body {
   background: var(--color-panel);
   border: 1px solid var(--color-line);
   border-radius: 5px;
-  /* A hairline of light along the top edge is what makes a dark surface read
-     as a machined instrument panel rather than a flat grey rectangle. */
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.035),
-    0 1px 2px rgba(0, 0, 0, 0.5);
+  /* A resting shadow is what lifts a light panel off a light ground —
+     there is no inset-glow trick on cream, depth has to come from shadow. */
+  box-shadow: 0 1px 2px rgba(47, 58, 51, 0.06);
 }
 
 /* Panel header: an uppercase mono label with an optional right-hand meta.
@@ -187,7 +187,7 @@ body {
 }
 
 .tbl tbody tr.data-row:hover {
-  background: color-mix(in srgb, var(--color-fog) 4%, transparent);
+  background: color-mix(in srgb, var(--color-accent) 5%, transparent);
 }
 
 /* Numeric columns align right so magnitudes can be compared by eye. */
@@ -227,7 +227,7 @@ body {
 .chip-solid {
   background: var(--color-crit);
   border-color: var(--color-crit);
-  color: #14090A;
+  color: #FFFFFF;
 }
 
 /* ------------------------------------------------------------------ */
@@ -252,22 +252,22 @@ body {
   white-space: nowrap;
 }
 
-/* Primary action wears the chrome ramp — the one bright, polished surface in
-   an otherwise matte interface. It is the brand mark's material, not a color. */
+/* Primary action wears the moss ramp — the one saturated surface in an
+   otherwise cream-and-ink interface. Vanilla text on moss passes 7:1. */
 .btn-primary {
-  background: linear-gradient(180deg, #F6F8FA 0%, #C5CBD2 52%, #E4E8EC 100%);
-  color: #0B0C0E;
-  border-color: rgba(255, 255, 255, 0.5);
+  background: linear-gradient(180deg, #46684F 0%, #35503E 100%);
+  color: #FBF9F1;
+  border-color: rgba(42, 64, 50, 0.9);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.9),
-    0 1px 2px rgba(0, 0, 0, 0.55);
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 1px 2px rgba(42, 64, 50, 0.35);
 }
 .btn-primary:hover {
-  background: linear-gradient(180deg, #FFFFFF 0%, #D2D8DE 52%, #EFF2F5 100%);
+  background: linear-gradient(180deg, #4E7357 0%, #3B5A46 100%);
 }
 .btn-primary:active {
   transform: translateY(1px);
-  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.35);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.25);
 }
 
 .btn-ghost {
@@ -276,8 +276,8 @@ body {
   border-color: var(--color-line);
 }
 .btn-ghost:hover {
-  border-color: color-mix(in srgb, var(--color-accent-light) 45%, transparent);
-  background: rgba(255, 255, 255, 0.045);
+  border-color: color-mix(in srgb, var(--color-accent) 55%, transparent);
+  background: color-mix(in srgb, var(--color-accent) 5%, transparent);
 }
 
 .btn:disabled { opacity: 0.45; cursor: not-allowed; }
@@ -291,7 +291,7 @@ body {
 
 .input {
   width: 100%;
-  background: #0A0B0D;
+  background: var(--color-raise);
   border: 1px solid var(--color-line);
   border-radius: 4px;
   color: var(--color-fog);
@@ -301,7 +301,7 @@ body {
 }
 .input::placeholder { color: var(--color-mist); opacity: 0.6; }
 .input:focus {
-  border-color: color-mix(in srgb, var(--color-accent-light) 50%, transparent);
+  border-color: color-mix(in srgb, var(--color-accent) 60%, transparent);
   outline: none;
 }
 
@@ -325,11 +325,11 @@ body {
   cursor: pointer;
   transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
 }
-.filt:hover { border-color: var(--color-fog); color: var(--color-fog); }
+.filt:hover { border-color: var(--color-accent); color: var(--color-fog); }
 .filt[aria-pressed="true"] {
-  background: linear-gradient(180deg, #F0F3F6 0%, #C7CDD4 100%);
-  border-color: rgba(255, 255, 255, 0.45);
-  color: #0B0C0E;
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  color: #FBF9F1;
 }
 
 /* ------------------------------------------------------------------ */
@@ -415,8 +415,8 @@ body {
 }
 .rail-index a:hover {
   color: var(--color-fog);
-  border-left-color: var(--color-fog);
-  background: color-mix(in srgb, var(--color-fog) 5%, transparent);
+  border-left-color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 6%, transparent);
 }
 
 /* Severity legend row: swatch + name + count. Label text always present so
@@ -483,7 +483,7 @@ body {
 
 .cov-track {
   height: 7px;
-  background: color-mix(in srgb, var(--color-fog) 9%, transparent);
+  background: color-mix(in srgb, var(--color-accent) 12%, transparent);
   border-radius: 2px;
   overflow: hidden;
 }
@@ -494,116 +494,123 @@ body {
 }
 
 /* ------------------------------------------------------------------ */
-/* Hero stage — the signature composition.                             */
+/* Hero — the signature composition.                                   */
 /*                                                                     */
-/* A near-black stage with one overhead light, a grid floor that fades  */
-/* into the dark, film grain, and the chrome mark sitting in the pool   */
-/* of light. Built from the brand art itself: the glow is the mark's    */
-/* own highlight, the sweep travels across its surface like a light     */
-/* pass. Everything else on the page stays quiet so this reads as the   */
-/* one lit thing in the room.                                           */
+/* Built from the third reference (ClearPath): a warm light ground, a   */
+/* statement heading on the left, a large object on the right, and a    */
+/* giant ghost wordmark bleeding across the bottom edge. The warmth of  */
+/* the ground comes from the vanilla ramp; the object and the floating  */
+/* readout cards carry the moss. Everything is vector — no raster art   */
+/* to key, no box edges to blend.                                       */
 /* ------------------------------------------------------------------ */
 
 .stage {
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  background-color: #0A0B0D;
+  background:
+    radial-gradient(90% 70% at 76% 6%, rgba(255, 255, 255, 0.55), transparent 62%),
+    linear-gradient(168deg, #F3EDDC 0%, #EBE4CE 48%, #DFD7BC 100%);
   border-bottom: 1px solid var(--color-line);
 }
 
-/* Overhead light, plus a faint cool bounce from below. */
-.stage-glow {
-  position: absolute;
-  inset: -30% -10% 0 -10%;
-  background:
-    radial-gradient(42% 34% at 50% 38%, rgba(255, 255, 255, 0.13), transparent 68%),
-    radial-gradient(78% 52% at 50% 2%, rgba(168, 196, 224, 0.055), transparent 72%);
-  pointer-events: none;
-  z-index: 0;
-}
-
-/* Grid floor: perspective-ish because it is masked away before the horizon,
-   so it suggests a room without drawing a second frame around the content. */
-.stage-grid {
-  position: absolute;
-  inset: 0;
-  background-image:
-    linear-gradient(to right, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
-  background-size: 68px 68px;
-  -webkit-mask-image: radial-gradient(72% 58% at 50% 44%, #000 12%, transparent 76%);
-  mask-image: radial-gradient(72% 58% at 50% 44%, #000 12%, transparent 76%);
-  pointer-events: none;
-  z-index: 0;
-}
-
+/* Film grain, quietly — the references are all textured, not flat. */
 .stage-grain {
   position: absolute;
   inset: 0;
   background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)' opacity='0.55'/%3E%3C/svg%3E");
   background-repeat: repeat;
   background-size: 128px 128px;
-  opacity: 0.4;
+  opacity: 0.5;
   mix-blend-mode: soft-light;
   pointer-events: none;
   z-index: 6;
 }
 
-.stage-vignette {
+/* The giant ghost wordmark across the bottom — the reference's signature
+   move. It is decoration: aria-hidden, unselectable, and clipped by the
+   stage's overflow so it can never widen the page. */
+.stage-ghost {
   position: absolute;
-  inset: 0;
+  left: -0.04em;
+  bottom: -0.26em;
+  z-index: 1;
+  font-family: var(--font-display);
+  font-size: clamp(110px, 21vw, 300px);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1;
+  color: #FBF8EE;
+  opacity: 0.6;
+  white-space: nowrap;
+  user-select: none;
+  pointer-events: none;
+}
+
+/* The right-side object: the open-loop mark as a sculpture, floating over
+   a soft pool of moss light. */
+.sentinel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.sentinel-glow {
+  position: absolute;
+  inset: -18%;
   background: radial-gradient(
-    ellipse 110% 85% at 50% 34%,
-    transparent 52%,
-    rgba(0, 0, 0, 0.66) 100%
+    46% 46% at 50% 46%,
+    rgba(62, 92, 72, 0.16),
+    transparent 70%
   );
   pointer-events: none;
-  z-index: 5;
 }
 
-/* The supplied brand art, used the way the brief asked: in the background,
-   grained and blended.
-
-   Two passes of treatment make that work. A heavy blur turns the mark into a
-   shaped pool of light rather than a competing logo, and screen-blending drops
-   its near-black ground into the stage so its rectangle never shows. The blur
-   is doing real work beyond softening: the supplied art is a rendered scene
-   with its own gradient ground, and every sharper treatment left that ground
-   visible as a faint box behind the type. Blurred, there is no edge to see.
-
-   It sits high and stays dim so it reads as the light behind the wordmark, not
-   as a watermark across the copy. */
-.mark-wall {
-  position: absolute;
-  inset: 0;
-  background-image: url("/loopguard-mark.png");
-  background-size: clamp(360px, 46vw, 660px);
-  background-position: 50% 12%;
-  background-repeat: no-repeat;
-  -webkit-mask-image: radial-gradient(ellipse 62% 58% at 50% 28%, #000 18%, transparent 86%);
-  mask-image: radial-gradient(ellipse 62% 58% at 50% 28%, #000 18%, transparent 86%);
-  opacity: 0.5;
-  filter: blur(22px) saturate(0.6);
-  mix-blend-mode: screen;
-  pointer-events: none;
-  z-index: 0;
+.sentinel-ring {
+  position: relative;
+  filter: drop-shadow(0 24px 40px rgba(42, 64, 50, 0.3));
 }
 
-/* The vector mark, lifted off the stage by its own shadow. */
+/* Floating readout cards — the one piece taken from the first reference.
+   Frosted panels pinned to the object on desktop; a plain row beneath it
+   on small screens. */
+.float-card {
+  background: color-mix(in srgb, #FFFFFF 84%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+  padding: 10px 14px;
+  box-shadow: 0 12px 32px -14px rgba(47, 58, 51, 0.4);
+}
+
+.float-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+
+@media (min-width: 1024px) {
+  /* contents removes the row's box, so the cards position against
+     .sentinel (the nearest positioned ancestor) instead. */
+  .float-row { display: contents; }
+  .float-card { position: absolute; z-index: 3; }
+  .float-a { top: 6%; right: -4%; }
+  .float-b { bottom: 4%; left: -8%; }
+}
+
+/* The vector mark, lifted off its ground by a moss-tinted shadow. */
 .brandmark {
-  filter: drop-shadow(0 2px 10px rgba(0, 0, 0, 0.65));
+  filter: drop-shadow(0 2px 8px rgba(42, 64, 50, 0.28));
 }
 
-/* Chrome type. Used on the wordmark and the first line of the headline only —
-   spend it in one place and the rest of the page stays quiet. */
+/* Brand type. The name kept its old class while the ramp moved from chrome
+   to moss — used on the wordmark and the statement lines only, so the rest
+   of the page stays quiet. */
 .chrome-text {
   background-image: linear-gradient(
     180deg,
-    #FFFFFF 0%,
-    #CBD1D7 44%,
-    #8B9299 58%,
-    #E8EBEF 100%
+    #4A6B54 0%,
+    #35503E 52%,
+    #2A4032 100%
   );
   -webkit-background-clip: text;
   background-clip: text;
@@ -649,7 +656,7 @@ body {
   background: linear-gradient(
     90deg,
     transparent,
-    color-mix(in srgb, var(--color-accent-light) 26%, transparent),
+    color-mix(in srgb, var(--color-accent) 28%, transparent),
     transparent
   );
 }
@@ -658,15 +665,15 @@ body {
 /* Section grounds.                                                     */
 /*                                                                      */
 /* A page of equal-weight panels on one flat background is what reads as */
-/* flat. Stepping the ground between sections — deepest for the stage,   */
+/* flat. Stepping the ground between sections — deepest for the hero,    */
 /* canvas for the chapters, a raised sheet for the report artifact, then */
-/* back into the dark for the closing statement — gives the scroll a     */
-/* cadence without adding a single border.                              */
+/* back into the deep cream for the closing statement — gives the scroll */
+/* a cadence without adding a single border.                            */
 /* ------------------------------------------------------------------ */
 
-.ground-deep { background-color: #0A0B0D; }
+.ground-deep { background-color: #EFE9D8; }
 .ground-base { background-color: var(--color-ink); }
-.ground-sheet { background-color: #101317; }
+.ground-sheet { background-color: #F2ECDB; }
 .ground-edge { border-top: 1px solid var(--color-line); }
 
 /* ------------------------------------------------------------------ */
@@ -704,7 +711,7 @@ body {
   line-height: 0.86;
   letter-spacing: -0.03em;
   color: transparent;
-  -webkit-text-stroke: 1px color-mix(in srgb, var(--color-accent-light) 30%, transparent);
+  -webkit-text-stroke: 1px color-mix(in srgb, var(--color-accent) 40%, transparent);
 }
 
 .chapter-title {
@@ -785,12 +792,10 @@ body {
   background-color: var(--color-panel);
   background-image: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.04),
+    rgba(255, 255, 255, 0.55),
     rgba(255, 255, 255, 0) 46%
   );
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.04),
-    0 1px 2px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 1px 2px rgba(47, 58, 51, 0.06);
   transition:
     transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
     border-color 180ms ease,
@@ -799,10 +804,8 @@ body {
 
 .feat:hover {
   transform: translateY(-3px);
-  border-color: color-mix(in srgb, var(--color-accent-light) 22%, transparent);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.07),
-    0 18px 44px -14px rgba(0, 0, 0, 0.9);
+  border-color: color-mix(in srgb, var(--color-accent) 30%, transparent);
+  box-shadow: 0 18px 40px -18px rgba(47, 58, 51, 0.4);
 }
 
 .feat-lead {
@@ -833,11 +836,11 @@ body {
   z-index: 20;
   border: 1px solid var(--color-line);
   border-radius: 10px;
-  background-color: #0F1114;
+  background-color: #FDFAF0;
   overflow: hidden;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.045),
-    0 40px 90px -30px rgba(0, 0, 0, 0.95);
+    inset 0 1px 0 rgba(255, 255, 255, 0.7),
+    0 40px 80px -34px rgba(47, 58, 51, 0.45);
 }
 
 .slab-head {
@@ -848,7 +851,7 @@ body {
   gap: 10px;
   padding: 11px 14px;
   border-bottom: 1px solid var(--color-line);
-  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0));
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0));
 }
 
 /* The statement break: the one oversized line between dense sections. */
