@@ -198,7 +198,11 @@ export default function ReportBody({
 
         {/* Findings table — the payload */}
         {findings.length > 0 ? (
-          <FindingsExplorer findings={findings} panelSize={panel.length} />
+          <FindingsExplorer
+            findings={findings}
+            panelSize={panel.length}
+            projectName={sourceName}
+          />
         ) : (
           done && (
             <Panel label="findings">

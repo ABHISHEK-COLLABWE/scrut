@@ -1,8 +1,9 @@
 "use client";
 
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useMemo, useRef, useState } from "react";
 import Icon, { ATTACK_ICON } from "./Icon";
 import { SEV_COLOR, SEV_LABEL, SEV_ORDER, attackLabel } from "./chart-theme";
+import { buildFixAllPrompt, buildFixPrompt, type FixPromptFinding } from "@/lib/fix-prompt";
 
 /**
  * The findings table.
@@ -56,11 +57,14 @@ export default function FindingsExplorer({
   findings,
   lockSeverity = null,
   panelSize = 0,
+  projectName,
 }: {
   findings: ExplorerFinding[];
   lockSeverity?: string | null;
   /** How many models reviewed the scan, for the "3 of 4" denominator. */
   panelSize?: number;
+  /** Shown in the fix-all prompt so the fixing AI knows what it is working on. */
+  projectName?: string;
 }) {
   const [sev, setSev] = useState<string | null>(lockSeverity);
   const [sort, setSort] = useState<SortKey>("severity");
@@ -111,6 +115,59 @@ export default function FindingsExplorer({
     });
   }
 
+  // ---- Fix-prompt machinery ---------------------------------------------
+  // The engine is pure and instant, so "copy" does not need a network round
+  // trip: build the text on click, hand it to the clipboard, flash the button.
+  const [copied, setCopied] = useState<string | null>(null);
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  function flash(key: string) {
+    setCopied(key);
+    if (copyTimer.current) clearTimeout(copyTimer.current);
+    copyTimer.current = setTimeout(() => setCopied(null), 1600);
+  }
+
+  async function copyText(key: string, text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      flash(key);
+    } catch {
+      // Clipboard permission denied (usually a non-secure context): open the
+      // prompt in a window the user can select and copy manually.
+      const w = window.open("", "_blank", "width=720,height=840");
+      if (w) {
+        w.document.body.style.cssText =
+          "font:13px/1.6 ui-monospace,monospace;padding:24px;white-space:pre-wrap";
+        w.document.title = "LoopGuard fix prompt";
+        w.document.body.textContent = text;
+      }
+    }
+  }
+
+  const toPromptFinding = (f: ExplorerFinding): FixPromptFinding => ({
+    severity: f.severity,
+    title: f.title,
+    whatIsWrong: f.whatIsWrong,
+    whyItMatters: f.whyItMatters,
+    howToFix: f.howToFix,
+    attackType: f.attackType,
+    cwe: f.cwe,
+    path: f.path,
+    lines: f.lines,
+    exploitPath: f.exploitPath,
+    remediation: f.remediation,
+  });
+
+  async function copyOne(f: ExplorerFinding) {
+    await copyText(f.id, buildFixPrompt(toPromptFinding(f)));
+  }
+
+  async function copyAll() {
+    const name = projectName ?? "this project";
+    await copyText("__all__", buildFixAllPrompt(findings.map(toPromptFinding), name));
+  }
+  // -----------------------------------------------------------------------
+
   const filt = (key: string) => counts[key] ?? 0;
 
   return (
@@ -126,6 +183,19 @@ export default function FindingsExplorer({
       {/* Filters: severity is the axis people triage on, so it gets the
           controls. Counts live on the chip, not in the label text. */}
       <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
+        <button
+          type="button"
+          className="btn btn-ghost h-7 px-2.5 py-0 font-mono text-[11px]"
+          onClick={copyAll}
+          title="Copy one prompt that fixes every finding below, most severe first"
+        >
+          <Icon name="copy" size={12} aria-hidden="true" />
+          {copied === "__all__" ? "copied — paste into your AI" : `Fix all ${findings.length} with AI`}
+        </button>
+        <span className="hidden font-mono text-[10.5px] text-mist sm:inline">
+          paste into Cursor / Lovable / v0 / Claude
+        </span>
+        <span className="ml-auto" />
         <button
           type="button"
           className="filt"
@@ -314,7 +384,18 @@ export default function FindingsExplorer({
                                 </p>
                               </div>
                               <div className="rounded-[4px] border border-ok/35 bg-ok/6 p-3">
-                                <p className="kicker text-ok">How to fix it</p>
+                                <div className="flex items-center justify-between gap-2">
+                                  <p className="kicker text-ok">How to fix it</p>
+                                  <button
+                                    type="button"
+                                    className="btn btn-ghost h-6 shrink-0 px-2 py-0 font-mono text-[10.5px]"
+                                    onClick={() => copyOne(f)}
+                                    title="Copy a ready-to-paste prompt that makes your AI fix this finding"
+                                  >
+                                    <Icon name="copy" size={11} aria-hidden="true" />
+                                    {copied === f.id ? "copied ✓" : "copy fix prompt"}
+                                  </button>
+                                </div>
                                 <p className="mt-1 text-[13.5px] leading-relaxed text-fog">
                                   {f.howToFix}
                                 </p>

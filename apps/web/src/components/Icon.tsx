@@ -61,6 +61,7 @@ const PATHS = {
   gauge: ["M12 20a8 8 0 100-16 8 8 0 000 16z", "M12 12l4-3.2"],
   layers: ["M12 3.5l8.5 4.6L12 12.7 3.5 8.1z", "M3.5 12.4L12 17l8.5-4.6", "M3.5 16.4l8.5 4.6 8.5-4.6"],
   list: ["M8 6.5h12M8 12h12M8 17.5h12", "M3.6 6.5h.1M3.6 12h.1M3.6 17.5h.1"],
+  copy: ["M9.5 9.5h10v10h-10z", "M14.5 5.5h-9v9"],
 } as const;
 
 export type IconName = keyof typeof PATHS;
