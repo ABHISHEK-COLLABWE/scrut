@@ -24,6 +24,7 @@ export const ATTACK_TYPES = [
   "denial-of-service",
   "vulnerable-dependency",
   "misconfiguration",
+  "suspicious-code",
   "other",
 ] as const;
 
@@ -41,6 +42,7 @@ export const ATTACK_TYPE_LABEL: Record<AttackType, string> = {
   "denial-of-service": "Denial of Service",
   "vulnerable-dependency": "Vulnerable Dependency",
   misconfiguration: "Misconfiguration",
+  "suspicious-code": "Suspicious Code",
   other: "Other",
 };
 
@@ -90,10 +92,15 @@ const TITLE_ATTACK_TYPE: Array<[RegExp, AttackType]> = [
   [/dos|denial|flood|rate limit|unbounded|regex/i, "denial-of-service"],
   [/vulnerab|outdated|advisory|cve-|deserializ/i, "vulnerable-dependency"],
   [/cors|header|csrf|misconfig|tls|ssl/i, "misconfiguration"],
+  [/persistence|keylog|infostealer|wiper|obfusc|exfil|destructive|malware|suspicious/i, "suspicious-code"],
 ];
 
 /** Classify a finding into an attack type, most specific signal first. */
 export function attackTypeFor(finding: Pick<Finding, "source" | "cwe" | "title">): AttackType {
+  // The malware lens reports hostile code, not exploitable code: its findings
+  // are their own class regardless of the CWE they carry (an eval payload is
+  // CWE-95, but "command injection" is the wrong story for it).
+  if (finding.source === "malware") return "suspicious-code";
   if (finding.cwe) {
     const byCwe = CWE_ATTACK_TYPE[finding.cwe.toUpperCase()];
     if (byCwe) return byCwe;
@@ -222,6 +229,16 @@ export function plainEnglish(finding: Finding): PlainEnglish {
         howToFix:
           finding.remediation ??
           "Apply the secure setting shown in the fix, and check for the same pattern elsewhere in the project rather than patching this one location.",
+      };
+
+    case "suspicious-code":
+      return {
+        whatIsWrong: `${pkg} — ${at}. ${finding.reasoning?.trim() ?? "The pattern matches behavior associated with malicious software rather than an ordinary application bug."}`,
+        whyItMatters:
+          "This is not a bug in your app that a stranger could exploit — it is code that itself behaves the way malware does: persisting, stealing credentials, destroying data, or hiding what it does. If this project is yours end to end, the flag is probably a false alarm worth confirming; if you didn't write or review everything in this project, this is the row to take seriously first.",
+        howToFix:
+          finding.remediation ??
+          "Read the flagged code and confirm it does what you intended. Never run it to find out what it does — read it statically. If you did not write it, remove it and rotate every credential the project could have touched.",
       };
 
     default:

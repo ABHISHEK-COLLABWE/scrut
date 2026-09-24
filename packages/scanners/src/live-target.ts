@@ -53,8 +53,36 @@ export interface LiveTarget {
   kind: string;
 }
 
+/**
+ * The isolation guard, exported so tests (and future callers) can check the
+ * policy without booting anything. Throws when live DAST is about to run
+ * attacker-supplied code inside the production runtime with no isolation.
+ *
+ * On serverless there is no container-per-scan boundary — the child shares the
+ * runtime's network namespace and every secret the function holds, whatever
+ * sandboxEnv() strips from its own env. A dedicated sandbox worker
+ * (sandbox/README.md) provides the isolation; without one, production must
+ * either point at it or accept the risk explicitly.
+ */
+export function assertLiveDastIsolation(): void {
+  if (
+    process.env.NODE_ENV === "production" &&
+    process.env.DAST_ALLOW_INSECURE !== "1" &&
+    !process.env.DAST_SANDBOX_URL?.trim()
+  ) {
+    throw new Error(
+      "ENABLE_LIVE_DAST is set but no DAST_SANDBOX_URL is configured: refusing to run " +
+        "attacker-supplied code inside the production runtime without container isolation. " +
+        "Deploy the disposable sandbox worker (sandbox/README.md) and point DAST_SANDBOX_URL at it, " +
+        "or set DAST_ALLOW_INSECURE=1 to accept the risk explicitly."
+    );
+  }
+}
+
 export async function bootLiveTarget(repoPath: string): Promise<LiveTarget | null> {
   if (process.env.ENABLE_LIVE_DAST !== "1") return null; // opt-in via env
+
+  assertLiveDastIsolation();
 
   const kind = await detectAppType(repoPath);
   if (!kind) return null;

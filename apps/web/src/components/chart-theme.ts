@@ -46,6 +46,7 @@ export const ATTACK_LABEL: Record<string, string> = {
   "information-disclosure": "Information Disclosure",
   "credential-exposure": "Exposed Credentials",
   "security-misconfiguration": "Misconfiguration",
+  "suspicious-code": "Suspicious Code",
 };
 
 export function attackLabel(key: string): string {

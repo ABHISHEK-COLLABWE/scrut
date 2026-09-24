@@ -53,6 +53,8 @@ const ACCEPTANCE: Record<string, string> = {
   csrf: "State-changing routes require the framework's CSRF token (or SameSite=Strict cookies + origin check). A cross-site form post is rejected.",
   "misconfig":
     "The insecure default is gone: the setting is explicit in production config, and the app logs (or fails to boot) when it falls back to a debug/unsafe value.",
+  "suspicious-code":
+    "The flagged code has been removed or replaced with an ordinary, readable implementation — and you can state in one sentence who wrote the original and what it actually did. If the flag is a false alarm, the response explains why the pattern is legitimate here rather than hiding it.",
 };
 
 /** Generic acceptance line for attack types without a specific check above. */

@@ -1,0 +1,14 @@
+{
+  "name": "loopguard-sandbox",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Disposable isolated runtime that boots an untrusted uploaded app for live DAST. Deployed as one-shot Fly Machines; holds no secrets.",
+  "main": "worker.mjs",
+  "scripts": {
+    "start": "node worker.mjs"
+  },
+  "dependencies": {
+    "yauzl": "^3.4.0"
+  }
+}

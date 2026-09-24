@@ -56,6 +56,12 @@ export default function ReportBody({
   const attackCounts = countByAttack(findings);
   const vectors = Object.keys(attackCounts).length;
   const done = status === "done" || status === "failed";
+  // The malware lens reports code that behaves like an attacker, not code that
+  // lets one in — a different claim, so a different section. Rendering them in
+  // the same table would read as "another bug to fix" rather than "stop and
+  // verify what this file is".
+  const suspicious = findings.filter((f) => f.source === "malware" || f.attackType === "suspicious-code");
+  const clean = findings.filter((f) => !suspicious.includes(f));
   // Findings more than one model found independently. This is the number the
   // panel exists to produce, so it is stated where the verdict is read rather
   // than left to be inferred from badges further down the page.
@@ -78,7 +84,10 @@ export default function ReportBody({
           { href: "#verdict", label: "verdict" },
           { href: "#charts", label: "breakdown" },
           { href: "#transcript", label: "transcript", count: events.length },
-          { href: "#findings", label: "findings", count: findings.length },
+          { href: "#findings", label: "findings", count: clean.length },
+          ...(suspicious.length > 0
+            ? [{ href: "#suspicious", label: "suspicious", count: suspicious.length }]
+            : []),
         ]}
       />
 
@@ -197,14 +206,14 @@ export default function ReportBody({
         </details>
 
         {/* Findings table — the payload */}
-        {findings.length > 0 ? (
+        {clean.length > 0 ? (
           <FindingsExplorer
-            findings={findings}
+            findings={clean}
             panelSize={panel.length}
             projectName={sourceName}
           />
         ) : (
-          done && (
+          done && suspicious.length === 0 && (
             <Panel label="findings">
               <div className="flex items-center gap-3 py-2">
                 <Icon name="shield-check" size={20} className="text-ok" />
@@ -219,8 +228,36 @@ export default function ReportBody({
           )
         )}
 
+        {/* Suspicious or potentially malicious code — its own section, and an
+            honest framing: these are flags from reading the files, not verdicts.
+            Nothing here was executed, and the copy says so. */}
+        {done && suspicious.length > 0 && (
+          <section className="panel" id="suspicious" style={{ borderColor: "rgba(255,92,92,0.35)" }}>
+            <header className="panel-head">
+              <h2 className="panel-label">suspicious code — flagged, never executed</h2>
+              <span className="panel-meta" style={{ color: "var(--color-crit)" }}>
+                {suspicious.length} flag{suspicious.length === 1 ? "" : "s"}
+              </span>
+            </header>
+            <div className="space-y-3 p-4">
+              <p className="font-mono text-[11.5px] leading-relaxed text-mist">
+                These files match behavior associated with malware — persistence, credential
+                theft, destructive payloads, or deliberate obfuscation. This is a static review:
+                nothing was run, and a flag can be a false alarm (your own backup cron, a vendored
+                minified bundle). Verify by reading the file — not by running it.
+              </p>
+              <FindingsExplorer
+                findings={suspicious}
+                lockSeverity={null}
+                panelSize={0}
+                projectName={sourceName}
+              />
+            </div>
+          </section>
+        )}
+
         {/* Which vectors were exercised but came back empty — honest coverage. */}
-        {done && findings.length > 0 && (
+        {done && clean.length > 0 && (
           <p className="px-1 font-mono text-[10.5px] leading-relaxed text-mist">
             Vectors run: {Object.keys(attackCounts).map(attackLabel).join(" · ")}
           </p>

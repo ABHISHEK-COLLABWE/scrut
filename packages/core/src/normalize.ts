@@ -48,6 +48,7 @@ function lineBucket(lines: string): string {
 }
 
 function sourceForTool(tool: string): Finding["source"] {
+  if (tool.includes("malware")) return "malware";
   if (tool.includes("gitleaks")) return "secrets";
   if (tool.includes("audit") || tool.includes("deps")) return "deps";
   if (tool.includes("semgrep") || tool.includes("sast")) return "sast";

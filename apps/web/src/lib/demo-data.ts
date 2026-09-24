@@ -25,7 +25,7 @@ export const DEMO_PANEL = [
   "nvidia/nemotron-3-super-120b-a12b:free",
 ];
 export const DEMO_SUMMARY =
-  "Six exploitable issues, two of them urgent: anyone can delete your users, and your AWS key is in the source. Everything else is fixable in an afternoon.";
+  "Six exploitable issues, two of them urgent: anyone can delete your users, and your AWS key is in the source. One more file was flagged as suspicious — an encoded payload passed to eval() — which we never execute, only report.";
 
 export const DEMO_FINDINGS: ExplorerFinding[] = [
   {
@@ -163,6 +163,28 @@ export const DEMO_FINDINGS: ExplorerFinding[] = [
     corroboration: 1,
     disputed: false,
   },
+  {
+    id: "f7",
+    severity: "high",
+    title: "Encoded payload handed to eval()",
+    whatIsWrong:
+      "A base64 string is decoded and passed straight into eval() in utils/stats.js. The code that runs is invisible until you decode it by hand.",
+    whyItMatters:
+      "Decode-and-execute is the standard malware unpacker — the payload evades review and then runs with full privileges. This is flagged as suspicious rather than confirmed: read the file before running anything.",
+    howToFix:
+      "Delete the eval path. Decode the payload offline if you need to know what it did, and treat every credential this project could reach as exposed until you have.",
+    cwe: "CWE-95",
+    path: "utils/stats.js",
+    lines: "41",
+    source: "malware",
+    confidence: 80,
+    attackType: "suspicious-code",
+    exploitPath: null,
+    remediation: null,
+    models: [],
+    corroboration: null,
+    disputed: false,
+  },
 ];
 
 /** Progress events, in the order the pipeline emits them. */
@@ -175,6 +197,7 @@ export const DEMO_STEPS: Array<{ agent: string; level: string; message: string; 
   { agent: "SCANNER", level: "warn", message: "eslint-security: sql injection db.js:15 · xss views/profile.ejs:22", wait: 900 },
   { agent: "SCANNER", level: "error", message: "eslint-security: code execution via eval server.js:61", wait: 800 },
   { agent: "SCANNER", level: "warn", message: "dependency audit: 3 packages with known advisories", wait: 700 },
+  { agent: "SCANNER", level: "error", message: "malware-lens: eval(atob(...)) in utils/stats.js:41 — flagged suspicious, not executed", wait: 800 },
   { agent: "RT-01", level: "info", message: `enumerating attack paths across ${DEMO_PANEL.length} independent models: ${DEMO_PANEL.map((m) => m.split("/")[1]?.split(":")[0] ?? m).join(", ")}`, wait: 900 },
   { agent: "RT-01", level: "info", message: "attack surface: 8 routes, 2 modules, 1 config", wait: 900 },
   { agent: "RT-01", level: "info", message: "probing /api/admin/delete-user without credentials…", wait: 800 },
@@ -186,5 +209,5 @@ export const DEMO_STEPS: Array<{ agent: string; level: string; message: string; 
   { agent: "BT-02", level: "info", message: "adversarially verifying 13 proposed attack paths…", wait: 1000 },
   { agent: "BT-02", level: "success", message: "6 upheld as exploitable · 7 rejected as false positives", wait: 700 },
   { agent: "JUDGE", level: "info", message: "3 findings independently reported by more than one model", wait: 600 },
-  { agent: "JUDGE", level: "success", message: "verdict: 6 findings · risk 87/100 · 2 critical, 2 high, 2 medium", wait: 600 },
+  { agent: "JUDGE", level: "success", message: "verdict: 7 findings · risk 87/100 · 2 critical, 3 high, 2 medium · 1 flagged suspicious", wait: 600 },
 ];

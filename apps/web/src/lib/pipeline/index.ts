@@ -150,11 +150,14 @@ export async function processScanJob(
       `Deterministic pass done: ${scanRes.raw.length} raw finding(s) via ${scanRes.toolsUsed.join(", ") || "no tools"}`
     );
 
-    // 4.5 Live DAST pass (opt-in): boot the app, attack it with Nuclei
+    // 4.5 Live DAST pass (opt-in): boot the app, attack it with Nuclei.
+    // With DAST_SANDBOX_URL set, the pass runs on the disposable sandbox worker
+    // (sandbox/README.md) and the original archive is what gets booted there;
+    // without one, bootLiveTarget's guard refuses in production.
     if (process.env.ENABLE_LIVE_DAST === "1") {
       emit("RT-01", "info", "Live DAST: booting your app and attacking the running instance");
       try {
-        const dast = await runLiveDast(workdir, signal);
+        const dast = await runLiveDast(workdir, signal, scan.archive ? new Uint8Array(scan.archive) : undefined);
         if (dast) {
           for (const w of dast.warnings) emit("RT-01", "warn", w);
           if (dast.raw.length > 0) {

@@ -16,7 +16,12 @@ export const SEVERITY_ORDER: Record<Severity, number> = {
   info: 4,
 };
 
-export const SOURCES = ["secrets", "sast", "deps", "analyst"] as const;
+/**
+ * "malware" marks findings from the malware lens — code that behaves like the
+ * attacker rather than code that lets one in. It is a scanner source, not an
+ * analyst verdict: the deterministic lens flags, nothing is executed to prove it.
+ */
+export const SOURCES = ["secrets", "sast", "deps", "analyst", "malware"] as const;
 export const SourceSchema = z.enum(SOURCES);
 export type Source = (typeof SOURCES)[number];
 
@@ -144,6 +149,15 @@ export type JudgeVerdict = z.infer<typeof JudgeVerdictSchema>;
 export const JudgeReportSchema = z.object({
   verdictSummary: z.string(), // 2-4 sentence plain-language verdict for the user
   findings: z.array(FindingSchema),
+});
+
+/**
+ * What the malware lens returns to the pipeline. Deliberately shaped like a
+ * ScannerRunResult so the caller merges it without special-casing.
+ */
+export const MalwareLensResultSchema = z.object({
+  raw: z.array(RawFindingSchema),
+  warnings: z.array(z.string()),
 });
 export type JudgeReport = z.infer<typeof JudgeReportSchema>;
 
