@@ -1,6 +1,6 @@
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import {
   consolidateFindings,
   enrichFinding,
@@ -45,7 +45,14 @@ import { buildRepoMap } from "./repomap.js";
  * deployed filesystem is read-only apart from /tmp, so anything else fails at
  * the first mkdir.
  */
-const WORK_DIR = join(process.env.UPLOAD_DIR?.trim() || join(tmpdir(), "loopguard"), "work");
+const UPLOAD_DIR = process.env.UPLOAD_DIR?.trim()
+  ? // A relative UPLOAD_DIR (e.g. `./data/uploads`, authored for a volume
+    // layout) silently breaks every consumer that requires an absolute path —
+    // ESLint's `cwd` rejects one with "'cwd' must be an absolute path". Resolve
+    // against the process cwd so the value stays portable.
+    resolve(process.env.UPLOAD_DIR.trim())
+  : join(tmpdir(), "loopguard");
+const WORK_DIR = join(UPLOAD_DIR, "work");
 
 export interface ScanJobData {
   scanId: string;
