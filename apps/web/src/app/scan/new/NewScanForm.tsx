@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Icon from "@/components/Icon";
 import Panel from "@/components/Panel";
+import { exceedsLimit, oversizeMessage } from "@/lib/upload-limit";
 
 type Gate = { scansUsed: number; freeLimit: number; trialsLeft: number; maxUploadMb?: number };
 
@@ -96,6 +97,7 @@ export default function NewScanForm() {
   const [email, setEmail] = useState("");
   const [joined, setJoined] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const [oversize, setOversize] = useState(false);
   const zipRef = useRef<HTMLInputElement>(null);
   const dirRef = useRef<HTMLInputElement>(null);
 
@@ -137,6 +139,7 @@ export default function NewScanForm() {
       return;
     }
     setError(null);
+    setOversize(overLimit(kept.reduce((n, k) => n + k.file.size, 0), undefined));
     setSelection({ kind: "folder", name: topFolder(kept.map((k) => k.path)), files: kept });
   }
 
@@ -166,7 +169,12 @@ export default function NewScanForm() {
         }
       }
       if (collected.length > 0) {
+        const total = collected.reduce((n, c) => n + c.file.size, 0);
         setError(null);
+        setOversize(overLimit(total));
+        if (exceedsLimit(total, gate?.maxUploadMb ?? 4)) {
+          setError(oversizeMessage(total, gate?.maxUploadMb ?? 4));
+        }
         setSelection({
           kind: "folder",
           name: topFolder(collected.map((c) => c.path)),
@@ -183,12 +191,17 @@ export default function NewScanForm() {
       setError(null);
     } else if (e.dataTransfer.files.length > 0) {
       const all = Array.from(e.dataTransfer.files);
+      const total = all.reduce((n, f) => n + f.size, 0);
       setSelection({
         kind: "folder",
         name: topFolder(all.map((f) => f.name)),
         files: all.map((f) => ({ path: f.name, file: f })),
       });
       setError(null);
+      setOversize(overLimit(total));
+      if (exceedsLimit(total, gate?.maxUploadMb ?? 4)) {
+        setError(oversizeMessage(total, gate?.maxUploadMb ?? 4));
+      }
     }
   }
 
@@ -199,6 +212,18 @@ export default function NewScanForm() {
 
     if (gate && gate.trialsLeft <= 0) {
       setPaywall(true);
+      return;
+    }
+
+    // Pre-flight: a body over the server's effective limit can never become a
+    // scan — on Vercel the platform kills it before the route runs. Rejecting
+    // here keeps the failure honest and does not spend a free trial.
+    const totalBytes =
+      selection.kind === "zip"
+        ? selection.file.size
+        : selection.files.reduce((n, f) => n + f.file.size, 0);
+    if (exceedsLimit(totalBytes, gate?.maxUploadMb ?? 4)) {
+      setError(oversizeMessage(totalBytes, gate?.maxUploadMb ?? 4));
       return;
     }
 
@@ -239,7 +264,18 @@ export default function NewScanForm() {
       setGate((g) => (g ? { ...g, trialsLeft: data.trialsLeft ?? g.trialsLeft - 1 } : g));
     } catch {
       setPhase("idle");
-      setError("Network error. Try again.");
+      // The request never got a response — on the hosted platform that is
+      // almost always a body over the serverless cap, which dies before the
+      // route's own 413 can answer. Say that, not "network error".
+      const bytes =
+        selection.kind === "zip"
+          ? selection.file.size
+          : selection.files.reduce((n, f) => n + f.file.size, 0);
+      setError(
+        exceedsLimit(bytes, gate?.maxUploadMb ?? 4)
+          ? oversizeMessage(bytes, gate?.maxUploadMb ?? 4)
+          : "Network error. Try again."
+      );
     }
   }
 
@@ -247,6 +283,10 @@ export default function NewScanForm() {
   const busy = phase === "uploading";
   // The server enforces its own limit; this only mirrors it in the copy.
   const MAX_MB = gate?.maxUploadMb ?? 4;
+  /** Pre-flight check, shared by every way a selection can arrive. */
+  function overLimit(bytes: number, _name?: string): boolean {
+    return exceedsLimit(bytes, MAX_MB);
+  }
 
   return (
     <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_320px]">
@@ -300,8 +340,12 @@ export default function NewScanForm() {
                 onChange={(e) => {
                   const f = e.target.files?.[0];
                   if (f) {
-                    setSelection({ kind: "zip", file: f });
                     setError(null);
+                    setOversize(overLimit(f.size, f.name));
+                    if (exceedsLimit(f.size, gate?.maxUploadMb ?? 4)) {
+                      setError(oversizeMessage(f.size, gate?.maxUploadMb ?? 4, f.name));
+                    }
+                    setSelection({ kind: "zip", file: f });
                   }
                 }}
                 aria-label="Project archive"
@@ -311,20 +355,24 @@ export default function NewScanForm() {
                 type="file"
                 multiple
                 className="sr-only"
-                onChange={(e) => pickFolder(e.target.files)}
+                onChange={(e) => {
+                  pickFolder(e.target.files);
+                  e.target.value = "";
+                }}
                 aria-label="Project folder"
               />
 
               {selection ? (
                 <span className="flex flex-col items-center gap-1.5">
-                  <Icon name={selection.kind === "folder" ? "folder" : "file"} size={22} className="text-fog" />
+                  <Icon name={selection.kind === "folder" ? "folder" : "file"} size={22} className={oversize ? "text-crit" : "text-fog"} />
                   <span className="font-mono text-[12.5px] text-fog">
                     {selection.kind === "folder" ? selection.name : selection.file.name}
                   </span>
-                  <span className="font-mono text-[11px] text-mist">
+                  <span className={`font-mono text-[11px] ${oversize ? "text-crit" : "text-mist"}`}>
                     {selection.kind === "folder"
                       ? `${selection.files.length} files · ${formatBytes(selection.files.reduce((n, f) => n + f.file.size, 0))}`
                       : formatBytes(selection.file.size)}
+                    {oversize && ` · over the ${MAX_MB} MB limit`}
                   </span>
                 </span>
               ) : (
@@ -363,7 +411,11 @@ export default function NewScanForm() {
                 <button
                   type="button"
                   className="font-mono text-[11.5px] text-mist underline underline-offset-2 hover:text-fog"
-                  onClick={() => setSelection(null)}
+                  onClick={() => {
+                    setSelection(null);
+                    setOversize(false);
+                    setError(null);
+                  }}
                   disabled={busy}
                 >
                   clear
@@ -379,8 +431,13 @@ export default function NewScanForm() {
             )}
 
             <div className="flex flex-wrap items-center gap-3">
-              <button type="submit" className="btn btn-primary" disabled={!selection || busy}>
-                {busy ? "Uploading…" : "Start scan"}
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={!selection || busy || oversize}
+                title={oversize ? `Over the ${MAX_MB} MB limit — trim the archive first` : undefined}
+              >
+                {busy ? "Uploading…" : oversize ? "Too large to scan" : "Start scan"}
               </button>
               <Link
                 href="/scan/demo"

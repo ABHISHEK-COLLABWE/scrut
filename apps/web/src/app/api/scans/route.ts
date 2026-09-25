@@ -5,6 +5,7 @@ import { FREE_SCAN_LIMIT } from "@/lib/trials";
 import { getVisitorId } from "@/lib/visitor";
 import { buildZip, shouldSkipPath, safeEntryPath, topFolderName, ZipError } from "@/lib/zip";
 import { clientIp, rateLimit, tooMany } from "@/lib/rate-limit";
+import { effectiveUploadMb } from "@/lib/upload-limit";
 
 export const runtime = "nodejs";
 // The scan itself runs after the response, inside this invocation's lifetime.
@@ -13,9 +14,14 @@ export const runtime = "nodejs";
 export const maxDuration = 60;
 
 // Serverless request bodies are capped well below what a generous upload would
-// need, so the default is deliberately small. Override MAX_UPLOAD_MB only where
-// the platform allows larger bodies.
-const MAX_UPLOAD_MB = Number(process.env.MAX_UPLOAD_MB ?? 4);
+// need, so the default is deliberately small. The effective limit is the lower
+// of the configured cap and the platform's body ceiling: on Vercel a body over
+// ~4.5 MB is killed before this handler runs, so accepting it would trade the
+// honest 413 for a transport failure the client cannot read.
+const MAX_UPLOAD_MB = effectiveUploadMb(
+  process.env.MAX_UPLOAD_MB ? Number(process.env.MAX_UPLOAD_MB) : undefined,
+  Boolean(process.env.VERCEL)
+);
 const MAX_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
 const ZIP_MAGIC = [0x50, 0x4b]; // "PK"
 

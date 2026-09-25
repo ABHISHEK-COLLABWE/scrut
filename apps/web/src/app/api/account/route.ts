@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { listScans, trialsLeftInfo } from "@/lib/scans";
 import { getVisitorId } from "@/lib/visitor";
+import { effectiveUploadMb } from "@/lib/upload-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -22,8 +23,14 @@ export async function GET() {
     freeLimit: trials.limit,
     trialsLeft: trials.left,
     // Surfaced so the upload form can state the real limit instead of a
-    // hardcoded number that drifts from what the server enforces.
-    maxUploadMb: Number(process.env.MAX_UPLOAD_MB ?? 4),
+    // hardcoded number that drifts from what the server enforces. The
+    // effective value is min(configured, platform body cap): on Vercel a
+    // larger MAX_UPLOAD_MB would just move failures into an infrastructure
+    // reject the client cannot even read.
+    maxUploadMb: effectiveUploadMb(
+      process.env.MAX_UPLOAD_MB ? Number(process.env.MAX_UPLOAD_MB) : undefined,
+      Boolean(process.env.VERCEL)
+    ),
     scans: scans.map((s) => ({
       id: s.id,
       status: s.status,
