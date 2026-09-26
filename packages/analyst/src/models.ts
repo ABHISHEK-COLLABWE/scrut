@@ -166,6 +166,42 @@ export function panelSize(): number {
 }
 
 /**
+ * Picks a panel with at most one model per provider family.
+ *
+ * The pool is ranked by measured coding score, so a naive top-N panel is the
+ * N most popular free models on the platform — which are exactly the ones
+ * every other free-tier account is hammering, and they rate-limit together.
+ * Observed live: all three panel members 429 within the same second, the
+ * panel contributes nothing, and the solo fallback does the work a panel
+ * should have done.
+ *
+ * One model per family also sharpens the corroboration signal: independent
+ * weights agreeing is evidence, two checkpoints of the same base model
+ * agreeing is much less. Family here means the id prefix (`nvidia/`,
+ * `qwen/`, …) — the cheapest proxy for distinct weights available from the
+ * catalogue alone.
+ */
+export function diversifyByFamily(ids: string[], size: number): string[] {
+  if (size <= 0) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const id of ids) {
+    const family = id.split("/")[0] ?? id;
+    if (seen.has(family)) continue;
+    seen.add(family);
+    out.push(id);
+    if (out.length === size) return out;
+  }
+  // Fewer families than requested: top up from the remainder, best-ranked
+  // first, so the panel is never smaller than the pool allows.
+  for (const id of ids) {
+    if (out.length === size) break;
+    if (!out.includes(id)) out.push(id);
+  }
+  return out;
+}
+
+/**
  * Runs a task across several models in parallel and returns every success.
  *
  * Deliberately never throws: a panel exists to produce more evidence, so one

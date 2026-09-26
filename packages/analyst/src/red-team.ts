@@ -23,7 +23,7 @@
 import { RedTeamOutputSchema, type AttackPath } from "@vibesec/core";
 import type { AnalystEvent } from "./interface.js";
 import { chatJson } from "./openrouter.js";
-import { panelSize, resolveModelPool, runPanel } from "./models.js";
+import { diversifyByFamily, panelSize, resolveModelPool, runPanel } from "./models.js";
 import { mergeAttackPaths, type CorroboratedPath } from "./consensus.js";
 import { RT_SYSTEM } from "./prompts.js";
 
@@ -45,7 +45,8 @@ export async function resolveRedTeamPanel(
       .map((s) => s.trim())
       .filter(Boolean);
   }
-  return resolveModelPool({ size: opts.size ?? panelSize(), signal: opts.signal });
+  const pool = await resolveModelPool({ signal: opts.signal });
+  return diversifyByFamily(pool, opts.size ?? panelSize());
 }
 
 export interface RedTeamPanelResult {
