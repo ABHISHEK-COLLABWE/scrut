@@ -1,7 +1,7 @@
 import { NextResponse, after } from "next/server";
 import { createScan, countCompletedScans } from "@/lib/scans";
 import { processScanJob } from "@/lib/pipeline";
-import { FREE_SCAN_LIMIT } from "@/lib/trials";
+import { FREE_SCAN_LIMIT, PAYWALL_ENABLED } from "@/lib/trials";
 import { getVisitorId } from "@/lib/visitor";
 import { buildZip, shouldSkipPath, safeEntryPath, topFolderName, ZipError } from "@/lib/zip";
 import { clientIp, rateLimit, tooMany } from "@/lib/rate-limit";
@@ -57,9 +57,11 @@ export async function POST(req: Request) {
 
   // Enforced server-side. The client shows the paywall, but a client-side check
   // is decoration: a loop of POSTs would otherwise bypass it entirely.
+  // While PAYWALL_ENABLED is false this entire gate is skipped — the cap is a
+  // flag away, not a rewrite away.
   const used = await countCompletedScans(visitorId);
   const trialsLeft = Math.max(0, FREE_SCAN_LIMIT - used);
-  if (trialsLeft <= 0) {
+  if (PAYWALL_ENABLED && trialsLeft <= 0) {
     return NextResponse.json(
       {
         error: "free_limit_reached",

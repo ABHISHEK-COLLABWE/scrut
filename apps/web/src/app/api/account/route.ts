@@ -22,6 +22,9 @@ export async function GET() {
     scansUsed: completed,
     freeLimit: trials.limit,
     trialsLeft: trials.left,
+    // The form uses this to decide whether the trial cap / paywall modal is in
+    // force, mirroring what the server enforces on POST /api/scans.
+    paywallEnabled: trials.paywallEnabled,
     // Surfaced so the upload form can state the real limit instead of a
     // hardcoded number that drifts from what the server enforces. The
     // effective value is min(configured, platform body cap): on Vercel a

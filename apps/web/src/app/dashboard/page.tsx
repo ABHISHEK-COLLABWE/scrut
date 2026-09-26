@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { listScans } from "@/lib/scans";
 import { getVisitorId } from "@/lib/visitor";
-import { FREE_SCAN_LIMIT } from "@/lib/trials";
+import { FREE_SCAN_LIMIT, PAYWALL_ENABLED } from "@/lib/trials";
 import Nav from "@/components/Nav";
 import Panel from "@/components/Panel";
 import StatCard from "@/components/StatCard";
@@ -13,7 +13,13 @@ import AttackTypeChart from "@/components/AttackTypeChart";
 import ScanTrendChart from "@/components/ScanTrendChart";
 import RiskGauge from "@/components/RiskGauge";
 import FindingsExplorer from "@/components/FindingsExplorer";
-import { SEV_COLOR, SEV_ORDER, countByAttack, countBySeverity, riskColor } from "@/components/chart-theme";
+import {
+  SEV_COLOR,
+  SEV_ORDER,
+  countByAttack,
+  countBySeverity,
+  riskColor,
+} from "@/components/chart-theme";
 
 export const dynamic = "force-dynamic";
 
@@ -32,7 +38,10 @@ export default async function Dashboard() {
   const latest = completed[0];
   const avgScore =
     completed.length > 0
-      ? Math.round(completed.reduce((sum, s) => sum + (s.riskScore ?? 0), 0) / completed.length)
+      ? Math.round(
+          completed.reduce((sum, s) => sum + (s.riskScore ?? 0), 0) /
+            completed.length,
+        )
       : 0;
 
   const trend = completed
@@ -53,7 +62,9 @@ export default async function Dashboard() {
         {/* Header */}
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h1 className="font-display text-[22px] font-semibold leading-tight">Security overview</h1>
+            <h1 className="font-display text-[22px] font-semibold leading-tight">
+              Security overview
+            </h1>
             <p className="mt-0.5 font-mono text-[11px] text-mist">
               {completed.length} {completed.length === 1 ? "scan" : "scans"} ·{" "}
               {allFindings.length} findings · {vectors} attack vectors exercised
@@ -75,9 +86,12 @@ export default async function Dashboard() {
             <div className="flex flex-col items-center gap-3 py-10 text-center">
               <Icon name="target" size={26} className="text-mist" />
               <div>
-                <p className="font-display text-[16px] font-semibold">Run your first scan</p>
+                <p className="font-display text-[16px] font-semibold">
+                  Run your first scan
+                </p>
                 <p className="mt-1 max-w-md font-mono text-[11.5px] text-mist">
-                  upload a .zip of your project, or run the demo to see a full report first
+                  upload a .zip of your project, or run the demo to see a full
+                  report first
                 </p>
               </div>
               <div className="mt-1 flex gap-2">
@@ -127,16 +141,26 @@ export default async function Dashboard() {
             <div className="grid gap-3 lg:grid-cols-3">
               <Panel
                 label="latest risk"
-                meta={latest ? latest.createdAt.toISOString().slice(5, 10) : undefined}
+                meta={
+                  latest
+                    ? latest.createdAt.toISOString().slice(5, 10)
+                    : undefined
+                }
               >
                 <div className="flex flex-col items-center">
                   <RiskGauge score={latest?.riskScore ?? 0} size={134} />
-                  <p className="mt-2 truncate font-mono text-[11.5px] text-mist" title={latest?.sourceName}>
+                  <p
+                    className="mt-2 truncate font-mono text-[11.5px] text-mist"
+                    title={latest?.sourceName}
+                  >
                     {latest?.sourceName}
                   </p>
                   {latest?.riskScore != null && (
                     <div className="mt-2">
-                      <Link href={`/scan/${latest.id}`} className="btn btn-ghost px-3 py-1 text-[12px]">
+                      <Link
+                        href={`/scan/${latest.id}`}
+                        className="btn btn-ghost px-3 py-1 text-[12px]"
+                      >
                         Open report
                         <Icon name="arrow-right" size={12} />
                       </Link>
@@ -145,7 +169,10 @@ export default async function Dashboard() {
                 </div>
               </Panel>
 
-              <Panel label="severity mix" meta={`${allFindings.length} findings`}>
+              <Panel
+                label="severity mix"
+                meta={`${allFindings.length} findings`}
+              >
                 <SeverityDonut counts={sevCounts} />
               </Panel>
 
@@ -200,7 +227,11 @@ export default async function Dashboard() {
             />
 
             {/* History */}
-            <Panel label="scan history" meta={`${scans.length} total`} bodyClassName="">
+            <Panel
+              label="scan history"
+              meta={`${scans.length} total`}
+              bodyClassName=""
+            >
               <div className="overflow-x-auto">
                 <table className="tbl">
                   <thead>
@@ -231,24 +262,38 @@ export default async function Dashboard() {
                             </Link>
                           </td>
                           <td className="num-mono whitespace-nowrap text-[11.5px] text-mist">
-                            {s.createdAt.toISOString().slice(0, 16).replace("T", " ")}
+                            {s.createdAt
+                              .toISOString()
+                              .slice(0, 16)
+                              .replace("T", " ")}
                           </td>
-                          <td className="font-mono text-[11.5px] text-mist">{s.status}</td>
+                          <td className="font-mono text-[11.5px] text-mist">
+                            {s.status}
+                          </td>
                           <td>
                             <span className="flex items-center gap-2">
-                              {SEV_ORDER.filter((sev) => (c[sev] ?? 0) > 0).map((sev) => (
-                                <span key={sev} className="flex items-center gap-1">
+                              {SEV_ORDER.filter((sev) => (c[sev] ?? 0) > 0).map(
+                                (sev) => (
                                   <span
-                                    className="h-2 w-2 rounded-[2px]"
-                                    style={{ background: SEV_COLOR[sev] }}
-                                    aria-hidden="true"
-                                  />
-                                  <span className="num-mono text-[11.5px]">{c[sev]}</span>
-                                  <span className="sr-only">{sev}</span>
-                                </span>
-                              ))}
+                                    key={sev}
+                                    className="flex items-center gap-1"
+                                  >
+                                    <span
+                                      className="h-2 w-2 rounded-[2px]"
+                                      style={{ background: SEV_COLOR[sev] }}
+                                      aria-hidden="true"
+                                    />
+                                    <span className="num-mono text-[11.5px]">
+                                      {c[sev]}
+                                    </span>
+                                    <span className="sr-only">{sev}</span>
+                                  </span>
+                                ),
+                              )}
                               {s.findings.length === 0 && (
-                                <span className="font-mono text-[11.5px] text-mist">—</span>
+                                <span className="font-mono text-[11.5px] text-mist">
+                                  —
+                                </span>
                               )}
                             </span>
                           </td>
@@ -283,13 +328,14 @@ export default async function Dashboard() {
           </>
         )}
 
-        {/* Trial footer — the paywall's context, kept low-key on the dashboard. */}
-        {left === 0 && (
+        {/* Trial footer — the paywall's context, kept low-key on the dashboard.
+            Suppressed entirely while the paywall is disabled. */}
+        {PAYWALL_ENABLED && left === 0 && (
           <Panel label="free scans used">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="font-mono text-[11.5px] text-mist">
-                You&apos;ve used all {FREE_SCAN_LIMIT} free scans. Paid tiers with continuous
-                monitoring are next.
+                You&apos;ve used all {FREE_SCAN_LIMIT} free scans. Paid tiers
+                with continuous monitoring are next.
               </p>
               <Link href="/scan/new" className="btn btn-ghost">
                 Join the waitlist

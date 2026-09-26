@@ -1,6 +1,6 @@
 import { prisma, type Finding, type Scan, type ScanEvent } from "@vibesec/db";
 import { enrichFinding, type Finding as CoreFinding, type Severity, type Source } from "@vibesec/core";
-import { FREE_SCAN_LIMIT } from "./trials";
+import { FREE_SCAN_LIMIT, PAYWALL_ENABLED } from "./trials";
 
 /**
  * Prisma-backed scan store — the replacement for the in-memory mock store.
@@ -206,10 +206,11 @@ export async function trialsLeftInfo(ownerId: string): Promise<{
   limit: number;
   left: number;
   exhausted: boolean;
+  paywallEnabled: boolean;
 }> {
   const used = await countCompletedScans(ownerId);
   const left = Math.max(0, FREE_SCAN_LIMIT - used);
-  return { used, limit: FREE_SCAN_LIMIT, left, exhausted: left <= 0 };
+  return { used, limit: FREE_SCAN_LIMIT, left, exhausted: left <= 0, paywallEnabled: PAYWALL_ENABLED };
 }
 
 export interface DisputeInput {
