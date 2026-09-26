@@ -162,7 +162,11 @@ export function panelSize(): number {
   const raw = (process.env.PANEL_SIZE ?? "").trim().toLowerCase();
   if (raw === "all" || raw === "max") return Number.MAX_SAFE_INTEGER;
   const n = Number(raw);
-  return Number.isFinite(n) && n >= 1 ? Math.min(n, 12) : 3;
+  // Five, not three: with one model per family each seat is a distinct
+  // rate-limit pool, and free-tier providers are saturated often enough that a
+  // wider bench is what keeps two or three members answering. Failed (429)
+  // attempts are cheap; a one-voice panel is what costs coverage.
+  return Number.isFinite(n) && n >= 1 ? Math.min(n, 12) : 5;
 }
 
 /**
