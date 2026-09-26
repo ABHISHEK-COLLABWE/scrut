@@ -215,12 +215,15 @@ export default function ReportBody({
         ) : (
           done && suspicious.length === 0 && (
             <Panel label="findings">
-              <div className="flex items-center gap-3 py-2">
+              <div className="flex items-start gap-3 py-2">
                 <Icon name="shield-check" size={20} className="text-ok" />
                 <div>
-                  <p className="font-display text-[14px] font-semibold">Nothing exploitable found</p>
-                  <p className="font-mono text-[11px] text-mist">
-                    every vector in the pack came back clean
+                  <p className="font-display text-[14px] font-semibold">Nothing exploitable surfaced in this pass</p>
+                  <p className="mt-2 max-w-2xl text-[12.5px] leading-relaxed text-mist">
+                    A clean scan is a floor, not a certificate: every scanner has blind spots, and
+                    code that has never been security-reviewed almost always has something worth
+                    fixing. Re-scan after any change to authentication, database queries, or file
+                    handling — and re-scan periodically, because the attack pack grows over time.
                   </p>
                 </div>
               </div>
@@ -256,10 +259,14 @@ export default function ReportBody({
           </section>
         )}
 
-        {/* Which vectors were exercised but came back empty — honest coverage. */}
-        {done && clean.length > 0 && (
+        {/* Which vectors were exercised — honest coverage in both directions:
+            with findings it names what was hit, on a clean scan it names what
+            was tried and came back empty. */}
+        {done && (
           <p className="px-1 font-mono text-[10.5px] leading-relaxed text-mist">
-            Vectors run: {Object.keys(attackCounts).map(attackLabel).join(" · ")}
+            {clean.length > 0
+              ? `Vectors run: ${Object.keys(attackCounts).map(attackLabel).join(" · ")}`
+              : "Every vector in the pack was run and came back clean — see the note above on what a clean scan does not mean."}
           </p>
         )}
 

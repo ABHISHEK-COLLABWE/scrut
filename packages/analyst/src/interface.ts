@@ -5,6 +5,14 @@ export interface AnalystEvent {
   level: "info" | "warn" | "error" | "success";
   message: string;
   meta?: Record<string, unknown>;
+  /**
+   * True when this line is operational plumbing rather than attack work:
+   * model retries, fallbacks, schema repairs, catalogue checks. Internal
+   * events are logged server-side but never written to the user-facing scan
+   * transcript — the user watches an attack run, not the plumbing that keeps
+   * the models available.
+   */
+  internal?: boolean;
 }
 
 export interface AnalystContext {

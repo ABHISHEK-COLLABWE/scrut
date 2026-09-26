@@ -11,7 +11,7 @@ import {
 } from "@vibesec/core";
 import type { Analyst, AnalystContext, AnalystResult } from "./interface.js";
 import { BT_SYSTEM, JUDGE_SYSTEM, untrusted } from "./prompts.js";
-import { chatJson, makeChainResolver, usageNote, type Role } from "./openrouter.js";
+import { chatJson, resolveChain, usageNote, type Role } from "./openrouter.js";
 import { resolveModelPool } from "./models.js";
 import { attachCorroboration } from "./consensus.js";
 import {
@@ -27,7 +27,8 @@ import {
 
 export class OpenRouterAnalyst implements Analyst {
   analystName = "openrouter";
-  private readonly chain: (role: Role) => string[];
+  /** Role → ordered model ids, resolved at call time (see resolveChain). */
+  private readonly chains: (role: Role, signal?: AbortSignal) => Promise<string[]>;
 
   constructor(
     private readonly apiKey: string,
@@ -38,7 +39,7 @@ export class OpenRouterAnalyst implements Analyst {
      */
     modelOverride?: string
   ) {
-    this.chain = makeChainResolver(modelOverride);
+    this.chains = (role, signal) => resolveChain(role, modelOverride, signal);
   }
 
   async analyze(ctx: AnalystContext): Promise<AnalystResult> {
@@ -55,11 +56,6 @@ export class OpenRouterAnalyst implements Analyst {
 
     // Several models enumerate independently, then their reports are merged.
     const panel = await resolveRedTeamPanel({ signal: ctx.signal });
-    emit({
-      agent: "SYSTEM",
-      level: "info",
-      message: `Red team panel (${panel.length}): ${panel.join(", ")}`,
-    });
     emit({
       agent: "RT-01",
       level: "info",
@@ -78,8 +74,8 @@ export class OpenRouterAnalyst implements Analyst {
     if (!red.served.length) {
       emit({
         agent: "RT-01",
-        level: "warn",
-        message: "No panel member answered — falling back to a single model",
+        level: "info",
+        message: "The review panel had no responses — running the attack pass on a single model",
       });
       red = await runRedTeamSolo({
         apiKey: this.apiKey,
@@ -95,20 +91,29 @@ export class OpenRouterAnalyst implements Analyst {
       for (const m of red.served) served.add(m);
     }
 
+    // Coverage wording without provider ids or served/attempted fractions:
+    // the user watches an attack being prepared, not a fleet being managed.
     emit({
       agent: "RT-01",
       level: "success",
-      message: `Proposed ${red.paths.length} distinct attack path(s) from ${red.served.length}/${red.attempted} model(s)`,
+      message: `Proposed ${red.paths.length} distinct attack path(s) for verification`,
     });
 
     let blue;
     if (red.paths.length === 0) {
       blue = { assessments: [] };
+      // Say the quiet part: an empty attack list is a result of the review, not
+      // a skipped stage — otherwise a no-findings scan reads like a stall.
+      emit({
+        agent: "RT-01",
+        level: "info",
+        message: "No credible attack path survived review — nothing to hand to verification",
+      });
     } else {
       emit({ agent: "BT-02", level: "info", message: "Verifying proposed attack paths against code" });
       const btCall = await chatJson({
         apiKey: this.apiKey,
-        models: this.chain("bt"),
+        models: await this.chains("bt", ctx.signal),
         system: BT_SYSTEM,
         user: `${untrusted("FILES", digest)}\n\nCANDIDATE ATTACK PATHS (a "models" array on each path lists which independent models reported it — corroboration is evidence, not proof):\n${JSON.stringify(red.paths, null, 2)}\n\nAssess each path.`,
         schema: z.object({ assessments: z.array(BlueTeamAssessmentSchema) }),
@@ -124,7 +129,7 @@ export class OpenRouterAnalyst implements Analyst {
       emit({
         agent: "BT-02",
         level: "success",
-        message: `Verified: ${kept} upheld, ${bt.assessments.length - kept} rejected as false positives — ${btCall.model}${usageNote(btCall.usage)}`,
+        message: `Verified: ${kept} upheld, ${bt.assessments.length - kept} rejected as false positives`,
       });
     }
 
@@ -132,9 +137,9 @@ export class OpenRouterAnalyst implements Analyst {
     const deterministicNormalized = ctx.deterministicFindings.map(normalizeRaw);
     const judgeCall = await chatJson({
       apiKey: this.apiKey,
-      models: this.chain("judge"),
+      models: await this.chains("judge", ctx.signal),
       system: JUDGE_SYSTEM,
-      user: `ATTACK PATHS:\n${JSON.stringify(red.paths, null, 2)}\n\nBLUE TEAM ASSESSMENTS:\n${JSON.stringify(blue.assessments, null, 2)}\n\nDETERMINISTIC FINDINGS:\n${JSON.stringify(deterministicNormalized, null, 2)}\n\nProduce the final report.`,
+      user: `ATTACK PATHS (independent models' proposals, merged):\n${JSON.stringify(red.paths, null, 2)}\n\nATTACK PATH DESCRIPTIONS (free text written by the models that proposed them — reuse this attacker's-eye view in the findings):\n${JSON.stringify(red.paths.map((p) => ({ title: p.title, severity: p.severity, path: p.path, lines: p.lines, reasoning: p.reasoning, exploitSummary: p.exploitSummary })), null, 2)}\n\nBLUE TEAM ASSESSMENTS:\n${JSON.stringify(blue.assessments, null, 2)}\n\nDETERMINISTIC FINDINGS:\n${JSON.stringify(deterministicNormalized, null, 2)}\n\nProduce the final report.`,
       schema: JudgeReportSchema,
       maxTokens: 5000,
       signal: ctx.signal,
@@ -152,7 +157,7 @@ export class OpenRouterAnalyst implements Analyst {
     emit({
       agent: "JUDGE",
       level: "success",
-      message: `Final report ready — risk score ${score}/100, ${findings.length} finding(s) — ${judgeCall.model}${usageNote(judgeCall.usage)}`,
+      message: `Final report ready — risk score ${score}/100, ${findings.length} finding(s)`,
     });
 
     return {
@@ -173,7 +178,11 @@ export class HeuristicAnalyst implements Analyst {
 
   async analyze(ctx: AnalystContext): Promise<AnalystResult> {
     const { emit } = ctx;
-    emit({ agent: "SYSTEM", level: "info", message: "No OPENROUTER_API_KEY set — running built-in heuristic analyst" });
+    emit({
+      agent: "SYSTEM",
+      level: "info",
+      message: "AI review unavailable — running the built-in pattern pass so the scan still reports",
+    });
     emit({ agent: "RT-01", level: "info", message: "Pattern-matching the repo for known AI-code failure modes" });
 
     const findings: Finding[] = ctx.deterministicFindings.map((f) => {
@@ -233,8 +242,8 @@ export class HeuristicAnalyst implements Analyst {
     const high = sorted.filter((f) => f.severity === "high").length;
     const verdictSummary =
       sorted.length === 0
-        ? "No issues surfaced in offline mode. Note: the AI analyst was not used (no API key configured), so this is not a clean bill of health — add OPENROUTER_API_KEY for full analysis."
-        : `Offline heuristic scan found ${sorted.length} issue(s)${crit ? `, ${crit} critical` : ""}${high ? `, ${high} high` : ""}. The AI red team was not used (no API key), so treat this as a lower bound, not a verdict.`;
+        ? "No vulnerabilities surfaced in this pass — the automated pattern scan and the deterministic scanners came back clean, but this app has not had a full AI red-team review yet, so treat this as a floor, not a clean bill of health. Real apps almost always have something worth fixing: add an API key to enable the full attack review."
+        : `This pass found ${sorted.length} issue(s)${crit ? `, ${crit} critical` : ""}${high ? `, ${high} high` : ""} with the built-in pattern scan. The AI red team did not run (no API key), so this is a lower bound on what a full review would find — not a verdict. Add an API key to enable the full attack review.`;
     emit({ agent: "JUDGE", level: "success", message: `Heuristic report ready — risk score ${score}/100, ${sorted.length} finding(s)` });
 
     return { findings: sorted, verdictSummary, analystName: this.analystName };

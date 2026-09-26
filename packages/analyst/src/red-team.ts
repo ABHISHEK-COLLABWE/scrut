@@ -22,7 +22,7 @@
  */
 import { RedTeamOutputSchema, type AttackPath } from "@vibesec/core";
 import type { AnalystEvent } from "./interface.js";
-import { chatJson, usageNote } from "./openrouter.js";
+import { chatJson } from "./openrouter.js";
 import { panelSize, resolveModelPool, runPanel } from "./models.js";
 import { mergeAttackPaths, type CorroboratedPath } from "./consensus.js";
 import { RT_SYSTEM } from "./prompts.js";
@@ -90,7 +90,9 @@ export async function runRedTeamPanel(opts: {
     {
       concurrency: Number(process.env.PANEL_CONCURRENCY) || 4,
       label: "red team panel",
-      onEvent: (message) => emit({ agent: "RT-01", level: "warn", message }),
+      // Per-member failures are plumbing: logged for operators, never shown to
+      // the user, who is watching an attack run rather than a fleet being managed.
+      onEvent: (message) => emit({ agent: "RT-01", level: "warn", message, internal: true }),
     }
   );
 
@@ -100,7 +102,7 @@ export async function runRedTeamPanel(opts: {
     emit({
       agent: "RT-01",
       level: "info",
-      message: `${r.model}: ${r.value.paths.length} path(s)${usageNote(r.value.usage)}`,
+      message: `Reviewer ${results.indexOf(r) + 1} of ${results.length}: ${r.value.paths.length} attack path(s) proposed`,
     });
   }
 
@@ -110,9 +112,9 @@ export async function runRedTeamPanel(opts: {
     emit({
       agent: "RT-01",
       level: "info",
-      message: `${agreed.length} finding(s) independently reported by more than one model: ${agreed
+      message: `${agreed.length} attack path(s) independently reported by more than one reviewer: ${agreed
         .slice(0, 3)
-        .map((p) => `"${p.title.slice(0, 60)}" (${p.corroboration}/${results.length})`)
+        .map((p) => `"${p.title.slice(0, 60)}"`)
         .join(", ")}`,
     });
   }

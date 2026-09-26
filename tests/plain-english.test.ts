@@ -116,8 +116,14 @@ describe("heuristicVerdict", () => {
     expect(verdict).toContain("82/100");
   });
 
-  it("says so plainly when nothing was found", () => {
+  it("says so plainly when nothing was found — as a floor, never a certificate", () => {
     const verdict = heuristicVerdict([], 0);
-    expect(verdict).toContain("did not find anything exploitable");
+    // The honest posture: a clean scan must not read as a clean bill of health,
+    // because every scanner has blind spots and the user cannot tell which
+    // were exercised. (This string previously overclaimed: "we attacked your
+    // app with our full scanner set".)
+    expect(verdict).toMatch(/floor/i);
+    expect(verdict).toMatch(/exploitable|clean scan/i);
+    expect(verdict).not.toMatch(/full scanner set|guarantee|secure app/i);
   });
 });

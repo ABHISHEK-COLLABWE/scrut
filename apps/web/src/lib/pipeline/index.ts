@@ -150,7 +150,24 @@ export async function processScanJob(
     // 4. Deterministic pass
     emit("SCANNER", "info", "Deterministic pass starting: secrets, SAST, dependency advisories");
     const scanRes = await runDeterministicScanners(workdir, signal);
-    for (const w of scanRes.warnings) emit("SCANNER", "warn", w);
+    // Which optional binary scanner is missing is plumbing, not attack work:
+    // the operator gets the individual lines, the transcript gets one honest
+    // coverage sentence. The alternative — a transcript that opens with two
+    // warnings about tools the user has never heard of — reads as breakage
+    // before the scan has even started.
+    const skipped = scanRes.warnings.filter((w) => w.includes("unavailable, skipped"));
+    for (const w of scanRes.warnings) {
+      if (w.includes("unavailable, skipped")) console.info(`[scan ${scanId}] ${w}`);
+      else emit("SCANNER", "warn", w);
+    }
+    if (skipped.length > 0) {
+      const names = skipped.map((w) => w.split(":")[0]).join(", ");
+      emit(
+        "SCANNER",
+        "info",
+        `${names} ${skipped.length === 1 ? "is" : "are"} not available in this environment — the built-in scanners cover those checks`
+      );
+    }
     emit(
       "SCANNER",
       "success",
@@ -201,7 +218,15 @@ export async function processScanJob(
       repoPath: workdir,
       repoMap,
       deterministicFindings: scanRes.raw,
-      emit: (e: AnalystEvent) => emit(e.agent, e.level, e.message, e.meta),
+      // Analyst events flagged `internal` are model plumbing — retries,
+      // fallbacks, schema repairs, per-member panel failures. They go to the
+      // operator log, never to the user transcript: filtering here (rather
+      // than in the UI) covers the live stream and the replayed transcript
+      // with one rule, because both read the same rows.
+      emit: (e: AnalystEvent) => {
+        if (e.internal) console.info(`[scan ${scanId}] ${e.agent}: ${e.message}`);
+        else emit(e.agent, e.level, e.message, e.meta);
+      },
       signal: aiSignal,
     };
     emit("SYSTEM", "info", `Analyst starting: ${analyst.analystName}`);
@@ -224,17 +249,22 @@ export async function processScanJob(
         throw err;
       }
       const message = err instanceof Error ? err.message : String(err);
+      // The diagnosis (which model, which status, which timeout) belongs to the
+      // operator log. The transcript line states the consequence and nothing
+      // else — "every model in the chain failed. Tried a/b, c/d, e/f." is a
+      // config dump the user can neither parse nor act on.
+      console.warn(`[scan ${scanId}] AI phase failed: ${message}`);
       if (isAbort && aiSignal.aborted) {
         emit(
           "SYSTEM",
           "warn",
-          `AI phase hit its ${Math.round(aiBudgetMs / 1000)}s budget — finalizing with the deterministic findings and whatever the models reported in time`
+          `The AI review hit its time budget — finalizing with the scanner findings plus whatever the models confirmed in time`
         );
       } else {
         emit(
           "SYSTEM",
           "warn",
-          `AI phase failed — finalizing with the deterministic findings (${message.slice(0, 160)})`
+          `The AI review could not be completed this run — finalizing with the deterministic scanner findings`
         );
       }
       analystRes = {
@@ -253,8 +283,16 @@ export async function processScanJob(
     ).map((f) => enrichFinding(f));
     const score = riskScore(finalFindings);
 
+    // When the AI phase did not run at all, a bare "0 findings" verdict would
+    // read as a clean bill of health from a review that never happened. Wrap
+    // the honest-fallback copy around the deterministic result instead — this
+    // is the same "lower bound, not a verdict" stance the offline analyst uses.
+    const aiRan = !/\((deadline|unavailable)\)$/.test(analystRes.analystName);
     const verdict =
-      analystRes.verdictSummary?.trim() || heuristicVerdict(finalFindings, score);
+      analystRes.verdictSummary?.trim() ||
+      (!aiRan && finalFindings.length === 0
+        ? "The automated attack review could not run to completion, and the deterministic scanners found no exploitable issues. That is not a clean bill of health — run the scan again to get the full AI review."
+        : heuristicVerdict(finalFindings, score));
 
     // Let the transcript catch up first: these writes are chained onto the same
     // pooled connection the transaction is about to need.

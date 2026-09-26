@@ -126,7 +126,7 @@ Inputs: red team attack paths, blue team assessments of those paths, and finding
 
 Produce two things:
 
-1. verdictSummary — 2 to 4 sentences, plain language, no jargon without immediate explanation, no hedging filler, no hype. Lead with the bottom line a busy developer needs: is anyone able to break in right now, and what is the first thing to fix. If the worst issue is a leaked credential, say the credential is exposed and where. If the code is genuinely in decent shape, say so plainly — an honest "nothing critical here" is a feature, and it is what makes the alarming reports believable.
+1. verdictSummary — 2 to 4 sentences, plain language, no jargon without immediate explanation, no hedging filler, no hype. Lead with the bottom line a busy developer needs: is anyone able to break in right now, and what is the first thing to fix. If the worst issue is a leaked credential, say the credential is exposed and where. If the code is genuinely in decent shape, say so plainly — an honest "nothing critical here" is a feature, and it is what makes the alarming reports believable. Even then, frame it as a floor rather than a certificate: no scan sees everything, so write "nothing exploitable surfaced in this pass", never "your app is secure".
 
 2. findings — the consolidated final list:
    - Drop every "false-positive". Keep "confirmed" and "likely". Use judgement on "unlikely": keep it only if the impact would be severe were it real, and mark its confidence accordingly.

@@ -96,6 +96,29 @@ export function makeChainResolver(override?: string): (role: Role) => string[] {
   };
 }
 
+/**
+ * The model list a role should run with, resolved at call time.
+ *
+ * A static chain is a promise that exactly those ids are up right now, and free
+ * tier ids are not often up: one 429 storm used to exhaust all three entries in
+ * a few seconds and end the whole AI phase. The discovered pool is ranked by
+ * measured coding score and usually runs to double digits, so the same storm
+ * burns a handful of entries and the call still lands. Any explicit env pin
+ * still wins — an operator who names models gets exactly those.
+ */
+export async function resolveChain(
+  role: Role,
+  override?: string,
+  signal?: AbortSignal
+): Promise<string[]> {
+  const resolver = makeChainResolver(override);
+  const pinned = resolver(role);
+  if (pinned !== DEFAULT_MODEL_CHAIN) return pinned;
+  const { resolveModelPool } = await import("./models.js");
+  const pool = await resolveModelPool({ signal });
+  return pool.length ? pool : pinned;
+}
+
 // ---------------------------------------------------------------------------
 // Cooldowns
 // ---------------------------------------------------------------------------
@@ -110,7 +133,12 @@ export function makeChainResolver(override?: string): (role: Role) => string[] {
 const cooldownUntil = new Map<string, number>();
 const COOLDOWN_GONE = 24 * 60 * 60 * 1000; // removed from the catalogue
 const COOLDOWN_NO_CREDIT = 10 * 60 * 1000;
-const COOLDOWN_RATE_LIMIT = 60 * 1000;
+/**
+ * Rate-limited entries sit out the rest of this scan, not a fixed clock: a
+ * next call is minutes away and the quota will not have refilled, so retrying
+ * the same id would just burn the next call's seconds too.
+ */
+const COOLDOWN_RATE_LIMIT = 5 * 60 * 1000;
 const COOLDOWN_TRANSIENT = 15 * 1000;
 
 const onCooldown = (model: string): boolean => (cooldownUntil.get(model) ?? 0) > Date.now();
@@ -298,10 +326,14 @@ export async function chatJson<T>(opts: {
           }
           wait = Math.max(wait, retryAfter);
         }
+        // Internal plumbing: retry mechanics never reach the user transcript.
+        // A short stall the user cannot explain is better than teaching them
+        // provider id prefixes and backoff maths they cannot act on.
         onEvent?.({
           agent: "SYSTEM",
           level: "warn",
           message: `${label}: ${model} returned ${status ?? "a network error"} — retry ${attempt}/${MAX_TRIES_PER_MODEL - 1} in ${Math.round(wait)}ms`,
+          internal: true,
         });
         await sleep(wait, signal);
       }
@@ -328,6 +360,7 @@ export async function chatJson<T>(opts: {
           agent: "SYSTEM",
           level: "warn",
           message: `${label}: ${model} output failed schema validation — retrying once with a repair instruction`,
+          internal: true,
         });
         const repaired = await tryModel(model, true);
         try {
@@ -363,6 +396,7 @@ export async function chatJson<T>(opts: {
           agent: "SYSTEM",
           level: "warn",
           message: `${label}: ${model} unusable (${status ?? "error"}) — falling back to ${next}`,
+          internal: true,
         });
       }
     }

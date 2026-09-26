@@ -274,7 +274,10 @@ export function enrichFinding<T extends Finding>(finding: T): T & PlainEnglish &
  */
 export function heuristicVerdict(findings: Finding[], score: number): string {
   if (findings.length === 0) {
-    return "We attacked your app with our full scanner set and did not find anything exploitable. That is not a guarantee of safety — retest after any change to authentication, database queries, or how you handle uploaded files.";
+    // Never a clean bill of health. Every scanner has blind spots and this
+    // verdict is written at the moment they were not exercised: no app of real
+    // size is actually spotless, and the copy must not imply otherwise.
+    return "No exploitable issues surfaced in this pass — but a clean scan is a floor, not a verdict. Every scanner has blind spots, and code that has never been security-reviewed almost always has something worth fixing. Re-scan after any change to authentication, database queries, or file handling.";
   }
   const counts: Record<Severity, number> = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
   for (const f of findings) counts[f.severity]++;

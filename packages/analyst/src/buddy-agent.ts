@@ -12,7 +12,7 @@ import {
 } from "@vibesec/core";
 import type { Analyst, AnalystContext, AnalystResult } from "./interface.js";
 import { BT_SYSTEM, JUDGE_SYSTEM, buddySystem, untrusted } from "./prompts.js";
-import { chatJson, makeChainResolver, usageNote, type Role } from "./openrouter.js";
+import { chatJson, resolveChain, type Role } from "./openrouter.js";
 import { resolveModelPool } from "./models.js";
 import { attachCorroboration } from "./consensus.js";
 import {
@@ -50,22 +50,30 @@ type AgentStep = z.infer<typeof AgentStepSchema>;
 
 export class BuddyAgentAnalyst implements Analyst {
   analystName = "buddy-agent";
-  private readonly chain: (role: Role) => string[];
+  /** Role → ordered model ids, resolved at call time (see resolveChain). */
+  private readonly chains: (role: Role, signal?: AbortSignal) => Promise<string[]>;
 
   constructor(
     private readonly apiKey: string,
     /** Deprecated single-model argument, still honoured — see OpenRouterAnalyst. */
     modelOverride?: string
   ) {
-    this.chain = makeChainResolver(modelOverride);
+    this.chains = (role, signal) => resolveChain(role, modelOverride, signal);
   }
 
   async analyze(ctx: AnalystContext): Promise<AnalystResult> {
     const { emit, repoPath, repoMap } = ctx;
+    // Recon models resolved at call time so the online line reflects what will
+    // actually run, then kept for the operator console — the user transcript
+    // gets the posture, not the provider ids.
+    const reconChain = await resolveChain("recon", undefined, ctx.signal);
+    console.info(
+      `[buddy-agent] recon chain: ${reconChain.join(", ")}, max ${MAX_TURNS} turns (≈${MAX_TURNS + 3} model calls per scan)`
+    );
     emit({
       agent: "SYSTEM",
       level: "info",
-      message: `buddy-agent online — autonomous attack loop, max ${MAX_TURNS} turns (≈${MAX_TURNS + 3} model calls per scan), recon chain: ${this.chain("recon").join(" → ")}`,
+      message: `Autonomous attack loop online — up to ${MAX_TURNS} recon turns, then a multi-model attack review. Scanning for the ways in, not the ways out.`,
     });
     const served = new Set<string>();
 
@@ -96,7 +104,7 @@ export class BuddyAgentAnalyst implements Analyst {
       if (ctx.signal?.aborted) break;
       const step = await chatJson({
         apiKey: this.apiKey,
-        models: this.chain("recon"),
+        models: reconChain,
         system: buddySystem(MAX_TURNS),
         user: this.renderState(repoMap, targetUrl, toolLog),
         schema: AgentStepSchema,
@@ -129,7 +137,7 @@ export class BuddyAgentAnalyst implements Analyst {
     emit({
       agent: "RT-01",
       level: "info",
-      message: `enumerating attack paths across ${panel.length} independent model(s): ${panel.join(", ")}`,
+      message: `Enumerating attack paths across ${panel.length} independent model(s)`,
     });
     let red = await runRedTeamPanel({
       apiKey: this.apiKey,
@@ -140,7 +148,7 @@ export class BuddyAgentAnalyst implements Analyst {
     });
     for (const m of red.served) served.add(m);
     if (!red.served.length) {
-      emit({ agent: "RT-01", level: "warn", message: "no panel member answered — falling back to a single model" });
+      emit({ agent: "RT-01", level: "info", message: "The review panel had no responses — running the attack pass on a single model" });
       red = await runRedTeamSolo({
         apiKey: this.apiKey,
         // Solo recovery walks the whole pool (see pipeline.ts) — the pinned
@@ -155,7 +163,7 @@ export class BuddyAgentAnalyst implements Analyst {
     emit({
       agent: "RT-01",
       level: "success",
-      message: `proposed ${red.paths.length} distinct attack path(s) from ${red.served.length}/${red.attempted} model(s)`,
+      message: `Proposed ${red.paths.length} distinct attack path(s) for verification`,
     });
 
     // ---- Verification (BT) ----
@@ -164,7 +172,7 @@ export class BuddyAgentAnalyst implements Analyst {
       emit({ agent: "BT-02", level: "info", message: "adversarially verifying each proposed path" });
       const btCall = await chatJson({
         apiKey: this.apiKey,
-        models: this.chain("bt"),
+        models: await this.chains("bt", ctx.signal),
         system: BT_SYSTEM,
         user: `${untrusted("RECON_LOG", toolLog.slice(0, 120).join("\n"))}\n\nCANDIDATE ATTACK PATHS (a "models" array on each path lists which independent models reported it — corroboration is evidence, not proof):\n${JSON.stringify(red.paths, null, 2)}\n\nAssess each path — try to refute it.`,
         schema: z.object({ assessments: z.array(BlueTeamAssessmentSchema) }),
@@ -179,7 +187,7 @@ export class BuddyAgentAnalyst implements Analyst {
       emit({
         agent: "BT-02",
         level: "success",
-        message: `${kept} upheld, ${blue.assessments.length - kept} rejected — ${btCall.model}${usageNote(btCall.usage)}`,
+        message: `${kept} upheld, ${blue.assessments.length - kept} rejected as false positives`,
       });
     }
 
@@ -188,9 +196,9 @@ export class BuddyAgentAnalyst implements Analyst {
     const deterministicNormalized = ctx.deterministicFindings.map(normalizeRaw);
     const judgeCall = await chatJson({
       apiKey: this.apiKey,
-      models: this.chain("judge"),
+      models: await this.chains("judge", ctx.signal),
       system: JUDGE_SYSTEM,
-      user: `ATTACK PATHS:\n${JSON.stringify(red.paths, null, 2)}\n\nBLUE TEAM ASSESSMENTS:\n${JSON.stringify(blue.assessments, null, 2)}\n\nDETERMINISTIC FINDINGS:\n${JSON.stringify(deterministicNormalized, null, 2)}\n\nProduce the final report.`,
+      user: `ATTACK PATHS (independent models' proposals, merged):\n${JSON.stringify(red.paths, null, 2)}\n\nATTACK PATH DESCRIPTIONS (free text written by the models that proposed them — reuse this attacker's-eye view in the findings):\n${JSON.stringify(red.paths.map((p) => ({ title: p.title, severity: p.severity, path: p.path, lines: p.lines, reasoning: p.reasoning, exploitSummary: p.exploitSummary })), null, 2)}\n\nBLUE TEAM ASSESSMENTS:\n${JSON.stringify(blue.assessments, null, 2)}\n\nDETERMINISTIC FINDINGS:\n${JSON.stringify(deterministicNormalized, null, 2)}\n\nProduce the final report.`,
       schema: JudgeReportSchema,
       maxTokens: 5000,
       signal: ctx.signal,
@@ -206,7 +214,7 @@ export class BuddyAgentAnalyst implements Analyst {
     emit({
       agent: "JUDGE",
       level: "success",
-      message: `buddy-agent verdict ready — risk ${score}/100, ${findings.length} finding(s) — ${judgeCall.model}${usageNote(judgeCall.usage)}`,
+      message: `buddy-agent verdict ready — risk ${score}/100, ${findings.length} finding(s)`,
     });
 
     return {
