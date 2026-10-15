@@ -85,8 +85,6 @@ export default function Landing() {
         <div className="hero-wash" aria-hidden="true" />
 
         <div className="relative mx-auto max-w-[1120px] px-6 pb-14 pt-20 text-center md:pt-24">
-          <span className="hero-pill">Free scan · no account needed</span>
-
           <h1 className="mx-auto mt-6 max-w-[20ch] font-display text-[clamp(34px,5.4vw,58px)] font-semibold leading-[1.06] tracking-[-0.03em] text-[#0A0A0A]">
             Security that keeps pace with how you{" "}
             <span className="hero-accent">create</span>.
