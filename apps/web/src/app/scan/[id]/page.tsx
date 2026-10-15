@@ -1,10 +1,8 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getScan } from "@/lib/scans";
 import { getVisitorId, ownsResource } from "@/lib/visitor";
-import Nav from "@/components/Nav";
 import ReportView from "@/components/ReportView";
-import Icon from "@/components/Icon";
+import type { PresenceRecommendation } from "@/lib/presence";
 
 export const dynamic = "force-dynamic";
 
@@ -28,40 +26,45 @@ function panelOf(stats: unknown): string[] {
     : [];
 }
 
+/**
+ * Presence recommendations (SEO / AEO / brand), read off the stored stats.
+ * Defensive like panelOf: scans written before the presence audit existed
+ * have no such key, and old reports must render without it, not throw.
+ */
+function presenceOf(stats: unknown): PresenceRecommendation[] {
+  const recs = (stats as { presence?: { recommendations?: unknown } } | null)?.presence
+    ?.recommendations;
+  if (!Array.isArray(recs)) return [];
+  return recs.filter(
+    (r): r is PresenceRecommendation =>
+      !!r &&
+      typeof r === "object" &&
+      typeof (r as PresenceRecommendation).title === "string" &&
+      typeof (r as PresenceRecommendation).category === "string"
+  );
+}
+
 export default async function ScanPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   // No sign-in, but the report is still private to the browser that ran the
   // scan: it contains file paths, attack paths and secret locations. Someone
   // else's scan id gets a redirect to their own dashboard, not the report.
   const visitorId = await getVisitorId();
-  const scan = await getScan(id);
-  if (!scan || !ownsResource(scan.ownerId, visitorId)) redirect("/dashboard");
+  const scan = await getScan(id);  if (!scan || !ownsResource(scan.ownerId, visitorId)) redirect("/dashboard");
 
   return (
     <main className="min-h-screen">
-      <Nav />
-      <div className="mx-auto max-w-[1180px] px-4 py-5">
-        {/* Breadcrumb: the only chrome above the report, so the report itself
-            starts as high on the page as possible. */}
-        <nav className="mb-3 flex items-center gap-2 font-mono text-[11px] text-mist" aria-label="Breadcrumb">
-          <Link href="/dashboard" className="hover:text-fog">
-            dashboard
-          </Link>
-          <Icon name="arrow-right" size={11} />
-          <span className="text-fog">{scan.sourceName}</span>
-          <span className="ml-auto">
-            scan {scan.id.slice(-6)} · {scan.createdAt.toISOString().slice(0, 16).replace("T", " ")} UTC
-          </span>
-        </nav>
-
-        <ReportView
-          scanId={scan.id}
-          sourceName={scan.sourceName}
+      {/* The chrome (and the ref-scope tokens) come from ReferenceShell inside
+          ReportView, so the live board and the finished report share one frame. */}
+      <ReportView
+        scanId={scan.id}
+        sourceName={scan.sourceName}
           initialStatus={scan.status}
           initialRiskScore={scan.riskScore}
           initialSummary={scan.verdictSummary}
           initialError={scan.error}
           initialPanel={panelOf(scan.stats)}
+          initialPresence={presenceOf(scan.stats)}
           startedAt={scan.startedAt?.toISOString().slice(11, 16)}
           duration={formatDuration(scan.startedAt, scan.finishedAt)}
           initialFindings={scan.findings.map((f) => ({
@@ -84,7 +87,6 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
             disputed: f.disputed,
           }))}
         />
-      </div>
     </main>
   );
 }

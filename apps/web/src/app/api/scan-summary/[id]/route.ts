@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getScan } from "@/lib/scans";
 import { getVisitorId, ownsResource } from "@/lib/visitor";
+import type { PresenceRecommendation } from "@/lib/presence";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +19,23 @@ function panelOf(stats: unknown): string[] {
 function panelSizeOf(stats: unknown): number {
   const size = (stats as { panelSize?: unknown } | null)?.panelSize;
   return typeof size === "number" && size > 0 ? size : panelOf(stats).length;
+}
+
+/**
+ * Presence recommendations off the stored stats, defensively shaped — scans
+ * from before the presence audit existed carry no such key.
+ */
+function presenceOf(stats: unknown): PresenceRecommendation[] {
+  const recs = (stats as { presence?: { recommendations?: unknown } } | null)?.presence
+    ?.recommendations;
+  if (!Array.isArray(recs)) return [];
+  return recs.filter(
+    (r): r is PresenceRecommendation =>
+      !!r &&
+      typeof r === "object" &&
+      typeof (r as PresenceRecommendation).title === "string" &&
+      typeof (r as PresenceRecommendation).category === "string"
+  );
 }
 
 /** Polled by the report UI while a scan runs, and used to refresh after a dispute. */
@@ -72,6 +90,7 @@ export async function GET(
     })),
     panel: panelOf(scan.stats),
     panelSize: panelSizeOf(scan.stats),
+    presence: presenceOf(scan.stats),
     stats: {
       total: scan.findings.length,
       critical: scan.findings.filter((f) => f.severity === "critical").length,

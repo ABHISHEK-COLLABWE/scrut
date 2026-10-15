@@ -1,3 +1,4 @@
+import { statfs } from "node:fs/promises";
 import { NextResponse, after } from "next/server";
 import { createScan, countCompletedScans } from "@/lib/scans";
 import { processScanJob } from "@/lib/pipeline";
@@ -6,12 +7,16 @@ import { getVisitorId } from "@/lib/visitor";
 import { buildZip, shouldSkipPath, safeEntryPath, topFolderName, ZipError } from "@/lib/zip";
 import { clientIp, rateLimit, tooMany } from "@/lib/rate-limit";
 import { effectiveUploadMb } from "@/lib/upload-limit";
+import { validateTargetUrl } from "@/lib/url-target";
 
 export const runtime = "nodejs";
 // The scan itself runs after the response, inside this invocation's lifetime.
 // PaaS platforms cap this per plan, so the pipeline has to stay short: with the
-// JS-only scanners a normal project finishes well inside it.
-export const maxDuration = 60;
+// JS-only scanners a normal project finishes well inside it. URL scans attack a
+// live host with no static pass to lean on, so they get the larger budget —
+// keep maxDuration above the AI deadline (AI_BUDGET_URL_MS) or the platform
+// kills the invocation first and the scan dies mid-attack.
+export const maxDuration = 150;
 
 // Serverless request bodies are capped well below what a generous upload would
 // need, so the default is deliberately small. The effective limit is the lower
@@ -28,6 +33,30 @@ const ZIP_MAGIC = [0x50, 0x4b]; // "PK"
 function badRequest(message: string, status = 400) {
   return NextResponse.json({ error: message, message }, { status });
 }
+
+/**
+ * Is there room on the volume the database writes to?
+ *
+ * The archive lives on the scan row, so Postgres TOASTs the blob *and* WALs the
+ * change — demand real headroom, not the archive size. Under-filling is how a
+ * single upload takes the whole instance down: Postgres starts answering every
+ * query with 53100 "could not extend file ... No space left on device", and the
+ * dev server dies with it. Measured, never guessed, and a failed measurement
+ * means "assume there is room" — a missing statfs must not block real uploads.
+ */
+const STORAGE_HEADROOM = 64 * 1024 * 1024;
+
+async function hasRoomFor(bytes: number): Promise<boolean> {
+  try {
+    const { bavail, bsize } = await statfs(process.cwd());
+    return Number(bavail) * Number(bsize) > bytes * 2 + STORAGE_HEADROOM;
+  } catch {
+    return true;
+  }
+}
+
+const NO_ROOM =
+  "The scanner has no disk space left for this archive. Try a smaller .zip, or try again shortly.";
 
 /**
  * Accept a project and queue a real scan.
@@ -75,11 +104,54 @@ export async function POST(req: Request) {
   try {
     form = await req.formData();
   } catch {
-    return badRequest("Expected a file upload.");
+    // req.formData() threw: the body exceeded the bodySizeLimit in
+    // next.config.mjs (aligned to MAX_UPLOAD_MB above). The route handler's
+    // own MAX_BYTES check would return a clean 413, but the body never
+    // parsed. Use the declared content-length to tell a size rejection from
+    // a genuinely malformed body.
+    const declared = Number(req.headers.get("content-length"));
+    if (Number.isFinite(declared) && declared > MAX_BYTES) {
+      return badRequest(`Archive too large (max ${MAX_UPLOAD_MB} MB).`, 413);
+    }
+    return badRequest("Could not read the upload. Try a smaller .zip file.");
   }
 
   const single = form.get("file");
   const many = form.getAll("files").filter((f): f is File => f instanceof File);
+  const pastedUrl = form.get("url");
+
+  // Remote-target scan: no archive, just a public URL the attack loop probes.
+  // Validated here AND re-validated in the pipeline — a private address must
+  // fail before a scan row is ever created, not only when the work starts.
+  if (!(single instanceof File) && many.length === 0 && pastedUrl) {
+    let target: URL;
+    try {
+      target = validateTargetUrl(String(pastedUrl));
+    } catch (err) {
+      return badRequest(err instanceof Error ? err.message : "That URL cannot be scanned.");
+    }
+    const sourceName = target.toString().slice(0, 200);
+    const scan = await createScan({
+      ownerId: visitorId,
+      sourceName,
+      sourceKind: "url",
+      archive: new Uint8Array(0),
+    });
+    after(async () => {
+      try {
+        await processScanJob({ scanId: scan.id });
+      } catch (err) {
+        console.error(`[scan ${scan.id}] pipeline threw`, err);
+      }
+    });
+    return NextResponse.json({
+      ok: true,
+      scanId: scan.id,
+      sourceName,
+      sourceKind: "url",
+      trialsLeft: trialsLeft - 1,
+    });
+  }
 
   let archive: Buffer;
   let sourceName: string;
@@ -134,7 +206,21 @@ export async function POST(req: Request) {
     return badRequest("Could not read that upload.");
   }
 
-  const scan = await createScan({ ownerId: visitorId, sourceName, sourceKind, archive });
+  // An archive that cannot be stored is not a scan. Check before writing so
+  // the visitor hears the real reason, and catch the write too: when the volume
+  // fills between the two, Postgres throws and an unhandled route error would
+  // surface as an opaque 500 with no message the form can show.
+  if (!(await hasRoomFor(archive.byteLength))) {
+    return badRequest(NO_ROOM, 507);
+  }
+
+  let scan: Awaited<ReturnType<typeof createScan>>;
+  try {
+    scan = await createScan({ ownerId: visitorId, sourceName, sourceKind, archive });
+  } catch (err) {
+    console.error("[scans] could not store the uploaded archive", err);
+    return badRequest(NO_ROOM, 507);
+  }
 
   // Kick the pipeline off after the response is flushed. `after()` keeps this
   // invocation alive until the work settles, which is what makes a real scan

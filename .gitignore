@@ -19,3 +19,5 @@ prisma/migrations/dev/
 # Local tooling state: agent logs, a Chrome profile, and launchers that hardcode
 # absolute paths from this machine. None of it belongs in the repository.
 .freebuff/
+.vercel
+.env*

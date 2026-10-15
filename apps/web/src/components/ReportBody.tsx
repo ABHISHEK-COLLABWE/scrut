@@ -1,13 +1,19 @@
-import type { ReactNode } from "react";
 import Icon from "./Icon";
 import Panel from "./Panel";
-import ReportRail from "./ReportRail";
-import SeverityDonut from "./SeverityDonut";
-import SeverityChart from "./SeverityChart";
-import AttackCoverage from "./AttackCoverage";
 import FindingsExplorer, { type ExplorerFinding } from "./FindingsExplorer";
+import PresenceSection from "./PresenceSection";
+import type { PresenceRecommendation } from "@/lib/presence";
 import SeverityChip from "./SeverityChip";
-import { attackLabel, countByAttack, countBySeverity } from "./chart-theme";
+import ReferenceShell from "./ReferenceShell";
+import LiveScanBoard from "./LiveScanBoard";
+import {
+  SEV_COLOR,
+  SEV_ORDER,
+  SEV_TEXT,
+  attackLabel,
+  countByAttack,
+  countBySeverity,
+} from "./chart-theme";
 
 export interface ReportEvent {
   ts: string;
@@ -17,10 +23,14 @@ export interface ReportEvent {
 }
 
 /**
- * The report layout, shared by the live scan and the demo so the two can never
- * drift apart. Layout is a rail plus a single working column: summary numbers
- * on the left, evidence and the fix list on the right, transcript collapsed
- * until asked for.
+ * The report layout, shared by every scan — demo and real.
+ *
+ * While the scan runs, the page is the scanning console: phase stepper, the
+ * AI-core band, findings materialising as the transcript confirms them, and
+ * the live event log. When it completes, the console collapses to a band and
+ * the full report — verdict, findings table, suspicious flags, presence —
+ * takes over. One component, so the demo can never show something a real
+ * scan won't.
  */
 export default function ReportBody({
   sourceName,
@@ -34,7 +44,9 @@ export default function ReportBody({
   startedAt,
   duration,
   engine,
+  panelCount = 0,
   panel = [],
+  presence,
   footer,
 }: {
   sourceName: string;
@@ -48,9 +60,10 @@ export default function ReportBody({
   startedAt?: string;
   duration?: string;
   engine?: string;
-  /** The models that actually contributed, in the order they answered. */
+  panelCount?: number;
   panel?: string[];
-  footer?: ReactNode;
+  presence?: PresenceRecommendation[];
+  footer?: React.ReactNode;
 }) {
   const sevCounts = countBySeverity(findings);
   const attackCounts = countByAttack(findings);
@@ -67,31 +80,52 @@ export default function ReportBody({
   // than left to be inferred from badges further down the page.
   const corroborated = findings.filter((f) => (f.corroboration ?? 0) >= 2).length;
 
-  return (
-    <div className="grid gap-4 lg:grid-cols-[248px_minmax(0,1fr)]">
-      <ReportRail
-        sourceName={sourceName}
-        status={status}
-        riskScore={riskScore}
-        counts={sevCounts}
-        total={findings.length}
-        vectors={vectors}
-        live={live}
-        startedAt={startedAt}
-        duration={duration}
-        engine={engine}
-        index={[
-          { href: "#verdict", label: "verdict" },
-          { href: "#charts", label: "breakdown" },
-          { href: "#transcript", label: "transcript", count: events.length },
-          { href: "#findings", label: "findings", count: clean.length },
-          ...(suspicious.length > 0
-            ? [{ href: "#suspicious", label: "suspicious", count: suspicious.length }]
-            : []),
-        ]}
-      />
+  // -----------------------------------------------------------------------
+  // Running: the reference dashboard, fed by the live event stream. Same frame
+  // as the finished overview, so the scan opens on the product it will end in.
+  //
+  // The shell carries its own chrome, which is why the app nav and breadcrumb
+  // are NOT rendered here — the page cannot know when the scan finishes, so it
+  // cannot decide to show them. The done branch below brings them back itself,
+  // and the demo gets the same switch for free.
+  // -----------------------------------------------------------------------
+  if (!done) {
+    return (
+      <ReferenceShell title={sourceName}>
+        <LiveScanBoard
+          sourceName={sourceName}
+          status={status}
+          events={events}
+          findings={findings}
+          startedAt={startedAt}
+          live={live}
+        />
+      </ReferenceShell>
+    );
+  }
 
-      <div className="min-w-0 space-y-4">
+  // -----------------------------------------------------------------------
+  // Done (or failed): the full report, with the console collapsed to a band.
+  // -----------------------------------------------------------------------
+  return (
+    <ReferenceShell title={sourceName}>
+      {/* The report lands on the same reference dashboard the scan opened on.
+          The old rail + scanning-theater page is gone; everything it carried
+          is below — verdict, transcript, findings, suspicious flags and the
+          presence (AEO/SEO) audit. */}
+      <div className="space-y-4">
+        {/* One line of scan metadata — what ran, for how long, and whether it
+            finished. The log itself lives in the transcript below; repeating it
+            here was the page saying everything twice. */}
+        <LiveScanBoard
+          sourceName={sourceName}
+          status={status}
+          events={events}
+          findings={findings}
+          startedAt={startedAt}
+          live={live}
+        />
+
         {/* Verdict — one sentence, then the score. No paragraph dump. */}
         <section className="panel" id="verdict" aria-live="polite">
           <header className="panel-head">
@@ -105,25 +139,25 @@ export default function ReportBody({
               </p>
             ) : summary ? (
               <p className="max-w-3xl text-[15px] leading-relaxed text-fog">{summary}</p>
-            ) : (
-              <p className="flex items-center gap-2 font-mono text-[12px] text-mist">
-                <span className="cursor-blink h-1.5 w-1.5 rounded-full bg-crit" />
-                scanning — findings appear as they&apos;re confirmed
-              </p>
-            )}
+            ) : null}
 
             {findings.length > 0 && (
               <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line pt-3">
-                {["critical", "high", "medium", "low", "info"]
-                  .filter((s) => (sevCounts[s] ?? 0) > 0)
-                  .map((s) => (
-                    <span key={s} className="flex items-baseline gap-1.5">
-                      <span className="num text-[15px]">
-                        {sevCounts[s]}
-                      </span>
-                      <span className="kicker">{s}</span>
+                {SEV_ORDER.filter((s) => (sevCounts[s] ?? 0) > 0).map((s) => (
+                  /* The word and its count take the severity's own colour, so
+                     the tally is readable without matching a legend: red for
+                     critical, salmon for high, amber for medium, green for low.
+                     Same ramp as the table's marks and the filter chips. */
+                  <span key={s} className={`flex items-baseline gap-1.5 ${SEV_TEXT[s] ?? "text-mist"}`}>
+                    <span className="num text-[15px]">{sevCounts[s]}</span>
+                    {/* The colour goes on the kicker itself, not just its
+                        parent: .kicker declares its own colour, and a utility
+                        class on the wrapper loses to it. */}
+                    <span className="kicker" style={{ color: SEV_COLOR[s] }}>
+                      {s}
                     </span>
-                  ))}
+                  </span>
+                ))}
                 <span className="ml-auto font-mono text-[11px] text-mist">
                   {vectors} attack {vectors === 1 ? "vector" : "vectors"} exercised
                 </span>
@@ -134,12 +168,11 @@ export default function ReportBody({
                 as a fact about the method, because a confidence percentage the
                 reader cannot interrogate is worth less than knowing three
                 independent models reached the same conclusion. */}
-            {panel.length > 0 && (
+            {panelCount > 0 && (
               <p
                 className="mt-2 border-t border-line pt-2 font-mono text-[11px] text-mist"
-                title={panel.join(", ")}
               >
-                {panel.length} independent {panel.length === 1 ? "model" : "models"} reviewed this
+                {panelCount} reviewers contributed to this report
                 {corroborated > 0 && (
                   <>
                     {" · "}
@@ -152,23 +185,10 @@ export default function ReportBody({
           </div>
         </section>
 
-        {/* Breakdown charts */}
-        <div className="grid gap-4 md:grid-cols-3" id="charts">
-          <Panel label="severity mix">
-            <SeverityDonut counts={sevCounts} />
-          </Panel>
-          <Panel label="severity counts">
-            <SeverityChart counts={sevCounts} />
-          </Panel>
-          <Panel label="attack coverage">
-            <AttackCoverage counts={attackCounts} />
-          </Panel>
-        </div>
-
         {/* Transcript — collapsed once the scan is finished, open while live. */}
-        <details className="panel" id="transcript" open={live || !done}>
+        <details className="panel" id="transcript" open={!done}>
           <summary className="panel-head cursor-pointer list-none">
-            <h2 className="panel-label">op transcript</h2>
+            <h2 className="panel-label">transcript</h2>
             <span className="flex items-center gap-3">
               <span className="panel-meta">{events.length} events</span>
               {live && (
@@ -207,14 +227,34 @@ export default function ReportBody({
 
         {/* Findings table — the payload */}
         {clean.length > 0 ? (
-          <FindingsExplorer
-            findings={clean}
-            panelSize={panel.length}
-            projectName={sourceName}
-          />
+          <details open className="ref-card min-w-0 px-5 py-4">
+            <summary className="flex cursor-pointer list-none items-center justify-between text-[17px] font-semibold tracking-[-0.01em] text-[#fcfcfc]">
+              Findings
+              <span className="text-[13px] font-normal text-[#a1a1a1]">
+                {clean.length} shown
+              </span>
+            </summary>
+            <div className="mt-4 max-h-[var(--findings-h)] overflow-y-auto">
+              <FindingsExplorer
+                findings={clean}
+                panelSize={panelCount}
+                projectName={sourceName}
+                hideHead
+              />
+            </div>
+          </details>
         ) : (
-          done && suspicious.length === 0 && (
+          !done && (
             <Panel label="findings">
+              <p className="flex items-center gap-2 py-2 font-mono text-[11.5px] text-mist">
+                <span className="cursor-blink h-1.5 w-1.5 rounded-full bg-crit" />
+                attacking — findings appear as they&apos;re confirmed
+              </p>
+            </Panel>
+          )
+        )}
+        {status === "done" && clean.length === 0 && suspicious.length === 0 && (
+          <Panel label="findings">
               <div className="flex items-start gap-3 py-2">
                 <Icon name="shield-check" size={20} className="text-ok" />
                 <div>
@@ -227,15 +267,18 @@ export default function ReportBody({
                   </p>
                 </div>
               </div>
-            </Panel>
-          )
+          </Panel>
         )}
 
         {/* Suspicious or potentially malicious code — its own section, and an
             honest framing: these are flags from reading the files, not verdicts.
             Nothing here was executed, and the copy says so. */}
         {done && suspicious.length > 0 && (
-          <section className="panel" id="suspicious" style={{ borderColor: "rgba(255,92,92,0.35)" }}>
+          <section
+            className="panel"
+            id="suspicious"
+            style={{ borderColor: "color-mix(in srgb, var(--color-crit) 38%, transparent)" }}
+          >
             <header className="panel-head">
               <h2 className="panel-label">suspicious code — flagged, never executed</h2>
               <span className="panel-meta" style={{ color: "var(--color-crit)" }}>
@@ -259,6 +302,12 @@ export default function ReportBody({
           </section>
         )}
 
+        {/* Presence — SEO / AEO / brand. The "complete package" half of the
+            report, in the same chrome and fix-prompt flow as the findings. */}
+        {done && presence && presence.length > 0 && (
+          <PresenceSection recommendations={presence} projectName={sourceName} />
+        )}
+
         {/* Which vectors were exercised — honest coverage in both directions:
             with findings it names what was hit, on a clean scan it names what
             was tried and came back empty. */}
@@ -272,6 +321,6 @@ export default function ReportBody({
 
         {footer}
       </div>
-    </div>
+    </ReferenceShell>
   );
 }

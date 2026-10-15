@@ -1,347 +1,338 @@
 import Link from "next/link";
+import BrandMark from "@/components/BrandMark";
 import { listScans } from "@/lib/scans";
 import { getVisitorId } from "@/lib/visitor";
 import { FREE_SCAN_LIMIT, PAYWALL_ENABLED } from "@/lib/trials";
-import Nav from "@/components/Nav";
-import Panel from "@/components/Panel";
-import StatCard from "@/components/StatCard";
-import Icon from "@/components/Icon";
-import SeverityChip from "@/components/SeverityChip";
-import SeverityDonut from "@/components/SeverityDonut";
-import SeverityChart from "@/components/SeverityChart";
-import AttackTypeChart from "@/components/AttackTypeChart";
-import ScanTrendChart from "@/components/ScanTrendChart";
-import RiskGauge from "@/components/RiskGauge";
 import FindingsExplorer from "@/components/FindingsExplorer";
-import {
-  SEV_COLOR,
-  SEV_ORDER,
-  countByAttack,
-  countBySeverity,
-  riskColor,
-} from "@/components/chart-theme";
+import { DeltaPill, StackedBars, TrendLine } from "@/components/DashboardCharts";
+import LiveScanPanel from "@/components/LiveScanPanel";
+import { SEV_ORDER } from "@/components/chart-theme";
 
 export const dynamic = "force-dynamic";
+
+/**
+ * The dashboard: what the scans found, and the findings themselves.
+ *
+ * Four numbers, two charts, one table — nothing else. Each card states its own
+ * window in the label, because the numbers are counted over different periods:
+ * an unlabelled "Critical Vulnerabilities: 0" next to a table of critical
+ * findings read as a contradiction, when the card was simply counting today.
+ *
+ * Deltas are hidden (not faked) when there is no prior period to compare with.
+ */
+
+const DAY = 86_400_000;
+
+function dayStart(t: number): number {
+  const d = new Date(t);
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+}
+
+/** Signed % change between two period sums; null when the base is empty. */
+function pctDelta(current: number, previous: number): number | null {
+  if (previous === 0) return null;
+  return ((current - previous) / previous) * 100;
+}
+
+function mean(xs: number[]): number | null {
+  return xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : null;
+}
 
 export default async function Dashboard() {
   const visitorId = await getVisitorId();
   const scans = visitorId ? await listScans(visitorId) : [];
   const completed = scans.filter((s) => s.status === "done");
-  const usedForTrials = completed.length;
-  const left = Math.max(0, FREE_SCAN_LIMIT - usedForTrials);
-
   const allFindings = completed.flatMap((s) => s.findings);
-  const sevCounts = countBySeverity(allFindings);
-  const attackCounts = countByAttack(allFindings);
-  const vectors = Object.keys(attackCounts).length;
+  const left = Math.max(0, FREE_SCAN_LIMIT - completed.length);
 
-  const latest = completed[0];
-  const avgScore =
-    completed.length > 0
-      ? Math.round(
-          completed.reduce((sum, s) => sum + (s.riskScore ?? 0), 0) /
-            completed.length,
-        )
-      : 0;
+  const now = Date.now();
+  const today = dayStart(now);
+  const inWindow = (t: number, days: number) => t > now - days * DAY && t <= now;
 
-  const trend = completed
-    .slice()
-    .reverse()
-    .map((s) => ({
-      date: s.createdAt.toISOString().slice(0, 10),
-      score: s.riskScore ?? 0,
-      name: s.sourceName,
-    }));
+  // ---- Critical findings today vs yesterday.
+  const critByDay = new Map<number, number>();
+  for (const s of completed) {
+    const n = s.findings.filter((f) => f.severity === "critical").length;
+    if (n === 0) continue;
+    const t = dayStart(s.createdAt.getTime());
+    critByDay.set(t, (critByDay.get(t) ?? 0) + n);
+  }
+  const critToday = critByDay.get(today) ?? 0;
+  const critDelta = pctDelta(critToday, critByDay.get(today - DAY) ?? 0);
 
-  const critical = sevCounts.critical ?? 0;
+  // ---- Findings in the last 7 days vs the 7 before.
+  const findingsByScan = completed.map((s) => ({ t: s.createdAt.getTime(), n: s.findings.length }));
+  const findings7 = findingsByScan.filter((x) => inWindow(x.t, 7)).reduce((s, x) => s + x.n, 0);
+  const findingsPrev7 = findingsByScan
+    .filter((x) => inWindow(x.t, 14) && !inWindow(x.t, 7))
+    .reduce((s, x) => s + x.n, 0);
+  const findingsDelta = pctDelta(findings7, findingsPrev7);
+
+  // ---- Mean scan duration, last 7 days vs the 7 before. Real units: the
+  // pipeline runs in minutes, so the card shows minutes, not invented days.
+  const durations = (to: number) =>
+    completed
+      .filter((s) => s.startedAt && s.finishedAt)
+      .filter((s) => {
+        const t = s.finishedAt!.getTime();
+        return t > to - 7 * DAY && t <= to;
+      })
+      .map((s) => (s.finishedAt!.getTime() - s.startedAt!.getTime()) / 60_000)
+      .filter((m) => m > 0 && m < 24 * 60);
+  const scanTime = mean(durations(now));
+  const scanTimePrev = mean(durations(now - 7 * DAY));
+  const scanTimeDelta =
+    scanTime != null && scanTimePrev != null ? pctDelta(scanTime, scanTimePrev) : null;
+  const scanTimeText =
+    scanTime == null ? "—" : scanTime >= 60 ? `${(scanTime / 60).toFixed(1)}h` : `${scanTime.toFixed(1)}m`;
+
+  // ---- Share of scans that came back contained (risk < 40), last 30 days.
+  const finished = completed.filter((s) => s.riskScore != null);
+  const containedRate = (to: number) => {
+    const window_ = finished.filter((s) => {
+      const t = s.createdAt.getTime();
+      return t > to - 30 * DAY && t <= to;
+    });
+    if (window_.length === 0) return null;
+    return (window_.filter((s) => (s.riskScore ?? 0) < 40).length / window_.length) * 100;
+  };
+  const compliance30 = containedRate(now);
+  const compliancePrev30 = containedRate(now - 30 * DAY);
+  const complianceDelta =
+    compliance30 != null && compliancePrev30 != null ? compliance30 - compliancePrev30 : null;
+
+  // ---- Findings per day by severity, last 10 days — the one trend chart.
+  const sevByDay = new Map<string, number>();
+  for (const s of completed) {
+    const t = dayStart(s.createdAt.getTime());
+    if (t < today - 9 * DAY) continue;
+    for (const f of s.findings) {
+      sevByDay.set(`${t}:${f.severity}`, (sevByDay.get(`${t}:${f.severity}`) ?? 0) + 1);
+    }
+  }
+  const fmtDay = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
+  const stackDays: Array<{ label: string } & Record<string, number | string>> = [];
+  for (let i = 9; i >= 0; i--) {
+    const t = today - i * DAY;
+    const row: { label: string } & Record<string, number | string> = {
+      label: fmtDay.format(new Date(t)),
+    };
+    for (const sev of SEV_ORDER) row[sev] = sevByDay.get(`${t}:${sev}`) ?? 0;
+    stackDays.push(row);
+  }
+  const STACK_GREYS = ["#3A3A3A", "#5A5A5A", "#8A8A8A", "#B9B9B9", "#E6E6E6"];
+  const stackKeys = SEV_ORDER.map((sev, i) => ({
+    key: sev,
+    label: sev,
+    color: STACK_GREYS[i] ?? "#5A5A5A",
+  }));
+
+  // ---- Risk score of each of the last 7 scored runs. Unscored scans are
+  // excluded rather than plotted as 0, which would fake a crash.
+  const recentScans = finished.slice(0, 7).reverse();
+  const trend = recentScans.map((s) => ({
+    label: s.createdAt.toLocaleDateString("en-US", { weekday: "short" }),
+    value: s.riskScore ?? 0,
+    text: `${s.riskScore ?? 0}`,
+  }));
+  const trendDelta =
+    trend.length >= 2 && trend[0] && trend[trend.length - 1]
+      ? pctDelta(trend[trend.length - 1]!.value, trend[0]!.value)
+      : null;
+
+  const empty = scans.length === 0;
+
+  // A scan that is still going. `listScans` returns every status, so the
+  // dashboard can show the run instead of a chart of totals that excludes it:
+  // during a scan the reader wants to see the scan. Only one can be in flight
+  // per visitor in practice (the rate limit and the free allowance see to
+  // that), and the newest is the one to show.
+  const active = scans.find((s) => s.status === "queued" || s.status === "running") ?? null;
+
+  const kpis = [
+    {
+      label: "Critical findings · today",
+      value: String(critToday),
+      delta: critDelta,
+      good: "down" as const,
+      note: "vs yesterday",
+    },
+    {
+      label: "Findings · last 7 days",
+      value: String(findings7),
+      delta: findingsDelta,
+      good: "down" as const,
+      note: "vs prior 7 days",
+    },
+    {
+      label: "Mean scan time · last 7 days",
+      value: scanTimeText,
+      delta: scanTimeDelta,
+      good: "down" as const,
+      note: "vs prior 7 days",
+    },
+    {
+      label: "Scans contained · last 30 days",
+      value: compliance30 == null ? "—" : `${Math.round(compliance30)}%`,
+      delta: complianceDelta,
+      good: "up" as const,
+      note: "risk under 40",
+    },
+  ];
 
   return (
-    <main className="min-h-screen">
-      <Nav />
-      <div className="mx-auto max-w-[1180px] space-y-3 px-4 py-5">
-        {/* Header */}
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h1 className="font-display text-[22px] font-semibold leading-tight">
-              Security overview
-            </h1>
-            <p className="mt-0.5 font-mono text-[11px] text-mist">
-              {completed.length} {completed.length === 1 ? "scan" : "scans"} ·{" "}
-              {allFindings.length} findings · {vectors} attack vectors exercised
-            </p>
-          </div>
-          <div className="flex gap-2">
-            <Link href="/scan/new" className="btn btn-primary">
-              <Icon name="target" size={14} />
-              New scan
+    <main className="ref-scope min-h-screen">
+      <header className="sticky top-0 z-20 border-b border-white/10 bg-[#0a0a0a]/92 backdrop-blur">
+        <div className="mx-auto flex max-w-[1200px] items-center gap-3 px-5 py-3">
+          <Link href="/" className="flex items-center gap-2" aria-label="Secura home">
+            <BrandMark size={18} />
+            <span className="text-[13.5px] font-semibold tracking-[0.16em] text-[#fcfcfc]">
+              SECURA
+            </span>
+          </Link>
+          <span className="text-[#3a3a3a]" aria-hidden="true">
+            /
+          </span>
+          <span className="text-[13px] text-[#a1a1a1]">Dashboard</span>
+
+          <div className="ml-auto flex items-center gap-2">
+            <Link
+              href="/scan/demo"
+              className="hidden rounded-lg border border-white/10 px-3.5 py-1.5 text-[13px] text-[#a1a1a1] transition-colors hover:border-white/25 hover:text-[#fcfcfc] sm:block"
+            >
+              Live demo
             </Link>
-            <Link href="/scan/demo" className="btn btn-ghost">
-              Run demo
+            <Link
+              href="/scan/new"
+              className="rounded-lg bg-[#fcfcfc] px-3.5 py-1.5 text-[13px] font-semibold text-[#0a0a0a] transition-colors hover:bg-white/90"
+            >
+              New scan
             </Link>
           </div>
         </div>
+      </header>
 
-        {scans.length === 0 ? (
-          <Panel label="no scans yet">
-            <div className="flex flex-col items-center gap-3 py-10 text-center">
-              <Icon name="target" size={26} className="text-mist" />
-              <div>
-                <p className="font-display text-[16px] font-semibold">
-                  Run your first scan
-                </p>
-                <p className="mt-1 max-w-md font-mono text-[11.5px] text-mist">
-                  upload a .zip of your project, or run the demo to see a full
-                  report first
-                </p>
-              </div>
-              <div className="mt-1 flex gap-2">
-                <Link href="/scan/new" className="btn btn-primary">
-                  Upload a project
-                </Link>
-                <Link href="/scan/demo" className="btn btn-ghost">
-                  Try the demo
-                </Link>
-              </div>
-            </div>
-          </Panel>
-        ) : (
-          <>
-            {/* KPI strip — the four numbers that frame everything below. */}
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-              <StatCard
-                label="scans run"
-                value={completed.length}
-                icon="target"
-                hint={`${left} of ${FREE_SCAN_LIMIT} free remaining`}
-              />
-              <StatCard
-                label="findings"
-                value={allFindings.length}
-                icon="list"
-                hint={`across ${vectors} attack vectors`}
-              />
-              <StatCard
-                label="critical"
-                value={critical}
-                tone={critical > 0 ? "crit" : "ok"}
-                icon="alert"
-                hint={critical > 0 ? "fix these first" : "none outstanding"}
-              />
-              <StatCard
-                label="avg risk"
-                value={avgScore}
-                unit="/100"
-                tone={avgScore >= 60 ? "crit" : avgScore >= 30 ? "high" : "ok"}
-                icon="gauge"
-                hint="mean across all scans"
-              />
-            </div>
-
-            {/* Chart grid row 1 — current state at a glance. */}
-            <div className="grid gap-3 lg:grid-cols-3">
-              <Panel
-                label="latest risk"
-                meta={
-                  latest
-                    ? latest.createdAt.toISOString().slice(5, 10)
-                    : undefined
-                }
+      <div className="mx-auto max-w-[1200px] space-y-4 px-5 py-5">
+        {empty ? (
+          <section className="ref-card px-6 py-16 text-center">
+            <h1 className="text-[20px] font-semibold">Run your first scan</h1>
+            <p className="mx-auto mt-2 max-w-md text-[14px] text-[#a1a1a1]">
+              Upload a .zip of your project, or run the demo to see a full report first.
+            </p>
+            <div className="mt-5 flex justify-center gap-2">
+              <Link
+                href="/scan/new"
+                className="rounded-lg bg-[#fcfcfc] px-4 py-2 text-[13.5px] font-semibold text-[#0a0a0a] transition-colors hover:bg-white/90"
               >
-                <div className="flex flex-col items-center">
-                  <RiskGauge score={latest?.riskScore ?? 0} size={134} />
-                  <p
-                    className="mt-2 truncate font-mono text-[11.5px] text-mist"
-                    title={latest?.sourceName}
-                  >
-                    {latest?.sourceName}
-                  </p>
-                  {latest?.riskScore != null && (
-                    <div className="mt-2">
-                      <Link
-                        href={`/scan/${latest.id}`}
-                        className="btn btn-ghost px-3 py-1 text-[12px]"
-                      >
-                        Open report
-                        <Icon name="arrow-right" size={12} />
-                      </Link>
-                    </div>
-                  )}
-                </div>
-              </Panel>
-
-              <Panel
-                label="severity mix"
-                meta={`${allFindings.length} findings`}
+                Upload a project
+              </Link>
+              <Link
+                href="/scan/demo"
+                className="rounded-lg border border-white/15 px-4 py-2 text-[13.5px] font-semibold text-[#fcfcfc] transition-colors hover:border-white/35"
               >
-                <SeverityDonut counts={sevCounts} />
-              </Panel>
-
-              <Panel label="attack surface" meta={`${vectors} vectors`}>
-                <AttackTypeChart counts={attackCounts} />
-              </Panel>
-            </div>
-
-            {/* Chart grid row 2 — absolutes and direction of travel. */}
-            <div className="grid gap-3 lg:grid-cols-3">
-              <Panel label="severity counts">
-                <SeverityChart counts={sevCounts} />
-              </Panel>
-              <div className="lg:col-span-2">
-                <Panel label="risk over time" meta={`${trend.length} scans`}>
-                  {trend.length >= 2 ? (
-                    <ScanTrendChart scans={trend} />
-                  ) : (
-                    <p className="py-12 text-center font-mono text-[11.5px] text-mist">
-                      needs at least two scans to plot a trend
-                    </p>
-                  )}
-                </Panel>
-              </div>
-            </div>
-
-            {/* Everything found, filterable — the working surface. */}
-            <FindingsExplorer
-              findings={allFindings.map((f) => ({
-                id: f.id,
-                severity: f.severity,
-                title: f.title,
-                whatIsWrong: f.whatIsWrong,
-                whyItMatters: f.whyItMatters,
-                howToFix: f.howToFix,
-                cwe: f.cwe,
-                path: f.path,
-                lines: f.lines,
-                source: f.source,
-                confidence: f.confidence,
-                attackType: f.attackType,
-                exploitPath: f.exploitPath,
-                remediation: f.remediation,
-                // Agreement travels with the finding, so the badge and the
-                // "agreed by 2+" filter work across the whole history. No panel
-                // size is passed here: the dashboard spans scans that may each
-                // have been reviewed by a different number of models.
-                models: f.models,
-                corroboration: f.corroboration,
-                disputed: f.disputed,
-              }))}
-            />
-
-            {/* History */}
-            <Panel
-              label="scan history"
-              meta={`${scans.length} total`}
-              bodyClassName=""
-            >
-              <div className="overflow-x-auto">
-                <table className="tbl">
-                  <thead>
-                    <tr>
-                      <th scope="col">Project</th>
-                      <th scope="col">When</th>
-                      <th scope="col">Status</th>
-                      <th scope="col">Severity split</th>
-                      <th scope="col" className="col-num">
-                        Risk
-                      </th>
-                      <th scope="col" style={{ width: 44 }}>
-                        <span className="sr-only">Open</span>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {scans.map((s) => {
-                      const c = countBySeverity(s.findings);
-                      return (
-                        <tr key={s.id} className="data-row">
-                          <td className="max-w-[280px]">
-                            <Link
-                              href={`/scan/${s.id}`}
-                              className="flex min-w-0 items-center gap-2 font-medium hover:underline"
-                            >
-                              <span className="truncate">{s.sourceName}</span>
-                            </Link>
-                          </td>
-                          <td className="num-mono whitespace-nowrap text-[11.5px] text-mist">
-                            {s.createdAt
-                              .toISOString()
-                              .slice(0, 16)
-                              .replace("T", " ")}
-                          </td>
-                          <td className="font-mono text-[11.5px] text-mist">
-                            {s.status}
-                          </td>
-                          <td>
-                            <span className="flex items-center gap-2">
-                              {SEV_ORDER.filter((sev) => (c[sev] ?? 0) > 0).map(
-                                (sev) => (
-                                  <span
-                                    key={sev}
-                                    className="flex items-center gap-1"
-                                  >
-                                    <span
-                                      className="h-2 w-2 rounded-[2px]"
-                                      style={{ background: SEV_COLOR[sev] }}
-                                      aria-hidden="true"
-                                    />
-                                    <span className="num-mono text-[11.5px]">
-                                      {c[sev]}
-                                    </span>
-                                    <span className="sr-only">{sev}</span>
-                                  </span>
-                                ),
-                              )}
-                              {s.findings.length === 0 && (
-                                <span className="font-mono text-[11.5px] text-mist">
-                                  —
-                                </span>
-                              )}
-                            </span>
-                          </td>
-                          <td className="col-num">
-                            {s.riskScore != null ? (
-                              <span
-                                className="font-semibold"
-                                style={{ color: riskColor(s.riskScore) }}
-                              >
-                                {s.riskScore}
-                              </span>
-                            ) : (
-                              <span className="text-mist">—</span>
-                            )}
-                          </td>
-                          <td>
-                            <Link
-                              href={`/scan/${s.id}`}
-                              className="grid h-6 w-6 place-items-center rounded-[3px] border border-line text-mist transition-colors hover:border-fog hover:text-fog"
-                              aria-label={`Open report for ${s.sourceName}`}
-                            >
-                              <Icon name="arrow-right" size={12} />
-                            </Link>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </Panel>
-          </>
-        )}
-
-        {/* Trial footer — the paywall's context, kept low-key on the dashboard.
-            Suppressed entirely while the paywall is disabled. */}
-        {PAYWALL_ENABLED && left === 0 && (
-          <Panel label="free scans used">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="font-mono text-[11.5px] text-mist">
-                You&apos;ve used all {FREE_SCAN_LIMIT} free scans. Paid tiers
-                with continuous monitoring are next.
-              </p>
-              <Link href="/scan/new" className="btn btn-ghost">
-                Join the waitlist
+                Try the demo
               </Link>
             </div>
-          </Panel>
+          </section>
+        ) : (
+          <>
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              {kpis.map((kpi) => (
+                <section key={kpi.label} className="ref-card px-5 py-4">
+                  <p className="text-[13px] text-[#a1a1a1]">{kpi.label}</p>
+                  <p className="mt-1.5 text-[30px] font-semibold leading-none tracking-[-0.01em]">
+                    {kpi.value}
+                  </p>
+                  <p className="mt-2.5 flex items-center gap-1.5 text-[12.5px] text-[#6e6e6e]">
+                    {kpi.delta != null && <DeltaPill value={kpi.delta} good={kpi.good} />}
+                    {kpi.note}
+                  </p>
+                </section>
+              ))}
+            </div>
+
+            {/* The live scan takes the severity chart's exact place while a run
+                is in flight — same width, same height — so the page does not
+                restructure under the reader mid-scan, and the swap back is a
+                content change, not a layout jump. Both children fill the cell;
+                the height is pinned on the wrapper rather than on either card
+                so neither can drift the slot. */}
+            <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+              <div className="min-w-0 lg:h-[var(--chart-h)]">
+                {active ? (
+                  <LiveScanPanel
+                    scanId={active.id}
+                    sourceName={active.sourceName}
+                    status={active.status}
+                    startedAt={active.startedAt?.toISOString().slice(11, 16)}
+                    findingCount={active.findings.length}
+                  />
+                ) : (
+                  <StackedBars
+                    data={stackDays}
+                    title="Findings by severity"
+                    subtitle="Findings per day, last 10 days."
+                    keys={stackKeys}
+                  />
+                )}
+              </div>
+              <TrendLine
+                data={trend}
+                title="Risk per scan"
+                subtitle="Score of each of the last 7 scans."
+                delta={trendDelta}
+                deltaGood="down"
+                valueSuffix="risk score 0–100"
+              />
+            </div>
+
+            <section className="ref-card min-w-0 px-5 py-4">
+              <h2 className="text-[17px] font-semibold tracking-[-0.01em]">Findings</h2>
+              <p className="mt-1 text-[13.5px] text-[#a1a1a1]">
+                {allFindings.length} across {completed.length}{" "}
+                {completed.length === 1 ? "scan" : "scans"} — filter, sort, and copy a fix
+                prompt for your AI.
+              </p>
+              <div className="mt-4 max-h-[var(--findings-h)] overflow-y-auto">
+                <FindingsExplorer
+                  findings={allFindings.map((f) => ({
+                    id: f.id,
+                    severity: f.severity,
+                    title: f.title,
+                    whatIsWrong: f.whatIsWrong,
+                    whyItMatters: f.whyItMatters,
+                    howToFix: f.howToFix,
+                    cwe: f.cwe,
+                    path: f.path,
+                    lines: f.lines,
+                    source: f.source,
+                    confidence: f.confidence,
+                    attackType: f.attackType,
+                    exploitPath: f.exploitPath,
+                    remediation: f.remediation,
+                    models: f.models,
+                    corroboration: f.corroboration,
+                    disputed: f.disputed,
+                  }))}
+                />
+              </div>
+            </section>
+
+            {PAYWALL_ENABLED && left === 0 && (
+              <section className="ref-card flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+                <p className="max-w-xl text-[13px] text-[#a1a1a1]">
+                  You&apos;ve used all {FREE_SCAN_LIMIT} free scans.
+                </p>
+                <Link
+                  href="/scan/new"
+                  className="rounded-lg border border-white/15 px-4 py-2 text-[13px] font-semibold text-[#fcfcfc] transition-colors hover:border-white/35"
+                >
+                  Join the waitlist
+                </Link>
+              </section>
+            )}
+          </>
         )}
       </div>
     </main>

@@ -109,11 +109,3 @@ export const ATTACK_ICON: Record<string, IconName> = {
   "credential-exposure": "key",
   "security-misconfiguration": "sliders",
 };
-
-export const SEVERITY_ICON: Record<string, IconName> = {
-  critical: "alert",
-  high: "alert",
-  medium: "alert",
-  low: "alert",
-  info: "eye",
-};

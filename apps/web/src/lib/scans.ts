@@ -146,7 +146,7 @@ function toScan(scan: Scan & { findings: Finding[]; events: ScanEvent[] }): Scan
 export interface CreateScanInput {
   ownerId: string;
   sourceName: string;
-  sourceKind: "zip" | "folder";
+  sourceKind: "zip" | "folder" | "url";
   archive: Uint8Array;
 }
 

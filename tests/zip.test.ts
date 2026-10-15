@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildZip, safeEntryPath, shouldSkipPath, topFolderName, ZipError } from "../apps/web/src/lib/zip.js";
 import { extractZip } from "../apps/web/src/lib/pipeline/extract.js";
+import { MAX_ENTRIES, MAX_FILE_SIZE, MAX_TOTAL_UNCOMPRESSED } from "../apps/web/src/lib/zip-limits.js";
 
 const cleanups: string[] = [];
 
@@ -112,8 +113,32 @@ describe("buildZip", () => {
   });
 
   it("refuses a file over the per-file ceiling", () => {
-    const huge = Buffer.alloc(10 * 1024 * 1024 + 1);
+    const huge = Buffer.alloc(MAX_FILE_SIZE + 1);
     expect(() => buildZip([{ path: "app/big.bin", data: huge }])).toThrow(/larger than/);
+  });
+
+  it("packs a file the old 10 MB per-file ceiling used to reject", () => {
+    // A 116 MB project upload was accepted by the route and then refused here,
+    // which is what surfaced as a scan that "cannot extract".
+    const chunk = Buffer.alloc(12 * 1024 * 1024, 7);
+    const { fileCount } = buildZip([{ path: "app/assets/blob.bin", data: chunk }]);
+    expect(fileCount).toBe(1);
+  });
+});
+
+describe("zip limits", () => {
+  it("scale with the upload ceiling instead of capping a fraction of it", () => {
+    // Regression guard: the ceilings were once hardcoded at 10 MB / 100 MB
+    // while the route accepted MAX_UPLOAD_MB (500 by default), so a perfectly
+    // ordinary project could be uploaded, stored, and then refused as a bomb.
+    expect(MAX_TOTAL_UNCOMPRESSED).toBeGreaterThan(100 * 1024 * 1024);
+    expect(MAX_FILE_SIZE).toBeGreaterThan(10 * 1024 * 1024);
+  });
+
+  it("keep packer and extractor on the same numbers", () => {
+    // The packer capped at 2000 entries while the extractor allowed 8000, so
+    // the same project could pass one path and fail the other.
+    expect(MAX_ENTRIES).toBeGreaterThanOrEqual(8_000);
   });
 });
 

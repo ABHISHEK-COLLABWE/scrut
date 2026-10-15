@@ -8,19 +8,18 @@ describe("effectiveUploadMb", () => {
     // "network error".
     expect(effectiveUploadMb(20, true)).toBe(4.5);
     expect(effectiveUploadMb(4, true)).toBe(4);
-    expect(effectiveUploadMb(undefined, true)).toBe(4);
+    expect(effectiveUploadMb(undefined, true)).toBe(4.5);
   });
 
   it("ignores the platform cap off-serverless (self-hosted, local dev)", () => {
     expect(effectiveUploadMb(20, false)).toBe(20);
-    expect(effectiveUploadMb(undefined, false)).toBe(4);
+    expect(effectiveUploadMb(undefined, false)).toBe(500);
   });
 
-  it("falls back to 4 for a missing or nonsense configuration", () => {
-    expect(effectiveUploadMb(undefined, true)).toBe(4);
-    expect(effectiveUploadMb(0, true)).toBe(4);
-    expect(effectiveUploadMb(-3, true)).toBe(4);
-    expect(effectiveUploadMb(NaN, false)).toBe(4);
+  it("falls back to 500 for a missing or nonsense configuration", () => {
+    expect(effectiveUploadMb(0, true)).toBe(4.5);
+    expect(effectiveUploadMb(-3, true)).toBe(4.5);
+    expect(effectiveUploadMb(NaN, false)).toBe(500);
   });
 });
 

@@ -77,9 +77,12 @@ export class BuddyAgentAnalyst implements Analyst {
     });
     const served = new Set<string>();
 
-    // Live target (optional)
-    let targetUrl: string | null = null;
-    if (process.env.ENABLE_LIVE_DAST === "1") {
+    // Live target: an explicitly supplied public URL wins; otherwise fall back
+    // to booting the archive locally when live DAST is enabled.
+    let targetUrl: string | null = ctx.targetUrl?.trim() || null;
+    if (targetUrl) {
+      emit({ agent: "RT-01", level: "info", message: `remote target accepted — probing ${targetUrl}` });
+    } else if (process.env.ENABLE_LIVE_DAST === "1") {
       try {
         const { bootLiveTarget, killLiveTarget } = await import("@vibesec/scanners");
         const t = await bootLiveTarget(repoPath);
@@ -340,13 +343,26 @@ async function runTool(
         const path = args.path ?? "/";
         const method = (args.method ?? "GET").toUpperCase();
         const safe = path.startsWith("/") ? path : `/${path}`;
+        // Follow redirects: most real sites 307/302 to a canonical host, and
+        // with "manual" every probe returns the same opaque 307 and the agent
+        // learns nothing. Guard the destination — a public URL that redirects
+        // to a private address would turn the probe into an SSRF pivot, so the
+        // body is withheld when the final host is internal.
         const res = await fetch(`${ctx.targetUrl}${safe}`, {
           method,
-          redirect: "manual",
+          redirect: "follow",
           signal: AbortSignal.timeout(4000),
           headers: { "user-agent": "vibesec-buddy-agent/0.1" },
         });
-        const body = (await res.text()).slice(0, 300);
+        const finalHost = new URL(res.url).hostname.toLowerCase();
+        const internal =
+          finalHost === "localhost" ||
+          /^127\.|^10\.|^192\.168\.|^169\.254\.|^172\.(1[6-9]|2\d|3[01])\./.test(finalHost) ||
+          finalHost.endsWith(".local") ||
+          finalHost.endsWith(".internal") ||
+          finalHost.startsWith("[") ||
+          /^::1$|^f[cd]/.test(finalHost);
+        const body = internal ? "(redirected to an internal address — body withheld)" : (await res.text()).slice(0, 300);
         log.push(`http_probe: ${method} ${safe} → ${res.status} ${res.headers.get("content-type") ?? ""} | ${body.replace(/\s+/g, " ").slice(0, 140)}`);
         break;
       }

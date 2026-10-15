@@ -31,7 +31,7 @@ export function effectiveUploadMb(
   configuredMb: number | undefined,
   platformApplies: boolean
 ): number {
-  const configured = Number.isFinite(configuredMb) && configuredMb! > 0 ? configuredMb! : 4;
+  const configured = Number.isFinite(configuredMb) && configuredMb! > 0 ? configuredMb! : 500;
   if (!platformApplies) return configured;
   return Math.min(configured, PLATFORM_BODY_MB);
 }

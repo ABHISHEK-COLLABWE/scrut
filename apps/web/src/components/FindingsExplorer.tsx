@@ -2,7 +2,7 @@
 
 import { Fragment, useMemo, useRef, useState } from "react";
 import Icon, { ATTACK_ICON } from "./Icon";
-import { SEV_COLOR, SEV_LABEL, SEV_ORDER, attackLabel } from "./chart-theme";
+import { SEV_COLOR, SEV_LABEL, SEV_ORDER, SEV_TEXT, attackLabel } from "./chart-theme";
 import { buildFixAllPrompt, buildFixPrompt, type FixPromptFinding } from "@/lib/fix-prompt";
 
 /**
@@ -40,14 +40,6 @@ export interface ExplorerFinding {
   corroboration?: number | null;
 }
 
-const CHIP: Record<string, string> = {
-  critical: "chip-critical",
-  high: "chip-high",
-  medium: "chip-medium",
-  low: "chip-low",
-  info: "chip-info",
-};
-
 type SortKey = "severity" | "confidence" | "vector" | "agreement";
 
 /** A single model's claim. Below this, agreement is not worth a badge. */
@@ -58,6 +50,7 @@ export default function FindingsExplorer({
   lockSeverity = null,
   panelSize = 0,
   projectName,
+  hideHead = false,
 }: {
   findings: ExplorerFinding[];
   lockSeverity?: string | null;
@@ -65,6 +58,8 @@ export default function FindingsExplorer({
   panelSize?: number;
   /** Shown in the fix-all prompt so the fixing AI knows what it is working on. */
   projectName?: string;
+  /** When a wrapping dropdown already titles the section. */
+  hideHead?: boolean;
 }) {
   const [sev, setSev] = useState<string | null>(lockSeverity);
   const [sort, setSort] = useState<SortKey>("severity");
@@ -172,13 +167,15 @@ export default function FindingsExplorer({
 
   return (
     <section className="panel" id="findings">
-      <header className="panel-head">
-        <h2 className="panel-label">Findings</h2>
-        <span className="panel-meta">
-          {rows.length}
-          {rows.length !== findings.length && ` of ${findings.length}`} shown
-        </span>
-      </header>
+      {!hideHead && (
+        <header className="panel-head">
+          <h2 className="panel-label">Findings</h2>
+          <span className="panel-meta">
+            {rows.length}
+            {rows.length !== findings.length && ` of ${findings.length}`} shown
+          </span>
+        </header>
+      )}
 
       {/* Filters: severity is the axis people triage on, so it gets the
           controls. Counts live on the chip, not in the label text. */}
@@ -218,7 +215,7 @@ export default function FindingsExplorer({
               style={{ background: SEV_COLOR[s] }}
               aria-hidden="true"
             />
-            {SEV_LABEL[s]}
+            <span className={SEV_TEXT[s] ?? "text-mist"}>{SEV_LABEL[s]}</span>
             <span className="opacity-70">{filt(s)}</span>
           </button>
         ))}
@@ -287,9 +284,19 @@ export default function FindingsExplorer({
                 return (
                   <Fragment key={f.id}>
                     <tr className="data-row">
+                      {/* Severity as a coloured mark, not a truncated word.
+                          `crit` / `high` / `medi` were the severity cut to four
+                          characters, which is not a word in any language. The
+                          colour carries it now; the label stays for screen
+                          readers and for a hover, so the column never depends on
+                          hue alone. */}
                       <td>
-                        <span className={`chip ${CHIP[f.severity] ?? "chip-info"}`}>
-                          {f.severity.slice(0, 4)}
+                        <span
+                          className={`inline-flex items-center ${SEV_TEXT[f.severity] ?? "text-mist"}`}
+                          title={SEV_LABEL[f.severity] ?? f.severity}
+                        >
+                          <Icon name="alert" size={13} aria-hidden="true" />
+                          <span className="sr-only">{SEV_LABEL[f.severity] ?? f.severity}</span>
                         </span>
                       </td>
                       <td>
@@ -316,7 +323,7 @@ export default function FindingsExplorer({
                               className="mt-px shrink-0 rounded-[3px] border border-line px-1 font-mono text-[10px] leading-[15px] text-mist"
                               title={`Independently reported by ${f.models?.length ?? f.corroboration}${
                                 panelSize ? ` of ${panelSize}` : ""
-                              } models${f.models?.length ? `: ${f.models.join(", ")}` : ""}`}
+                              } reviewers`}
                             >
                               {f.corroboration}
                               {panelSize ? `/${panelSize}` : ""}
@@ -364,16 +371,17 @@ export default function FindingsExplorer({
                       </td>
                     </tr>
 
-                    {isOpen && (
-                      <tr>
-                        <td colSpan={6} className="bg-panel-2/70 px-4 py-4">
+                    {isOpen && (                          <tr>
+                            <td colSpan={6} className="bg-ink/70 px-4 py-4">
                           <div className="grid gap-5 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
                             {/* Plain English — the app's niche, kept in one
                                 column and labelled so it reads as a brief. */}
                             <div className="space-y-3">
                               <div>
-                                <p className="kicker text-crit">What&apos;s wrong</p>
-                                <p className="mt-1 text-[13.5px] leading-relaxed text-fog">
+                                <p className="kicker" style={{ color: "var(--color-crit)" }}>
+                                  What&apos;s wrong
+                                </p>
+                                <p className="mt-1 text-[13.5px] font-medium leading-relaxed text-fog">
                                   {f.whatIsWrong}
                                 </p>
                               </div>
@@ -385,7 +393,9 @@ export default function FindingsExplorer({
                               </div>
                               <div className="rounded-[4px] border border-ok/35 bg-ok/6 p-3">
                                 <div className="flex items-center justify-between gap-2">
-                                  <p className="kicker text-ok">How to fix it</p>
+                                  <p className="kicker" style={{ color: "var(--color-ok)" }}>
+                                    How to fix it
+                                  </p>
                                   <button
                                     type="button"
                                     className="btn btn-ghost h-6 shrink-0 px-2 py-0 font-mono text-[10.5px]"
@@ -396,7 +406,7 @@ export default function FindingsExplorer({
                                     {copied === f.id ? "copied ✓" : "copy fix prompt"}
                                   </button>
                                 </div>
-                                <p className="mt-1 text-[13.5px] leading-relaxed text-fog">
+                                <p className="mt-1 text-[13.5px] font-medium leading-relaxed text-fog">
                                   {f.howToFix}
                                 </p>
                                 {f.remediation && (
@@ -409,7 +419,7 @@ export default function FindingsExplorer({
 
                             {/* Machine facts, in a definition list so each value
                                 is labelled — no guessing which mono string is what. */}
-                            <dl className="h-fit rounded-[4px] border border-line bg-ink/50 p-3 text-[11.5px]">
+                            <dl className="h-fit rounded-[6px] border border-line bg-ink/60 p-3 text-[11.5px]">
                               <Meta label="CWE" value={f.cwe} />
                               <Meta label="Vector" value={attackLabel(f.attackType)} />
                               <Meta label="Source" value={f.source} />
@@ -437,12 +447,12 @@ export default function FindingsExplorer({
                                   signal; the names are what make it checkable. */}
                               {f.models && f.models.length > 0 && (
                                 <div className="mt-1 flex flex-wrap gap-1">
-                                  {f.models.map((m) => (
+                                  {Array.from({ length: f.models.length }, (_, i) => (
                                     <span
-                                      key={m}
+                                      key={i}
                                       className="rounded-[3px] border border-line px-1 font-mono text-[10.5px] text-mist"
                                     >
-                                      {m}
+                                      reviewer {i + 1}
                                     </span>
                                   ))}
                                 </div>

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { countCompletedScans } from "@/lib/scans";
 import { getVisitorId } from "@/lib/visitor";
-import { FREE_SCAN_LIMIT } from "@/lib/trials";
+import { FREE_SCAN_LIMIT, PAYWALL_ENABLED } from "@/lib/trials";
 import BrandMark from "./BrandMark";
 import Icon from "./Icon";
 
@@ -47,22 +47,25 @@ export default async function Nav() {
 
         <div className="ml-auto flex items-center gap-3">
           {/* Allowance readout: the free tier's only real constraint, so it
-              stays visible instead of hiding behind another page. */}
-          <span
-            className="hidden items-center gap-1.5 font-mono text-[11px] text-mist sm:flex"
-            title={left > 0 ? `${left} free scans left` : "free scans used"}
-          >
-            <span className="flex gap-1" aria-hidden="true">
-              {Array.from({ length: FREE_SCAN_LIMIT }).map((_, i) => (
-                <span
-                  key={i}
-                  className="h-2.5 w-[3px] rounded-full"
-                  style={{ background: i < left ? "var(--color-fog)" : "var(--color-line)" }}
-                />
-              ))}
+              stays visible instead of hiding behind another page. Hidden while
+              the paywall is disabled — the allowance is then meaningless. */}
+          {PAYWALL_ENABLED && (
+            <span
+              className="hidden items-center gap-1.5 font-mono text-[11px] text-mist sm:flex"
+              title={left > 0 ? `${left} free scans left` : "free scans used"}
+            >
+              <span className="flex gap-1" aria-hidden="true">
+                {Array.from({ length: FREE_SCAN_LIMIT }).map((_, i) => (
+                  <span
+                    key={i}
+                    className="h-2.5 w-[3px] rounded-full"
+                    style={{ background: i < left ? "var(--color-fog)" : "var(--color-line)" }}
+                  />
+                ))}
+              </span>
+              {left > 0 ? `${left} free` : "free used"}
             </span>
-            {left > 0 ? `${left} free` : "free used"}
-          </span>
+          )}
           <Link
             href="/account"
             className="flex h-7 w-7 items-center justify-center rounded-full border border-line text-mist transition-colors hover:border-fog hover:text-fog"

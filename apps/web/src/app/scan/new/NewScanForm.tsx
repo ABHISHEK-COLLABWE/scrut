@@ -6,7 +6,13 @@ import Icon from "@/components/Icon";
 import Panel from "@/components/Panel";
 import { exceedsLimit, oversizeMessage } from "@/lib/upload-limit";
 
-type Gate = { scansUsed: number; freeLimit: number; trialsLeft: number; maxUploadMb?: number };
+type Gate = {
+  scansUsed: number;
+  freeLimit: number;
+  trialsLeft: number;
+  maxUploadMb?: number;
+  paywallEnabled?: boolean;
+};
 
 interface FolderFile {
   path: string;
@@ -17,6 +23,8 @@ type Selection =
   | { kind: "zip"; file: File }
   | { kind: "folder"; name: string; files: FolderFile[] }
   | null;
+
+type Mode = "upload" | "link";
 
 const CHECKS = [
   { icon: "key" as const, label: "Secrets & keys", detail: "regex + entropy scan, git history" },
@@ -88,6 +96,8 @@ async function readDirectoryEntry(entry: FileSystemDirectoryEntry, prefix = ""):
 }
 
 export default function NewScanForm() {
+  const [mode, setMode] = useState<Mode>("upload");
+  const [url, setUrl] = useState("");
   const [selection, setSelection] = useState<Selection>(null);
   const [gate, setGate] = useState<Gate | null>(null);
   const [phase, setPhase] = useState<"idle" | "uploading" | "queued">("idle");
@@ -120,6 +130,7 @@ export default function NewScanForm() {
             scansUsed: d.scansUsed,
             freeLimit: d.freeLimit,
             trialsLeft: d.trialsLeft,
+            paywallEnabled: d.paywallEnabled,
             maxUploadMb: d.maxUploadMb,
           });
         }
@@ -207,10 +218,44 @@ export default function NewScanForm() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!selection) return;
     setError(null);
 
-    if (gate && gate.trialsLeft <= 0) {
+    // Link mode: hand the URL to the API; the server re-validates it (public
+    // hosts only) before a scan row exists.
+    if (mode === "link") {
+      const trimmed = url.trim();
+      if (!trimmed) {
+        setError("Paste the URL of the app to attack.");
+        return;
+      }
+      setPhase("uploading");
+      try {
+        const body = new URLSearchParams({ url: trimmed });
+        const res = await fetch("/api/scans", {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body,
+        });
+        const data = (await res.json()) as { ok?: boolean; scanId?: string; message?: string };
+        if (!res.ok || !data.ok || !data.scanId) {
+          setPhase("idle");
+          setError(data.message ?? "That URL cannot be scanned.");
+          return;
+        }
+        setPhase("queued");
+        setScanId(data.scanId);
+      } catch {
+        setPhase("idle");
+        setError("Network error. Try again.");
+      }
+      return;
+    }
+
+    if (!selection) return;
+
+    // Trial gate — dormant while the paywall is disabled. The server keeps
+    // enforcing its own cap, so this stays honest when the flag flips on.
+    if (gate?.paywallEnabled && gate.trialsLeft <= 0) {
       setPaywall(true);
       return;
     }
@@ -246,11 +291,18 @@ export default function NewScanForm() {
         error?: string;
         message?: string;
         trialsLeft?: number;
+        paywallEnabled?: boolean;
       };
 
       if (res.status === 402) {
         setPhase("idle");
-        setPaywall(true);
+        // Only raise the paywall when it is actually on; otherwise the 402 is
+        // surfaced as a regular error message below.
+        if (gate?.paywallEnabled) {
+          setPaywall(true);
+          return;
+        }
+        setError(data.message ?? "Free scan limit reached.");
         return;
       }
       if (!res.ok || !data.ok || !data.scanId) {
@@ -292,7 +344,11 @@ export default function NewScanForm() {
     <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_320px]">
       <Panel
         label="upload"
-        meta={remaining != null ? `${remaining} of ${gate?.freeLimit} free scans left` : undefined}
+        meta={
+          gate?.paywallEnabled && remaining != null
+            ? `${remaining} of ${gate?.freeLimit} free scans left`
+            : undefined
+        }
       >
         {phase === "queued" && scanId ? (
           <div className="flex flex-col items-start gap-3 py-6">
@@ -310,6 +366,58 @@ export default function NewScanForm() {
           </div>
         ) : (
           <form onSubmit={submit} className="space-y-3">
+            {/* Mode switch: upload a project, or point the attacker at a live
+                public URL. Radios styled as tabs; keyboard and SR come free. */}
+            <fieldset className="flex gap-1.5">
+              <legend className="sr-only">What should we attack?</legend>
+              {(
+                [
+                  { value: "upload" as Mode, label: "Upload a project" },
+                  { value: "link" as Mode, label: "Attack a live URL" },
+                ]
+              ).map((t) => (
+                <label
+                  key={t.value}
+                  className="cursor-pointer"
+                >
+                  <input
+                    type="radio"
+                    name="mode"
+                    value={t.value}
+                    checked={mode === t.value}
+                    onChange={() => setMode(t.value)}
+                    className="peer sr-only"
+                  />
+                  <span className="inline-block rounded-[4px] border border-transparent px-3 py-1.5 font-mono text-[11px] uppercase tracking-[0.08em] text-mist transition-colors peer-checked:border-line peer-checked:bg-panel-2 peer-checked:text-fog peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-accent hover:text-fog">
+                    {t.label}
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+
+            {mode === "link" ? (
+              <div className="space-y-2">
+                <label htmlFor="target-url" className="kicker">
+                  public url
+                </label>
+                <input
+                  id="target-url"
+                  type="url"
+                  required
+                  className="input"
+                  spellCheck={false}
+                  autoComplete="off"
+                  placeholder="https://your-app.example.com…"
+                  value={url}
+                  onChange={(e) => setUrl(e.target.value)}
+                />
+                <p className="font-mono text-[10.5px] leading-relaxed text-mist">
+                  The AI attack loop probes this host like a real adversary —
+                  only public internet URLs are accepted. Start the scan only if
+                  you own the app.
+                </p>
+              </div>
+            ) : (
             <div
               role="button"
               tabIndex={0}
@@ -326,11 +434,9 @@ export default function NewScanForm() {
               }}
               onDragLeave={() => setDragging(false)}
               onDrop={(e) => void handleDrop(e)}
-              className="cursor-pointer rounded-[4px] border border-dashed p-8 text-center transition-colors"
-              style={{
-                borderColor: dragging ? "var(--color-fog)" : "var(--color-line)",
-                background: dragging ? "rgba(255,255,255,0.05)" : "transparent",
-              }}
+              className="dropzone cursor-pointer"
+              data-dragging={dragging || undefined}
+              aria-label="Upload a project folder or .zip"
             >
               <input
                 ref={zipRef}
@@ -363,7 +469,7 @@ export default function NewScanForm() {
               />
 
               {selection ? (
-                <span className="flex flex-col items-center gap-1.5">
+                <span className="dropzone-pad flex flex-col items-center gap-1.5 px-6 py-10">
                   <Icon name={selection.kind === "folder" ? "folder" : "file"} size={22} className={oversize ? "text-crit" : "text-fog"} />
                   <span className="font-mono text-[12.5px] text-fog">
                     {selection.kind === "folder" ? selection.name : selection.file.name}
@@ -376,37 +482,47 @@ export default function NewScanForm() {
                   </span>
                 </span>
               ) : (
-                <span className="flex flex-col items-center gap-1.5">
-                  <Icon name="download" size={22} className="text-mist" />
-                  <span className="text-[14px] text-fog">
-                    Drop a project folder or .zip here, or click to browse
+                  <span className="dropzone-pad flex flex-col items-center gap-2 px-6 py-12">
+                  <span className="kicker">start here</span>
+                  <Icon name="download" size={24} className="text-accent" />
+                  <span className="text-balance font-display text-[16px] font-semibold text-fog">
+                    Drop your project here
                   </span>
-                  <span className="font-mono text-[11px] text-mist">
-                    node_modules is skipped automatically · max {MAX_MB} MB per project
+                  <span className="max-w-sm text-[12.5px] leading-relaxed text-mist">
+                    A folder or a .zip — click to browse instead. We read the source
+                    and attack it the way a real adversary would.
+                  </span>
+                  <span className="mt-1 font-mono text-[10.5px] text-mist">
+                    node_modules skipped automatically · max {MAX_MB}&nbsp;MB per project
                   </span>
                 </span>
               )}
             </div>
+            )}
 
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                className="btn btn-ghost"
-                onClick={() => dirRef.current?.click()}
-                disabled={busy}
-              >
-                <Icon name="folder" size={13} />
-                Choose a folder
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost"
-                onClick={() => zipRef.current?.click()}
-                disabled={busy}
-              >
-                <Icon name="file" size={13} />
-                Choose a .zip
-              </button>
+              {mode === "upload" && (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    onClick={() => dirRef.current?.click()}
+                    disabled={busy}
+                  >
+                    <Icon name="folder" size={13} />
+                    Choose a folder
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    onClick={() => zipRef.current?.click()}
+                    disabled={busy}
+                  >
+                    <Icon name="file" size={13} />
+                    Choose a .zip
+                  </button>
+                </>
+              )}
               {selection && (
                 <button
                   type="button"
@@ -434,10 +550,10 @@ export default function NewScanForm() {
               <button
                 type="submit"
                 className="btn btn-primary"
-                disabled={!selection || busy || oversize}
+                disabled={busy || (mode === "upload" ? (!selection || oversize) : !url.trim())}
                 title={oversize ? `Over the ${MAX_MB} MB limit — trim the archive first` : undefined}
               >
-                {busy ? "Uploading…" : oversize ? "Too large to scan" : "Start scan"}
+                {busy ? "Uploading…" : oversize ? "Too large to scan" : mode === "link" ? "Attack the URL" : "Start scan"}
               </button>
               <Link
                 href="/scan/demo"
@@ -452,7 +568,7 @@ export default function NewScanForm() {
 
       <div className="space-y-3">
         <Panel label="what we check">
-          <ul className="space-y-2">
+          <ul className="grid gap-x-4 gap-y-2.5 sm:grid-cols-2">
             {CHECKS.map((c) => (
               <li key={c.label} className="flex items-start gap-2.5">
                 <Icon name={c.icon} size={14} className="mt-0.5 shrink-0 text-mist" />
@@ -465,26 +581,28 @@ export default function NewScanForm() {
           </ul>
         </Panel>
 
-        <Panel label="allowance">
-          <div className="flex gap-1.5" aria-hidden="true">
-            {Array.from({ length: gate?.freeLimit ?? 3 }).map((_, i) => (
-              <span
-                key={i}
-                className="h-2.5 flex-1 rounded-[2px]"
-                style={{
-                  background: i < (remaining ?? 3) ? "var(--color-fog)" : "var(--color-line)",
-                }}
-              />
-            ))}
-          </div>
-          <p className="mt-2 font-mono text-[11px] text-mist">
-            {remaining == null
-              ? "loading allowance…"
-              : remaining > 0
-                ? `${remaining} free ${remaining === 1 ? "scan" : "scans"} remaining · no account needed`
-                : "no free scans left"}
-          </p>
-        </Panel>
+        {gate?.paywallEnabled ? (
+          <Panel label="allowance">
+            <div className="flex gap-1.5" aria-hidden="true">
+              {Array.from({ length: gate?.freeLimit ?? 3 }).map((_, i) => (
+                <span
+                  key={i}
+                  className="h-2.5 flex-1 rounded-[2px]"
+                  style={{
+                    background: i < (remaining ?? 3) ? "var(--color-fog)" : "var(--color-line)",
+                  }}
+                />
+              ))}
+            </div>
+            <p aria-live="polite" className="mt-2 font-mono text-[11px] text-mist">
+              {remaining == null
+                ? "loading allowance…"
+                : remaining > 0
+                  ? `${remaining} free ${remaining === 1 ? "scan" : "scans"} remaining · no account needed`
+                  : "no free scans left"}
+            </p>
+          </Panel>
+        ) : null}
       </div>
 
       {paywall && (
@@ -533,7 +651,9 @@ export default function NewScanForm() {
                     type="email"
                     required
                     className="input"
-                    placeholder="you@example.com"
+                    spellCheck={false}
+                    autoComplete="off"
+                    placeholder="you@example.com…"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                   />

@@ -8,13 +8,18 @@ export default function NewScanPage() {
     <main className="min-h-screen">
       <Nav />
       <div className="mx-auto max-w-[1180px] space-y-3 px-4 py-5">
-        <div>
-          <h1 className="font-display text-[22px] font-semibold leading-tight">Scan a project</h1>
-          <p className="mt-0.5 font-mono text-[11px] text-mist">
-            zip your project, drop it in, get a ranked report
+        <div className="stage-in" style={{ "--stage-i": 0 } as React.CSSProperties}>
+          <h1 className="font-display text-[27px] font-bold leading-tight tracking-[-0.01em]">
+            Scan a project
+          </h1>
+          <p className="mt-0.5 max-w-lg text-[13.5px] text-mist">
+            Zip your project, drop it in, get a ranked report — about 30 seconds,
+            no account needed.
           </p>
         </div>
-        <NewScanForm />
+        <div className="stage-in" style={{ "--stage-i": 1 } as React.CSSProperties}>
+          <NewScanForm />
+        </div>
       </div>
     </main>
   );

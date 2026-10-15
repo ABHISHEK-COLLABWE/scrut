@@ -3,10 +3,7 @@ import { mkdir, stat } from "node:fs/promises";
 import { pipeline } from "node:stream/promises";
 import { join, resolve, sep } from "node:path";
 import type { Entry } from "yauzl";
-
-const MAX_ENTRIES = 2_000;
-const MAX_TOTAL_UNCOMPRESSED = 100 * 1024 * 1024; // 100 MB
-const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB per file
+import { formatMb, MAX_ENTRIES, MAX_FILE_SIZE, MAX_TOTAL_UNCOMPRESSED } from "../zip-limits";
 
 /**
  * Extract a zip to destDir with hardening against:
@@ -31,7 +28,9 @@ export async function extractZip(
     yauzl.open(zipPath, { lazyEntries: true, autoClose: true }, (err, zipfile) => {
       if (err || !zipfile) return rej(err ?? new Error("cannot open zip"));
       if (zipfile.entryCount > MAX_ENTRIES) {
-        return rej(new Error(`zip has too many entries (${zipfile.entryCount} > ${MAX_ENTRIES})`));
+        return rej(
+          new Error(`zip has too many entries (${zipfile.entryCount}, limit ${MAX_ENTRIES})`)
+        );
       }
 
       let files = 0;
@@ -78,11 +77,19 @@ export async function extractZip(
         }
 
         if (entry.uncompressedSize > MAX_FILE_SIZE) {
-          return fail(new Error(`file too large: ${name}`));
+          return fail(
+            new Error(
+              `file too large: ${name} (${formatMb(entry.uncompressedSize)}, limit ${formatMb(MAX_FILE_SIZE)} per file)`
+            )
+          );
         }
         bytes += entry.uncompressedSize;
         if (bytes > MAX_TOTAL_UNCOMPRESSED) {
-          return fail(new Error("zip uncompressed content too large"));
+          return fail(
+            new Error(
+              `zip uncompressed content too large (over the ${formatMb(MAX_TOTAL_UNCOMPRESSED)} limit)`
+            )
+          );
         }
 
         zipfile.openReadStream(entry, async (err2, readStream) => {

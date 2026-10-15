@@ -1,4 +1,5 @@
 import { deflateRawSync } from "node:zlib";
+import { formatMb, MAX_ENTRIES, MAX_FILE_SIZE, MAX_TOTAL_UNCOMPRESSED } from "./zip-limits";
 
 /**
  * Minimal ZIP writer.
@@ -13,10 +14,6 @@ import { deflateRawSync } from "node:zlib";
  * way out — no absolute paths, no `..` segments, no directories pretending to
  * be files — so we never produce an archive our own extractor would reject.
  */
-
-const MAX_ENTRIES = 2000;
-const MAX_TOTAL_UNCOMPRESSED = 100 * 1024 * 1024; // 100 MB
-const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB per file
 
 export interface ZipEntryInput {
   /** Path inside the archive, using forward slashes. */
@@ -108,11 +105,13 @@ export function buildZip(entries: ZipEntryInput[]): BuildZipResult {
     if (shouldSkipPath(path)) continue;
     if (seen.has(path)) continue;
     if (entry.data.byteLength > MAX_FILE_SIZE) {
-      throw new ZipError(`${path} is larger than the 10 MB per-file limit`);
+      throw new ZipError(
+        `${path} is larger than the ${formatMb(MAX_FILE_SIZE)} per-file limit`
+      );
     }
     totalUncompressed += entry.data.byteLength;
     if (totalUncompressed > MAX_TOTAL_UNCOMPRESSED) {
-      throw new ZipError("project is larger than the 100 MB limit");
+      throw new ZipError(`project is larger than the ${formatMb(MAX_TOTAL_UNCOMPRESSED)} limit`);
     }
     if (clean.length >= MAX_ENTRIES) {
       throw new ZipError(`project has more than ${MAX_ENTRIES} files`);

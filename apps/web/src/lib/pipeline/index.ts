@@ -17,6 +17,9 @@ import {
   type AnalystResult,
 } from "@vibesec/analyst";
 import { prisma, type Prisma } from "@vibesec/db";
+import { runPresenceAudit } from "../presence-node.js";
+import { probePublicTarget, validateTargetUrl } from "../url-target.js";
+import type { PresenceRecommendation } from "../presence.js";
 import { extractZip } from "./extract.js";
 import { buildRepoMap } from "./repomap.js";
 
@@ -116,10 +119,12 @@ export async function processScanJob(
   try {
     const scan = await prisma.scan.findUnique({
       where: { id: scanId },
-      select: { id: true, sourceName: true, archive: true, status: true },
+      select: { id: true, sourceName: true, sourceKind: true, archive: true, status: true },
     });
     if (!scan) throw new Error("scan row not found");
-    if (!scan.archive) throw new Error("scan has no uploaded archive to scan");
+    if (scan.sourceKind !== "url" && !scan.archive) {
+      throw new Error("scan has no uploaded archive to scan");
+    }
 
     await prisma.scan.update({
       where: { id: scanId },
@@ -127,18 +132,37 @@ export async function processScanJob(
     });
     emit("SYSTEM", "info", `Scan of ${scan.sourceName} started`);
 
+    // Remote-target scan (sourceKind "url"): the user pasted a public URL and
+    // the AI attack loop probes it directly. There is no archive to extract —
+    // the scanners still run over a stub dir (they return nothing useful, but
+    // keep one code path) — and the analyst gets the URL to attack.
+    let remoteTarget: string | null = null;
+    if (scan.sourceKind === "url") {
+      const target = validateTargetUrl(scan.sourceName); // stored scheme://host
+      const up = await probePublicTarget(target);
+      if (!up) throw new Error("Target did not answer — is the URL public and up?");
+      remoteTarget = target.toString();
+      emit("RT-01", "success", `Remote target is up: ${target.host} — attack loop will probe it`);
+    }
+
     // 1. Materialise the archive the web service stored on the row.
     await mkdir(WORK_DIR, { recursive: true });
     zipPath = join(WORK_DIR, `${scanId}.zip`);
-    await writeFile(zipPath, Buffer.from(scan.archive));
+    await writeFile(zipPath, Buffer.from(scan.archive ?? []));
 
-    // 2. Extract (zip-slip and decompression-bomb hardened).
-    const { files } = await extractZip(zipPath, workdir, signal);
-    emit("SCANNER", "info", `Extracted ${files} files`);
+    // 2. Extract (zip-slip and decompression-bomb hardened). Skipped for URL
+    // scans: there is no code to unpack.
+    if (scan.sourceKind === "url") {
+      emit("SCANNER", "info", "Remote target scan — skipping archive extraction and static scanners");
+    } else {
+      const { files } = await extractZip(zipPath, workdir, signal);
+      emit("SCANNER", "info", `Extracted ${files} files`);
+    }
 
-    // 3. Repo map
+    // 3. Repo map (empty for URL scans; the analyst's file tools find nothing,
+    // which is correct — there are no files, only a running host).
     const repoMap = await buildRepoMap(workdir);
-    if (repoMap.fileCount === 0) {
+    if (repoMap.fileCount === 0 && scan.sourceKind !== "url") {
       throw new Error("no files found after extraction — is this a valid project archive?");
     }
     emit(
@@ -146,6 +170,34 @@ export async function processScanJob(
       "info",
       `Repo mapped: ${repoMap.fileCount} files · ${repoMap.languages.join(", ") || "unknown languages"}${repoMap.frameworks.length ? ` · ${repoMap.frameworks.join(", ")}` : ""}`
     );
+
+    // 3.5 Presence audit (SEO / AEO / brand). Runs beside the security work,
+    // never blocks it: its own try/catch keeps a presence hiccup from
+    // touching the scan's verdict, and the results ride in scan.stats — the
+    // report reads them like it reads the panel list.
+    emit("PRESENCE", "info", "Presence audit: SEO, AI-answer visibility, brand signals");
+    let presence: { applicable: boolean; skipReason?: string; recommendations: PresenceRecommendation[] };
+    try {
+      presence = await runPresenceAudit(
+        workdir,
+        repoMap.files.map((f) => f.path)
+      );
+      if (!presence.applicable) {
+        emit("PRESENCE", "info", `Presence audit skipped — ${presence.skipReason ?? "not a web project"}`);
+      } else if (presence.recommendations.length === 0) {
+        emit("PRESENCE", "success", "Presence audit clean: no SEO, AEO or brand gaps found");
+      } else {
+        const high = presence.recommendations.filter((r) => r.impact === "high").length;
+        emit(
+          "PRESENCE",
+          "success",
+          `Presence audit done: ${presence.recommendations.length} recommendation(s)${high ? ` · ${high} high-impact` : ""}`
+        );
+      }
+    } catch (err) {
+      presence = { applicable: true, recommendations: [] };
+      emit("PRESENCE", "warn", `Presence audit failed (non-fatal): ${String(err).slice(0, 120)}`);
+    }
 
     // 4. Deterministic pass
     emit("SCANNER", "info", "Deterministic pass starting: secrets, SAST, dependency advisories");
@@ -208,7 +260,16 @@ export async function processScanJob(
     // whatever the models produced in time still counts, and the scan
     // finalizes on the deterministic findings instead of hanging.
     const analyst = createAnalystFromEnv();
-    const aiBudgetMs = Number(process.env.AI_BUDGET_MS ?? 45_000);
+    // Remote-target scans get a longer deadline: there is no deterministic pass
+    // to fall back on (a URL has no source to scan), so the attack loop IS the
+    // report — and a live host needs more turns than 45s allowed. The platform
+    // cap on the API route (maxDuration) is the outer bound; keep that one
+    // higher than this or the invocation dies before the deadline fires.
+    const aiBudgetMs = Number(
+      remoteTarget
+        ? (process.env.AI_BUDGET_URL_MS ?? 110_000)
+        : (process.env.AI_BUDGET_MS ?? 45_000)
+    );
     const aiSignal = AbortSignal.any(
       [signal, AbortSignal.timeout(aiBudgetMs)].filter(
         (s): s is AbortSignal => s !== undefined
@@ -217,6 +278,7 @@ export async function processScanJob(
     const analystCtx: AnalystContext = {
       repoPath: workdir,
       repoMap,
+      ...(remoteTarget ? { targetUrl: remoteTarget } : {}),
       deterministicFindings: scanRes.raw,
       // Analyst events flagged `internal` are model plumbing — retries,
       // fallbacks, schema repairs, per-member panel failures. They go to the
@@ -326,26 +388,26 @@ export async function processScanJob(
         })),
       }),
       prisma.scan.update({
-        where: { id: scanId },
-        data: {
-          status: "done",
-          riskScore: score,
-          verdictSummary: verdict,
-          stats: {
-            files: repoMap.fileCount,
-            languages: repoMap.languages,
-            frameworks: repoMap.frameworks,
-            toolsUsed: scanRes.toolsUsed,
-            analyst: analystRes.analystName,
-            findingCount: finalFindings.length,
-            // The denominator for the agreement count shown on each finding.
-            // Stored, not inferred: deriving it by parsing the analyst name
-            // would break the moment that format changed.
-            panel: analystRes.panel ?? [],
-            panelSize: analystRes.panel?.length ?? 0,
+        where: { id: scanId },          data: {
+            status: "done",
+            riskScore: score,
+            verdictSummary: verdict,
+            stats: {
+              files: repoMap.fileCount,
+              languages: repoMap.languages,
+              frameworks: repoMap.frameworks,
+              toolsUsed: scanRes.toolsUsed,
+              analyst: analystRes.analystName,
+              findingCount: finalFindings.length,
+              // The denominator for the agreement count shown on each finding.
+              // Stored, not inferred: deriving it by parsing the analyst name
+              // would break the moment that format changed.
+              panel: analystRes.panel ?? [],
+              panelSize: analystRes.panel?.length ?? 0,
+              presence: presence as unknown as Prisma.InputJsonValue,
+            },
+            finishedAt: new Date(),
           },
-          finishedAt: new Date(),
-        },
       }),
     ]);
 

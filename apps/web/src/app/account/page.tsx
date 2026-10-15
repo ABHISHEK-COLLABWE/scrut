@@ -1,13 +1,13 @@
 import Link from "next/link";
 import { listScans } from "@/lib/scans";
 import { getVisitorId } from "@/lib/visitor";
-import { FREE_SCAN_LIMIT } from "@/lib/trials";
+import { FREE_SCAN_LIMIT, PAYWALL_ENABLED } from "@/lib/trials";
 import Nav from "@/components/Nav";
 import Panel from "@/components/Panel";
+import { riskColor, riskLabel } from "@/components/chart-theme";
 import StatCard from "@/components/StatCard";
 import Icon from "@/components/Icon";
-import RiskGauge from "@/components/RiskGauge";
-import SeverityDonut from "@/components/SeverityDonut";
+import SeverityChart from "@/components/SeverityChart";
 import { countBySeverity } from "@/components/chart-theme";
 
 export const dynamic = "force-dynamic";
@@ -52,39 +52,47 @@ export default async function Account() {
 
         <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
           <Panel label="exposure">
-            <div className="flex flex-col items-center gap-2">
-              <RiskGauge score={latestScore} size={132} />
+            <div className="flex flex-col items-center gap-1">
+              <p className="num text-[38px]" style={{ color: riskColor(latestScore) }}>
+                {latestScore}
+                <span className="ml-1 font-mono text-[12px] font-normal text-mist">/ 100</span>
+              </p>
+              <p className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.16em]" style={{ color: riskColor(latestScore) }}>
+                {riskLabel(latestScore)}
+              </p>
               <p className="font-mono text-[11px] text-mist">most recent scan</p>
             </div>
           </Panel>
           <Panel label="findings by severity" meta={`${allFindings.length} total`}>
-            <SeverityDonut counts={sevCounts} />
+            <SeverityChart counts={sevCounts} />
           </Panel>
         </div>
 
-        <Panel label="scan allowance" meta={`${left} of ${FREE_SCAN_LIMIT} left`}>
-          <div className="flex items-center gap-3">
-            <div className="flex gap-1.5" aria-hidden="true">
-              {Array.from({ length: FREE_SCAN_LIMIT }).map((_, i) => (
-                <span
-                  key={i}
-                  className="h-2.5 w-12 rounded-[2px]"
-                  style={{ background: i < left ? "var(--color-fog)" : "var(--color-line)" }}
-                />
-              ))}
+        {PAYWALL_ENABLED && (
+          <Panel label="scan allowance" meta={`${left} of ${FREE_SCAN_LIMIT} left`}>
+            <div className="flex items-center gap-3">
+              <div className="flex gap-1.5" aria-hidden="true">
+                {Array.from({ length: FREE_SCAN_LIMIT }).map((_, i) => (
+                  <span
+                    key={i}
+                    className="h-2.5 w-12 rounded-[2px]"
+                    style={{ background: i < left ? "var(--color-fog)" : "var(--color-line)" }}
+                  />
+                ))}
+              </div>
+              <p className="font-mono text-[11.5px] text-mist">
+                {left > 0
+                  ? `demo scans don't count — you have ${left} left`
+                  : "all free scans used — join the waitlist for paid tiers"}
+              </p>
             </div>
-            <p className="font-mono text-[11.5px] text-mist">
-              {left > 0
-                ? `demo scans don't count — you have ${left} left`
-                : "all free scans used — join the waitlist for paid tiers"}
-            </p>
-          </div>
-          {left === 0 && (
-            <Link href="/scan/new" className="btn btn-ghost mt-3">
-              Join the waitlist
-            </Link>
-          )}
-        </Panel>
+            {left === 0 && (
+              <Link href="/scan/new" className="btn btn-ghost mt-3">
+                Join the waitlist
+              </Link>
+            )}
+          </Panel>
+        )}
 
         <Panel label="projects" meta={`${scans.length}`} bodyClassName="">
           {scans.length === 0 ? (

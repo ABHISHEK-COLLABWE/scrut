@@ -4,17 +4,27 @@
  * recharts needs literal colour values, so these mirror the CSS custom
  * properties in globals.css. Keeping them here means a palette change is one
  * edit instead of a hunt through every chart.
+ *
+ * Palette rule for this build: red, green, black — shades and hues only, no
+ * pure primaries. Severity reads as traffic lights on black: severe bugs are
+ * red (bright → deep), the middle is neutral grey (a shade of black), and
+ * anything safe to ignore is green.
  */
 
 export const SEV_ORDER = ["critical", "high", "medium", "low", "info"] as const;
 export type Severity = (typeof SEV_ORDER)[number];
 
+/* Severity reads the CSS custom properties instead of repeating the hexes:
+   the reference pages re-skin those properties (see .ref-scope), and a second
+   copy of the ramp in TypeScript is what left the findings table showing the
+   old salmon bars next to the new crimson chips. `var()` resolves in SVG
+   presentation attributes too, so the charts follow the same tokens. */
 export const SEV_COLOR: Record<string, string> = {
-  critical: "#FF5C5C",
-  high: "#FF9F45",
-  medium: "#E4C25C",
-  low: "#5FA8E8",
-  info: "#878E96",
+  critical: "var(--color-crit)",
+  high: "var(--color-high)",
+  medium: "var(--color-med)",
+  low: "var(--color-low)",
+  info: "var(--color-mist)",
 };
 
 export const SEV_LABEL: Record<string, string> = {
@@ -25,16 +35,34 @@ export const SEV_LABEL: Record<string, string> = {
   info: "Info",
 };
 
-/** Distinct enough at small sizes, in print, and against the dark panel. */
+/**
+ * The text form of the same ramp: one rung, one colour, both forms.
+ *
+ * `SEV_COLOR` paints data (a bar, a dot, a progress fill) and holds `var()`
+ * references; these are the Tailwind utilities for colouring *words*. They sit
+ * beside each other so a rung has one colour in both forms — the findings
+ * table used to colour a severity word from the CSS `.chip-*` classes while the
+ * verdict tally took it from the ramp, which is how two rungs drifted onto one
+ * colour (medium and the body copy were both #a1a1a1).
+ */
+export const SEV_TEXT: Record<string, string> = {
+  critical: "text-crit",
+  high: "text-high",
+  medium: "text-med",
+  low: "text-low",
+  info: "text-mist",
+};
+
+/** Red↔green family for categorical series (attack mix). */
 export const ATTACK_COLOR = [
-  "#FF5C5C",
-  "#FF9F45",
-  "#E4C25C",
-  "#5FA8E8",
-  "#4ADEA0",
-  "#A78BFA",
-  "#F472B6",
-  "#38BDF8",
+  "#FF6B6B",
+  "#E05555",
+  "#9A9A9A",
+  "#3FD68F",
+  "#2FBF7C",
+  "#5F7A6C",
+  "#C96A6A",
+  "#476B58",
 ];
 
 export const ATTACK_LABEL: Record<string, string> = {
@@ -54,40 +82,40 @@ export function attackLabel(key: string): string {
 }
 
 export const AXIS_TICK = {
-  fill: "#878E96",
+  fill: "#5F7A6C",
   fontSize: 10.5,
   fontFamily: "var(--font-mono)",
 } as const;
 
-export const GRID_STROKE = "#202429";
+export const GRID_STROKE = "#16241C";
 
-/** The primary data stroke on a dark ground — chrome, not a hue. */
-export const DATA_INK = "#E9ECEF";
+/** The primary data stroke — brand green on black. */
+export const DATA_INK = "#2BE382";
 
 /** Recharts' hover band over a bar/point. */
-export const HOVER_FILL = "rgba(255,255,255,0.06)";
+export const HOVER_FILL = "rgba(66,255,158,0.08)";
 
 export const TOOLTIP_STYLE = {
-  background: "#15181C",
-  border: "1px solid #2B3037",
+  background: "#0B130E",
+  border: "1px solid #1C3527",
   borderRadius: 4,
   fontFamily: "var(--font-mono)",
   fontSize: 11.5,
   padding: "6px 9px",
-  color: "#E9ECEF",
+  color: "#D6F5E4",
 } as const;
 
-export const TOOLTIP_LABEL_STYLE = { color: "#878E96", marginBottom: 2 } as const;
+export const TOOLTIP_LABEL_STYLE = { color: "#5F7A6C", marginBottom: 2 } as const;
 
 /** Series colour inside the tooltip box, which is legible on the dark panel. */
-export const TOOLTIP_ITEM_STYLE = { color: "#E9ECEF" } as const;
+export const TOOLTIP_ITEM_STYLE = { color: "#D6F5E4" } as const;
 
 /** Score bands: shared by the gauge, the chip, and the report rail. */
 export function riskColor(score: number): string {
-  if (score >= 70) return "#FF5C5C";
-  if (score >= 40) return "#FF9F45";
-  if (score >= 20) return "#E4C25C";
-  return "#4ADEA0";
+  if (score >= 70) return "var(--color-crit)";
+  if (score >= 40) return "var(--color-high)";
+  if (score >= 20) return "var(--color-med)";
+  return "var(--color-low)";
 }
 
 export function riskLabel(score: number): string {

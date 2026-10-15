@@ -1,19 +1,16 @@
 "use client";
 
 import {
-  BarChart,
-  Bar,
+  LineChart,
+  Line,
   XAxis,
   YAxis,
   CartesianGrid,
   Tooltip,
   ResponsiveContainer,
-  Cell,
-  LabelList,
 } from "recharts";
 import {
   AXIS_TICK,
-  DATA_INK,
   GRID_STROKE,
   HOVER_FILL,
   SEV_COLOR,
@@ -24,15 +21,15 @@ import {
 } from "./chart-theme";
 
 /**
- * Absolutes by severity. Each bar is labelled with its value so the reader
- * never has to trace a gridline back to the axis to know a number.
+ * Findings by severity as a thin line with points — the reference's
+ * Retention Trend treatment: quiet grid, labelled axis, one line connecting
+ * dots, soft glow on the active point. No pies.
  */
 export default function SeverityChart({ counts }: { counts: Record<string, number> }) {
   const data = SEV_ORDER.filter((s) => (counts[s] ?? 0) > 0).map((s) => ({
     key: s,
     name: SEV_LABEL[s]!,
     count: counts[s]!,
-    fill: SEV_COLOR[s]!,
   }));
 
   if (data.length === 0) {
@@ -44,10 +41,13 @@ export default function SeverityChart({ counts }: { counts: Record<string, numbe
   }
 
   const max = Math.max(...data.map((d) => d.count));
+  // Single-series line, so the stroke takes the most severe step's color —
+  // the line reads as "risk falling/rising across the ladder".
+  const stroke = SEV_COLOR[data[0]!.key]!;
 
   return (
     <ResponsiveContainer width="100%" height={168}>
-      <BarChart data={data} margin={{ top: 18, right: 6, left: -22, bottom: 0 }} barCategoryGap="28%">
+      <LineChart data={data} margin={{ top: 10, right: 14, left: -22, bottom: 0 }}>
         <CartesianGrid strokeDasharray="2 3" stroke={GRID_STROKE} vertical={false} />
         <XAxis
           dataKey="name"
@@ -60,31 +60,24 @@ export default function SeverityChart({ counts }: { counts: Record<string, numbe
           tick={AXIS_TICK}
           axisLine={false}
           tickLine={false}
-          domain={[0, Math.max(1, Math.ceil(max * 1.25))]}
+          domain={[0, Math.max(2, Math.ceil(max * 1.25))]}
         />
         <Tooltip
-          cursor={{ fill: HOVER_FILL }}
+          cursor={{ stroke: HOVER_FILL, strokeWidth: 8 }}
           contentStyle={TOOLTIP_STYLE}
           labelStyle={TOOLTIP_LABEL_STYLE}
           formatter={(value) => [String(value), "findings"]}
         />
-        <Bar dataKey="count" radius={[3, 3, 0, 0]} isAnimationActive={false}>
-          {data.map((d) => (
-            <Cell key={d.key} fill={d.fill} />
-          ))}
-          <LabelList
-            dataKey="count"
-            position="top"
-            offset={6}
-            style={{
-              fill: DATA_INK,
-              fontSize: 11,
-              fontFamily: "var(--font-mono)",
-              fontWeight: 600,
-            }}
-          />
-        </Bar>
-      </BarChart>
+        <Line
+          type="monotone"
+          dataKey="count"
+          stroke={stroke}
+          strokeWidth={1.5}
+          dot={{ r: 3.5, fill: stroke, strokeWidth: 0 }}
+          activeDot={{ r: 5, fill: stroke, stroke: stroke, strokeOpacity: 0.35, strokeWidth: 6 }}
+          isAnimationActive={false}
+        />
+      </LineChart>
     </ResponsiveContainer>
   );
 }

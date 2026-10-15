@@ -18,6 +18,12 @@ export interface AnalystEvent {
 export interface AnalystContext {
   repoPath: string;
   repoMap: RepoMap;
+  /**
+   * Public URL to attack directly (remote-target scans). When set, the agent
+   * probes this instead of booting the archive as a local live target.
+   * Validated upstream: public internet hosts only — never a private address.
+   */
+  targetUrl?: string;
   deterministicFindings: RawFinding[];
   emit: (event: AnalystEvent) => void;
   signal?: AbortSignal;

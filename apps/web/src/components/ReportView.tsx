@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import ReportBody, { type ReportEvent } from "./ReportBody";
 import type { ExplorerFinding } from "./FindingsExplorer";
+import type { PresenceRecommendation } from "@/lib/presence";
 
 /**
  * Live scan report. Owns the event-stream state and hands everything to the
@@ -21,6 +22,7 @@ export default function ReportView(props: {
   initialError: string | null;
   initialFindings: ExplorerFinding[];
   initialPanel?: string[];
+  initialPresence?: PresenceRecommendation[];
   startedAt?: string;
   duration?: string;
 }) {
@@ -33,12 +35,15 @@ export default function ReportView(props: {
   const [live, setLive] = useState(false);
   const [duration, setDuration] = useState(props.duration);
   const [panel, setPanel] = useState<string[]>(props.initialPanel ?? []);
+  const [presence, setPresence] = useState<PresenceRecommendation[]>(props.initialPresence ?? []);
 
   const finished = status === "done" || status === "failed";
 
   useEffect(() => {
-    if (finished) return;
-
+    // Opened for finished scans too: the endpoint replays the whole transcript
+    // and then closes, which is what lets the board stay on screen after the
+    // run instead of emptying itself. Keyed on scanId alone — re-running this
+    // when `finished` flips would replay every event a second time.
     const es = new EventSource(`/api/scans/${props.scanId}/events`);
     setLive(true);
 
@@ -74,6 +79,7 @@ export default function ReportView(props: {
                     verdictSummary?: string;
                     finishedAt?: string | null;
                     panel?: string[];
+                    presence?: PresenceRecommendation[];
                   }
                 | null
             ) => {
@@ -84,6 +90,8 @@ export default function ReportView(props: {
               // A live scan starts with no panel recorded, so this is where the
               // agreement line first becomes available to the reader.
               if (data.panel) setPanel(data.panel);
+              // Same for the presence audit: it lands with the final summary.
+              if (data.presence) setPresence(data.presence);
               setDuration((prev) => prev ?? "complete");
             }
           );
@@ -96,8 +104,7 @@ export default function ReportView(props: {
     };
 
     return () => es.close();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.scanId, finished]);
+  }, [props.scanId]);
 
   return (
     <ReportBody
@@ -109,7 +116,9 @@ export default function ReportView(props: {
       findings={findings}
       events={events}
       live={live}
+      panelCount={panel.length}
       panel={panel}
+      presence={presence}
       startedAt={props.startedAt}
       duration={duration}
     />

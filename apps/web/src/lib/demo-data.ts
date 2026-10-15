@@ -1,4 +1,5 @@
 import type { ExplorerFinding } from "@/components/FindingsExplorer";
+import type { PresenceRecommendation } from "@/lib/presence";
 
 /**
  * The demo corpus: a real report from a deliberately vulnerable Express app.
@@ -188,6 +189,67 @@ export const DEMO_FINDINGS: ExplorerFinding[] = [
 ];
 
 /** Progress events, in the order the pipeline emits them. */
+/**
+ * The presence audit for the demo corpus — the SEO / AEO / brand half of the
+ * report, so the demo shows the complete package a real scan delivers.
+ */
+export const DEMO_PRESENCE: PresenceRecommendation[] = [
+  {
+    id: "presence-seo-1",
+    category: "seo",
+    impact: "high",
+    title: "Search engines are told to ignore this app entirely",
+    whatIsWrong:
+      "views/layout.ejs ships a <meta name=robots content=noindex> from the scaffold it was generated from, so Google and Bing will never list any page.",
+    whyItMatters:
+      "This single line zeroes out all organic traffic no matter how good the product is — it outranks every other presence issue here.",
+    howToFix:
+      "Remove the noindex meta tag from views/layout.ejs and verify indexability in Google Search Console's URL Inspection.",
+    evidence: "Checked <head> of views/layout.ejs for robots directives.",
+    targetPath: "views/layout.ejs",
+  },
+  {
+    id: "presence-aeo-1",
+    category: "aeo",
+    impact: "high",
+    title: "AI answer engines cannot classify this app",
+    whatIsWrong:
+      "No JSON-LD structured data exists anywhere in the views, so ChatGPT, Perplexity and AI Overviews have no machine-readable statement of what this product is.",
+    whyItMatters:
+      "Answer engines cite pages whose schema they can parse; the schema-less twin of an equally good product stays invisible in AI answers.",
+    howToFix:
+      'Add a JSON-LD block: @type SoftwareApplication, name, description, applicationCategory, offers.',
+    evidence: "No application/ld+json script in views/layout.ejs.",
+    targetPath: "views/layout.ejs",
+  },
+  {
+    id: "presence-brand-1",
+    category: "brand",
+    impact: "medium",
+    title: "Link shares show a blank card",
+    whatIsWrong:
+      "No Open Graph tags (og:title, og:image) in the layout — sharing the link on WhatsApp, X or iMessage renders an anonymous grey box.",
+    whyItMatters:
+      "Early traffic arrives as links in chats and DMs; a blank card reads as spam, a titled card with a preview image gets the click.",
+    howToFix:
+      "Add og:title, og:description and a 1200×630 og:image to views/layout.ejs.",
+    evidence: "og:title present: false · og:image present: false in views/layout.ejs.",
+    targetPath: "views/layout.ejs",
+  },
+  {
+    id: "presence-seo-2",
+    category: "seo",
+    impact: "low",
+    title: "No sitemap or robots.txt",
+    whatIsWrong:
+      "The project ships neither sitemap.xml nor robots.txt, so crawlers must discover every route by guessing at links.",
+    whyItMatters:
+      "A sitemap speeds up indexing of every route; robots.txt is where you welcome crawlers and point them at it.",
+    howToFix: "Add public/robots.txt linking a sitemap.xml that lists the public routes.",
+    evidence: "No sitemap.xml / robots.txt found in the archive.",
+  },
+];
+
 export const DEMO_STEPS: Array<{ agent: string; level: string; message: string; wait: number }> = [
   { agent: "SYSTEM", level: "info", message: "target acquired: demo-vulnerable-app.zip (47 files)", wait: 500 },
   { agent: "SCANNER", level: "info", message: "repo mapped: 47 files · javascript, ejs · express", wait: 700 },
@@ -198,7 +260,7 @@ export const DEMO_STEPS: Array<{ agent: string; level: string; message: string; 
   { agent: "SCANNER", level: "error", message: "eslint-security: code execution via eval server.js:61", wait: 800 },
   { agent: "SCANNER", level: "warn", message: "dependency audit: 3 packages with known advisories", wait: 700 },
   { agent: "SCANNER", level: "error", message: "malware-lens: eval(atob(...)) in utils/stats.js:41 — flagged suspicious, not executed", wait: 800 },
-  { agent: "RT-01", level: "info", message: `enumerating attack paths across ${DEMO_PANEL.length} independent models: ${DEMO_PANEL.map((m) => m.split("/")[1]?.split(":")[0] ?? m).join(", ")}`, wait: 900 },
+  { agent: "RT-01", level: "info", message: `enumerating attack paths across multiple reviewers`, wait: 900 },
   { agent: "RT-01", level: "info", message: "attack surface: 8 routes, 2 modules, 1 config", wait: 900 },
   { agent: "RT-01", level: "info", message: "probing /api/admin/delete-user without credentials…", wait: 800 },
   { agent: "RT-01", level: "error", message: "confirmed: 200 OK — user deleted, no token required", wait: 700 },
@@ -208,6 +270,8 @@ export const DEMO_STEPS: Array<{ agent: string; level: string; message: string; 
   { agent: "RT-01", level: "error", message: "injection returned all 847 user records", wait: 700 },
   { agent: "BT-02", level: "info", message: "adversarially verifying 13 proposed attack paths…", wait: 1000 },
   { agent: "BT-02", level: "success", message: "6 upheld as exploitable · 7 rejected as false positives", wait: 700 },
-  { agent: "JUDGE", level: "info", message: "3 findings independently reported by more than one model", wait: 600 },
+  { agent: "PRESENCE", level: "info", message: "presence audit: SEO, AI-answer visibility, brand signals", wait: 600 },
+  { agent: "PRESENCE", level: "success", message: "presence audit done: 4 recommendations · 2 high-impact (noindex scaffold, no JSON-LD)", wait: 700 },
+  { agent: "JUDGE", level: "info", message: "3 findings independently reported by more than one reviewer", wait: 600 },
   { agent: "JUDGE", level: "success", message: "verdict: 7 findings · risk 87/100 · 2 critical, 3 high, 2 medium · 1 flagged suspicious", wait: 600 },
 ];

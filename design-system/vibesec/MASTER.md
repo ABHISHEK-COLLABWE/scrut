@@ -22,27 +22,33 @@ adopted in full.
 
 ## Colour tokens (Tailwind v4 `@theme`, in `apps/web/src/app/globals.css`)
 
+*Updated for the current build: the early cream/blue-teal palette was replaced
+by green-on-black; roles are unchanged, so this table is the live source.*
+
 | Token | Hex | Use |
 |---|---|---|
-| `--color-ink` | `#D2C2A7` | Page background |
-| `--color-panel` | `#DBCDB5` | Card / panel surface |
-| `--color-panel-2` | `#E4D8C3` | Raised rows, expanded detail |
-| `--color-line` | `#BFAE8F` | Hairline borders, table rules |
-| `--color-grid` | `#C9B697` | Chart gridlines (must read quieter than data) |
-| `--color-axis` | `#7C8C93` | Axis ticks and axis labels |
-| `--color-fog` | `#0F2D38` | Primary text; primary button fill |
-| `--color-mist` | `#47626F` | Secondary text, labels, metadata |
+| `--color-ink` | `#0A0A0A` | Page background |
+| `--color-panel` | `#121212` | Card / panel surface (glass, 0.74 alpha) |
+| `--color-panel-2` | `#181818` | Raised rows, stages |
+| `--color-raise` | `#1C1C1C` | Highest raised surface |
+| `--color-line` | `#262626` | Hairline borders, table rules |
+| `--color-grid` | `#101A14` | Chart gridlines (reads quieter than data) |
+| `--color-axis` | `#5F7A6C` | Axis ticks and axis labels |
+| `--color-fog` | `#F2F2F2` | Primary text |
+| `--color-mist` | `#9A9A9A` | Secondary text, labels, metadata |
+| `--color-accent` | `#42FF9E` | Brand green; primary button fill in-app |
+| `--color-accent-light` | `#2BE382` | Data stroke |
 
-Severity ramp — each step differs in **hue and lightness**, so charts stay
-legible in greyscale and for colour-blind readers:
+Severity ramp — severe = red (bright → deep), middle neutral, safe = green;
+values mirror `chart-theme.ts` exactly (one ramp for CSS and charts):
 
 | Token | Hex |
 |---|---|
-| `--color-crit` | `#B23A3A` |
-| `--color-high` | `#C07A2E` |
-| `--color-med` | `#A8873B` |
-| `--color-low` | `#38767A` |
-| `--color-ok` | `#4C8C4A` |
+| `--color-crit` | `#FF6B6B` |
+| `--color-high` | `#E05555` |
+| `--color-med` | `#9A9A9A` |
+| `--color-low` | `#3FD68F` |
+| `--color-ok` | `#3FD68F` |
 
 Chart colours live as literals in `apps/web/src/components/chart-theme.ts`
 because recharts cannot read CSS variables. That file is the single place to
@@ -94,4 +100,4 @@ shift between renders.
 - Only mobile (645px) and the CSS breakpoints have been visually verified; the
   ≥1024px three-column grids are correct in markup but unverified in a real
   desktop viewport.
-- No dark mode. The palette is light-only by design.
+- Dark mode only — the palette is green-on-black by design (colour-scheme: dark).
