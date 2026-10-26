@@ -166,12 +166,11 @@ export default function Landing() {
           </div>
         </Reveal>
 
-        {/* The proof: the whole dashboard, panel matched to the capture's
-            own aspect ratio so nothing is cropped — soft blur on the far
-            (top) side, dissolving into the page at the bottom edge. */}
+        {/* The proof: one dashboard panel tilted over a perspective stage,
+            scaled wide and dissolving into the page at the bottom edge. */}
         <div className="relative mx-auto mt-2 max-w-6xl">
           <div className="lf-stage">
-            <div className="lf-shot">
+            <div className="lf-shot lf-shot-a">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src="/dashboard-live.png" alt="Secura dashboard with live scan" />
             </div>
@@ -183,12 +182,9 @@ export default function Landing() {
       {/* ---------------------------------------------------------- */}
       {/* Logo cloud — the real pipeline, muted until hovered.         */}
       {/* ---------------------------------------------------------- */}
-      <section className="px-6 pb-10 pt-16">
+      <section className="px-6 pb-10 pt-14">
         <Reveal>
-          <p className="text-center text-[13.5px] font-medium text-[#71717A]">
-            Every scan runs the same instrumented pipeline — these, for real:
-          </p>
-          <div className="lf-logos mt-8">
+          <div className="lf-logos">
             {PIPELINE.map((name) => (
               <span key={name} className="lf-logo">
                 {name}

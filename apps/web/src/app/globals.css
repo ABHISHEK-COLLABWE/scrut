@@ -706,34 +706,26 @@ main:not(.landing) .font-display {
   background: var(--lf-card);
 }
 
-/* The hero dashboard: one panel, sized to the capture's own aspect ratio
-   (1280×1333) so the whole screenshot is visible — none of it cropped by
-   object-fit. It is tilted gently over a perspective stage, blurred out on
-   the far (top) side like the reference, and dissolves into the page at the
-   bottom edge via .lf-stage-fade. */
+/* The hero dashboard: one panel, full-bleed across the perspective stage,
+   tilted in 3D, dissolving into the page at the bottom edge via
+   .lf-stage-fade. */
 .lf-stage {
   position: relative;
-  margin-top: 24px;
-  height: clamp(420px, 52vw, 680px);
+  margin-top: 28px;
+  height: clamp(320px, 44vw, 620px);
   perspective: 1600px;
 }
 .lf-shot {
   position: absolute;
   inset: 0;
-  margin: auto;
   overflow: hidden;
-  height: 100%;
-  max-width: 100%;
-  aspect-ratio: 1280 / 1333;
-  border-radius: 16px;
+  border-radius: 14px;
   border: 1px solid rgba(10, 10, 10, 0.1);
   background: #FFFFFF;
   box-shadow:
     0 60px 120px -40px rgba(10, 10, 10, 0.35),
     0 2px 6px rgba(10, 10, 10, 0.08);
-  transform: rotateX(35deg) rotateZ(-8deg);
-  -webkit-mask-image: linear-gradient(180deg, transparent 0%, black 22%);
-  mask-image: linear-gradient(180deg, transparent 0%, black 22%);
+  transform: rotateX(48deg) rotateZ(-13deg);
   will-change: transform;
 }
 .lf-shot img {
@@ -747,19 +739,17 @@ main:not(.landing) .font-display {
   position: absolute;
   inset-inline: -10%;
   bottom: -1px;
-  height: 30%;
+  height: 38%;
   background: linear-gradient(180deg, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0.9) 55%, #FFFFFF 90%);
   pointer-events: none;
 }
 @media (max-width: 767px) {
   .lf-stage {
-    height: clamp(340px, 96vw, 430px);
+    height: 320px;
     perspective: 1100px;
   }
   .lf-shot {
-    height: auto;
-    width: 94vw;
-    transform: rotateX(28deg) rotateZ(-6deg);
+    transform: rotateX(38deg) rotateZ(-8deg);
   }
 }
 
