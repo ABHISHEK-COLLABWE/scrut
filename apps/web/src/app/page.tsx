@@ -132,29 +132,14 @@ export default function Landing() {
       />
 
       {/* ---------------------------------------------------------- */}
-      {/* Hero — claim centred, then the two tilted panels dissolving  */}
-      {/* into the page.                                               */}
+      {/* Hero — claim centred, then the dashboard panel scaled wide,   */}
+      {/* blurred out on the far side and dissolving into the page.     */}
       {/* ---------------------------------------------------------- */}
-      <section className="relative overflow-hidden px-6 pb-6 pt-36 text-center md:pt-44">
+      <section className="relative overflow-hidden px-6 pb-4 pt-32 text-center md:pt-36">
         <div className="lf-grid-bg" aria-hidden="true" />
 
-        <Reveal>
-          <Link
-            href="/scan/demo"
-            className="lf-badge group"
-          >
-            <span className="lf-badge-dot" aria-hidden="true" />
-            Live — watch the engine attack a real app
-            <Icon
-              name="arrow-right"
-              size={14}
-              className="text-[#71717A] transition-transform group-hover:translate-x-0.5"
-            />
-          </Link>
-        </Reveal>
-
         <Reveal delay={90}>
-          <h1 className="mx-auto mt-7 max-w-[1100px] font-display text-[clamp(40px,5.2vw,64px)] font-extrabold leading-[1.06] tracking-[-0.035em] text-[#0A0A0A]">
+          <h1 className="mx-auto mt-2 max-w-[1100px] font-display text-[clamp(40px,5.2vw,64px)] font-extrabold leading-[1.06] tracking-[-0.035em] text-[#0A0A0A]">
             Security review built{" "}
             <br className="hidden md:block" />
             for the way you vibe-code.
@@ -170,7 +155,7 @@ export default function Landing() {
         </Reveal>
 
         <Reveal delay={260}>
-          <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
+          <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
             <Link href="/dashboard" className="lf-btn lf-btn-dark">
               Start your free scan
               <Icon name="arrow-right" size={16} />
@@ -181,11 +166,12 @@ export default function Landing() {
           </div>
         </Reveal>
 
-        {/* The proof: one dashboard panel tilted over a perspective stage,
-            scaled wide and dissolving into the page at the bottom edge. */}
+        {/* The proof: the whole dashboard, panel matched to the capture's
+            own aspect ratio so nothing is cropped — soft blur on the far
+            (top) side, dissolving into the page at the bottom edge. */}
         <div className="relative mx-auto mt-2 max-w-6xl">
           <div className="lf-stage">
-            <div className="lf-shot lf-shot-a">
+            <div className="lf-shot">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src="/dashboard-live.png" alt="Secura dashboard with live scan" />
             </div>
