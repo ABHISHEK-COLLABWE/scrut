@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { ClerkProvider } from "@clerk/nextjs";
-import { Poppins, JetBrains_Mono, Oxanium, Syncopate, Geist, Outfit } from "next/font/google";
+import { Poppins, JetBrains_Mono, Oxanium, Syncopate, Geist, Outfit, Manrope, Inter } from "next/font/google";
 import "./globals.css";
 
 const poppins = Poppins({
@@ -43,6 +43,20 @@ const jetbrains = JetBrains_Mono({
   variable: "--font-jetbrains",
 });
 
+// The AgenForce pair, landing only: Manrope carries the display voice
+// (700–800, tight tracking — the geometric grotesque the template is set in)
+// and Inter is the body face. Both land as CSS variables consumed by .landing.
+const manrope = Manrope({
+  subsets: ["latin"],
+  weight: ["500", "600", "700", "800"],
+  variable: "--font-manrope",
+});
+
+const inter = Inter({
+  subsets: ["latin"],
+  variable: "--font-inter",
+});
+
 export const metadata: Metadata = {
   title: "Secura — security review for vibe-coded apps",
   description:
@@ -55,7 +69,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html
       lang="en"
       data-scroll-behavior="smooth"
-      className={`${poppins.variable} ${oxanium.variable} ${syncopate.variable} ${jetbrains.variable} ${geist.variable} ${outfit.variable}`}
+      className={`${poppins.variable} ${oxanium.variable} ${syncopate.variable} ${jetbrains.variable} ${geist.variable} ${outfit.variable} ${manrope.variable} ${inter.variable}`}
     >
       <body>
         {/* ClerkProvider sits inside <body>, not around <html>: the current

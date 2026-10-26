@@ -580,20 +580,40 @@ body {
   border-radius: 2px;
   transition: width 600ms cubic-bezier(0.22, 1, 0.36, 1);
 }/* ------------------------------------------------------------------ */
-/* Landing — white paper, black type, one blue.                         */
-/*                                                                      */
-/* The marketing page is its own scope: a white ground, black text and   */
-/* a single blue used for action and emphasis. Geist keeps the display   */
-/* voice so the page reads like a product rather than a poster. Nothing  */
-/* here touches the app's own dark scope — this is all under .landing.   */
+/* Landing — AgenForce scope. White ground, near-black type, neutral    */
+/* surfaces; Manrope display over Inter body. Everything sits under     */
+/* .landing (tokens) or the lf- prefix (signatures) — the app pages     */
+/* (dashboard, report, scan) are untouched.                             */
 /* ------------------------------------------------------------------ */
 .landing {
-  --hero-blue: #2F6BFF;
-  --hero-blue-hi: #1F55E0;
-  --hero-blue-soft: #4B7BFF;
-  --font-display: var(--font-geist), var(--font-poppins), system-ui, sans-serif;
+  /* AgenForce tokens. */
+  --lf-fg: #0A0A0A;
+  --lf-muted: #6B7280;
+  --lf-faint: #A1A1AA;
+  --lf-line: #E5E5E5;
+  --lf-card: #FAFAFA;
+  --lf-dark: #171717;
+  --lf-dark-hi: #2A2A2A;
+  --lf-green: #00C758;
+  --lf-red: #FB2C36;
+  --lf-yellow: #EDB200;
+  --lf-orange: #FE6E00;
+
+  /* Type: Manrope carries display (700–800, tight tracking), Inter the
+     body. Both are loaded in layout.tsx as CSS variables. */
+  --font-display: var(--font-manrope), var(--font-inter), system-ui, sans-serif;
+  --font-body: var(--font-inter), system-ui, sans-serif;
+
+  /* The shared SiteHeader paints its CTA from --hero-blue; inside this
+     scope those become AgenForce's dark neutrals so the shared button
+     re-skins without forking the component. */
+  --hero-blue: #171717;
+  --hero-blue-hi: #2A2A2A;
+  --hero-blue-soft: #2A2A2A;
+
   background-color: #FFFFFF;
-  color: #0A0A0A;
+  color: var(--lf-fg);
+  font-family: var(--font-body);
 }
 
 /* App pages keep the Oxanium display voice; the landing no longer shares it. */
@@ -602,188 +622,374 @@ main:not(.landing) .font-display {
     sans-serif;
 }
 
-/* The hero ground, full-bleed behind the copy.
+/* ------------------------------------------------------------------ */
+/* Reveal — scroll-in entrance, driven by <Reveal/>'s Intersection      */
+/* Observer adding .is-in once. Transition-only, so the global          */
+/* reduced-motion killer neutralises it for free.                       */
+/* ------------------------------------------------------------------ */
+.reveal {
+  opacity: 0;
+  transform: translateY(18px);
+  transition:
+    opacity 750ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 750ms cubic-bezier(0.16, 1, 0.3, 1);
+  transition-delay: var(--rd, 0ms);
+}
+.reveal.is-in {
+  opacity: 1;
+  transform: translateY(0);
+}
+@media (prefers-reduced-motion: reduce) {
+  .reveal {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+}
 
-   This was a Pexels photograph (32381943): a saturated blue geometric field.
-   It is now a gradient in the same family — white behind the copy, pale blue
-   towards the edges — because the interactive dot lattice in <ScanField />
-   needs a quiet surface. Ink dots at 14% vanish into a saturated photograph,
-   and the photograph's own geometry competed with the lattice; the gradient
-   keeps the photograph's light-centre/tinted-edge composition without the
-   contrast fight. Faded towards the bottom so the product frame sits on clean
-   white. */
-.hero-photo {
+/* ------------------------------------------------------------------ */
+/* Hero.                                                                */
+/* ------------------------------------------------------------------ */
+
+/* Faint drafting grid behind the claim, gone before mid-page. */
+.lf-grid-bg {
   position: absolute;
   inset: 0;
   pointer-events: none;
   background-image:
-    radial-gradient(
-      48rem 26rem at 50% 20%,
-      #ffffff 0%,
-      rgba(255, 255, 255, 0.92) 44%,
-      rgba(255, 255, 255, 0) 74%
-    ),
-    linear-gradient(180deg, #eef4ff 0%, #e7efff 44%, #dce8ff 72%, #f6f9ff 100%);
-  -webkit-mask-image: linear-gradient(
-    180deg,
-    #000 0%,
-    #000 56%,
-    rgba(0, 0, 0, 0.5) 74%,
-    transparent 90%
-  );
-  mask-image: linear-gradient(
-    180deg,
-    #000 0%,
-    #000 56%,
-    rgba(0, 0, 0, 0.5) 74%,
-    transparent 90%
-  );
+    linear-gradient(to right, rgba(10, 10, 10, 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(10, 10, 10, 0.05) 1px, transparent 1px);
+  background-size: 56px 56px;
+  -webkit-mask-image: radial-gradient(ellipse 75% 60% at 50% 0%, black 25%, transparent 78%);
+  mask-image: radial-gradient(ellipse 75% 60% at 50% 0%, black 25%, transparent 78%);
 }
 
-/* The interactive lattice. Masked to the same fade as the ground above so the
-   field never ends in a hard line. The canvas itself ignores pointer events —
-   every interaction is read from window listeners — so the links and buttons
-   above it keep working. */
-.scan-field {
-  -webkit-mask-image: linear-gradient(
-    180deg,
-    #000 0%,
-    #000 54%,
-    rgba(0, 0, 0, 0.55) 72%,
-    transparent 88%
-  );
-  mask-image: linear-gradient(
-    180deg,
-    #000 0%,
-    #000 54%,
-    rgba(0, 0, 0, 0.55) 72%,
-    transparent 88%
-  );
+/* The announcement pill: hairline card, live dot in AgenForce green. */
+.lf-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--lf-line);
+  background: #FFFFFF;
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--lf-fg);
+  box-shadow: 0 1px 2px rgba(10, 10, 10, 0.04);
+  transition: border-color 150ms ease;
+}
+.lf-badge:hover {
+  border-color: #C9C9C9;
+}
+.lf-badge-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--lf-green);
+  box-shadow: 0 0 0 3px rgba(0, 199, 88, 0.16);
 }
 
-/* One white halo behind the centred copy, sized to the copy block (hero-
-   relative 13%–63% at 1440px), so black type always sits on white. There is
-   deliberately no left-to-right gradient here: stacking one on top of the
-   photograph is what made the earlier hero read as a smudge. */
-.hero-wash {
+/* Buttons: the dark filled and hairline outlined pair. */
+.lf-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 10px;
+  padding: 13px 22px;
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 600;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease,
+    transform 150ms ease;
+}
+.lf-btn:active {
+  transform: translateY(1px);
+}
+.lf-btn-dark {
+  background: var(--lf-dark);
+  border: 1px solid var(--lf-dark);
+  color: #FFFFFF;
+  box-shadow:
+    0 1px 2px rgba(10, 10, 10, 0.2),
+    0 10px 28px -14px rgba(10, 10, 10, 0.45);
+}
+.lf-btn-dark:hover {
+  background: var(--lf-dark-hi);
+  border-color: var(--lf-dark-hi);
+}
+.lf-btn-outline {
+  background: #FFFFFF;
+  border: 1px solid var(--lf-line);
+  color: var(--lf-fg);
+}
+.lf-btn-outline:hover {
+  border-color: #C9C9C9;
+  background: var(--lf-card);
+}
+
+/* The hero screenshots: two panels tilted over a perspective stage, the
+   bottom edge dissolving into the page. The fade is a gradient sibling
+   (not a mask) so the panels' shadows stay intact under it. */
+.lf-stage {
+  position: relative;
+  margin-top: 44px;
+  height: clamp(300px, 40vw, 560px);
+  perspective: 1600px;
+}
+.lf-shot {
+  position: absolute;
+  overflow: hidden;
+  border-radius: 14px;
+  border: 1px solid rgba(10, 10, 10, 0.1);
+  background: #FFFFFF;
+  box-shadow:
+    0 60px 120px -40px rgba(10, 10, 10, 0.35),
+    0 2px 6px rgba(10, 10, 10, 0.08);
+  will-change: transform;
+}
+.lf-shot img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+.lf-shot-a {
+  left: 3%;
+  top: 4%;
+  width: 60%;
+  height: 88%;
+  transform: rotateX(48deg) rotateZ(-13deg);
+}
+.lf-shot-b {
+  right: 1%;
+  top: 20%;
+  width: 54%;
+  height: 88%;
+  transform: rotateX(48deg) rotateZ(-13deg) translateZ(70px);
+}
+.lf-stage-fade {
+  position: absolute;
+  inset-inline: -10%;
+  bottom: -1px;
+  height: 38%;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0.9) 55%, #FFFFFF 90%);
+  pointer-events: none;
+}
+@media (max-width: 767px) {
+  .lf-stage {
+    height: 300px;
+    perspective: 1100px;
+  }
+  .lf-shot-a {
+    left: 4%;
+    width: 92%;
+    height: 96%;
+    transform: rotateX(38deg) rotateZ(-8deg);
+  }
+  .lf-shot-b {
+    display: none;
+  }
+}
+
+/* Logo cloud — the real pipeline, muted until hovered. */
+.lf-logos {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 18px 42px;
+}
+.lf-logo {
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: #B8B8BC;
+  transition: color 200ms ease;
+}
+.lf-logo:hover {
+  color: var(--lf-fg);
+}
+
+/* Cards — recessed #FAFAFA, hairline, lift on hover. */
+.lf-card {
+  background: var(--lf-card);
+  border: 1px solid var(--lf-line);
+  border-radius: 18px;
+  transition:
+    transform 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 200ms ease,
+    border-color 200ms ease;
+}
+.lf-card:hover {
+  transform: translateY(-3px);
+  border-color: #D4D4D4;
+  box-shadow: 0 20px 45px -25px rgba(10, 10, 10, 0.2);
+}
+.lf-iconbox {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--lf-dark);
+  color: #FFFFFF;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+/* 2x2 product grid cells. */
+.lf-cell {
+  position: relative;
+  overflow: hidden;
+  background: var(--lf-card);
+  border: 1px solid var(--lf-line);
+  border-radius: 20px;
+  padding: 28px;
+}
+
+/* Orbit — one cell runs the red-team sweep as an instrument: severity
+   dots riding circular orbits around the shield. Each dot carries its
+   own --orbit-angle (start position), --orbit-radius and --dot colour;
+   the counter-rotation keeps glyphs upright. Compositor-only. */
+.lf-orbit {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background: radial-gradient(
-    36rem 24rem at 50% 34%,
-    rgba(255, 255, 255, 0.97) 0%,
-    rgba(255, 255, 255, 0.9) 46%,
-    rgba(255, 255, 255, 0.5) 76%,
-    rgba(255, 255, 255, 0) 100%
-  );
 }
-
-.hero-pill {
-  display: inline-flex;
-  align-items: center;
-  border: 1px solid rgba(47, 107, 255, 0.28);
-  background: #EFF4FF;
-  color: #1F55E0;
-  border-radius: 999px;
-  padding: 5px 12px;
-  font-size: 11.5px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+.lf-orbit-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 1px dashed rgba(10, 10, 10, 0.14);
 }
-
-.hero-accent {
-  color: var(--hero-blue);
+.lf-orbit-dot {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  border-radius: 50%;
+  background: var(--dot, var(--lf-dark));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dot, #171717) 20%, transparent);
+  animation: lf-orbit var(--orbit-duration, 16s) linear infinite;
 }
-
-/* The product frame under the copy: a white slab with a hairline and a soft
-   blue-tinted shadow, so the page has the shape of a product. */
-.hero-frame {
-  background: #FFFFFF;
-  border: 1px solid #E4E8F0;
-  border-radius: 16px;
-  box-shadow:
-    0 24px 60px -32px rgba(15, 32, 74, 0.28),
-    0 1px 2px rgba(15, 32, 74, 0.06);
-}
-
-/* The vector mark sits on white now — a black drop shadow read as smudge. */
-.brandmark {
-  filter: none;
-}
-
-/* Brand type: was white chrome for the dark app ground. On paper it is
-   simply ink, so every surface that carries the wordmark reads as type,
-   not chrome. */
-.chrome-text {
-  background-image: none;
-  -webkit-background-clip: border-box;
-  background-clip: border-box;
-  color: var(--color-fog);
-}
-
-.on-dark .chrome-text,
-.chrome-text.on-dark {
-  background-image: linear-gradient(180deg, #FFFFFF 0%, #E8E8E8 60%, #CFCFCF 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-
-/* Entrance. `both` keeps the pre-animation state from flashing, and the delay
-   variable lets a block stagger itself without a script. */
-@keyframes rise {
+@keyframes lf-orbit {
   from {
-    opacity: 0;
-    transform: translateY(22px);
-    filter: blur(7px);
+    transform: rotate(var(--orbit-angle)) translateX(var(--orbit-radius)) rotate(calc(var(--orbit-angle) * -1));
   }
   to {
-    opacity: 1;
-    transform: translateY(0);
-    filter: blur(0);
+    transform: rotate(calc(var(--orbit-angle) + 360deg)) translateX(var(--orbit-radius)) rotate(calc((var(--orbit-angle) + 360deg) * -1));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lf-orbit-dot {
+    animation: none;
   }
 }
 
-.reveal {
-  animation: rise 900ms cubic-bezier(0.16, 1, 0.3, 1) both;
-  animation-delay: var(--d, 0ms);
-}
-
-/* ------------------------------------------------------------------ */
-/* The annotation layer.                                                */
-/*                                                                      */
-/* Taken from technical dossiers: labels carry brackets, sections carry  */
-/* a slash, and real measurements sit in mono next to the thing they     */
-/* describe. It is what keeps a dense page legible — the small type is   */
-/* the map, the large type is the content. The landing page's labels sit */
-/* on the dark photograph and override the colour with Tailwind          */
-/* utilities (!text-white/…), so `.anno` stays the single definition.    */
-/* ------------------------------------------------------------------ */
-.anno {
+/* Audit trail — the log panel and its typewriter characters. */
+.lf-log {
   font-family: var(--font-mono);
-  font-size: 10.5px;
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
-  color: var(--color-mist);
+  font-size: 12.5px;
+  line-height: 1.85;
+}
+.lf-log .ts {
+  color: var(--lf-faint);
+}
+.lf-log .tag {
+  color: var(--lf-fg);
+  font-weight: 600;
+}
+.lf-log .msg {
+  color: #52525B;
+}
+.lf-caret {
+  display: inline-block;
+  width: 7px;
+  height: 14px;
+  background: var(--lf-dark);
+  margin-left: 3px;
+  vertical-align: -2px;
+  animation: blink 1.1s steps(1) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lf-caret {
+    animation: none;
+    opacity: 0.4;
+  }
 }
 
-.anno-bracket::before { content: "["; }
-.anno-bracket::after { content: "]"; }
+/* Typewriter: the current line is split into per-char spans by
+   <ActivityLog/>, each fading in on a staggered delay. */
+.lf-char {
+  display: inline-block;
+  opacity: 0;
+  animation: lf-char-in 180ms ease forwards;
+}
+@keyframes lf-char-in {
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lf-char {
+    opacity: 1;
+    animation: none;
+  }
+}
 
-.anno-slash::before { content: "/"; }
+/* Guardrail tag cloud. */
+.lf-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid var(--lf-line);
+  background: #FFFFFF;
+  border-radius: 999px;
+  padding: 6px 13px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #52525B;
+  transition: border-color 150ms ease, color 150ms ease;
+}
+.lf-tag:hover {
+  border-color: #C9C9C9;
+  color: var(--lf-fg);
+}
+.lf-tag i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--lf-green);
+}
 
-/* A datum inside a line of prose — the one number that matters there. */
-.anno-datum { color: var(--color-fog); }
-
-/* The statement break: the one oversized line between dense sections. */
-.statement {
-  font-family: var(--font-display);
-  font-size: clamp(29px, 5.4vw, 64px);
-  font-weight: 700;
-  line-height: 1.02;
-  letter-spacing: -0.025em;
-  text-wrap: balance;
+/* Landing footer — the shared chrome stays untouched; this footer's
+   grid lines radiate from the bottom edge and dissolve upward. */
+.lf-footer {
+  position: relative;
+  overflow: hidden;
+  border-top: 1px solid var(--lf-line);
+}
+.lf-footer-lines {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, rgba(10, 10, 10, 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(10, 10, 10, 0.05) 1px, transparent 1px);
+  background-size: 48px 48px;
+  -webkit-mask-image: radial-gradient(ellipse 100% 130% at 50% 118%, black 30%, transparent 72%);
+  mask-image: radial-gradient(ellipse 100% 130% at 50% 118%, black 30%, transparent 72%);
 }
 
 /* Reduced motion: kill ambient loops and long transitions, keep state

@@ -6,9 +6,10 @@ import AuthControls from "./AuthControls";
  * The site navbar, shared by the public pages. Never sticky: it scrolls away
  * with the page like any other row. On the landing it is passed `overlay`,
  * which makes it literally transparent — absolutely positioned over the hero
- * with no background and no border, so the lattice runs up behind it. Content
- * pages (product, pricing) mount the same row as a plain white header with
- * its hairline.
+ * with no background and no border — and `nav`, which swaps the default route
+ * links for in-page anchors (Features / Product / FAQs / Pricing, the
+ * AgenForce pattern). Content pages (product, pricing) mount the same row as
+ * a plain white header with its hairline and the default nav.
  */
 
 const NAV = [
@@ -21,7 +22,15 @@ const NAV = [
 const CTA =
   "inline-flex items-center justify-center gap-2 rounded-lg px-5 py-3 text-[14px] font-semibold transition-colors";
 
-export default function SiteHeader({ overlay = false }: { overlay?: boolean }) {
+export default function SiteHeader({
+  overlay = false,
+  nav,
+}: {
+  overlay?: boolean;
+  /** Replace the default route links — used on the landing for anchors. */
+  nav?: { label: string; href: string }[];
+}) {
+  const items = nav ?? NAV;
   return (
     <header className={overlay ? "absolute inset-x-0 top-0 z-20" : "border-b border-[#E8EBF2] bg-white"}>
       {/* Full-bleed: the brand presses the left viewport edge and the scan
@@ -35,7 +44,7 @@ export default function SiteHeader({ overlay = false }: { overlay?: boolean }) {
         </Link>
 
         <nav className="ml-auto hidden items-center gap-8 text-[13.5px] text-[#5A6070] md:flex">
-          {NAV.map((item) => (
+          {items.map((item) => (
             <Link
               key={item.href}
               href={item.href}
@@ -47,13 +56,16 @@ export default function SiteHeader({ overlay = false }: { overlay?: boolean }) {
         </nav>
 
         {/* Sign-in/sign-up when signed out, the avatar's account menu when
-            signed in — directly against the scan CTA, right-aligned on
-            mobile (nav hidden) and after the links on desktop. */}
-        <AuthControls />
+            signed in. Hidden below md: at 390px the row can't fit auth
+            controls next to the scan CTA without wrapping — mobile users
+            authenticate from the dashboard, which carries Clerk's own UI. */}
+        <div className="hidden md:block">
+          <AuthControls />
+        </div>
 
         <Link
           href="/dashboard"
-          className={`${CTA} bg-[var(--hero-blue)] text-white hover:bg-[var(--hero-blue-hi)]`}
+          className={`${CTA} max-md:!px-4 max-md:!py-2.5 max-md:!text-[13px] bg-[var(--hero-blue)] text-white hover:bg-[var(--hero-blue-hi)]`}
         >
           Start a scan
         </Link>
