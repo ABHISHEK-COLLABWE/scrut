@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { diversifyByFamily } from "../packages/analyst/src/models.js";
+import { diversifyByFamily, familyOf, panelDiversity } from "../packages/analyst/src/models.js";
 
 /**
  * The panel used to be the top-N models by measured coding score. That is the
@@ -40,5 +40,35 @@ describe("diversifyByFamily", () => {
     expect(diversifyByFamily(["x/1", "x/2"], 2)).toEqual(["x/1", "x/2"]);
     expect(diversifyByFamily(pool, 0)).toEqual([]);
     expect(diversifyByFamily([], 3)).toEqual([]);
+  });
+});
+
+/**
+ * The top-up rule above means a full panel can still be family-redundant, so
+ * the panel's diversity has to be measured rather than assumed — otherwise the
+ * report would call two checkpoints of one base model independent corroboration.
+ */
+describe("panelDiversity", () => {
+  it("counts distinct families once, in seating order", () => {
+    const read = panelDiversity(["nvidia/a", "zai/c", "qwen/d"]);
+    expect(read.families).toEqual(["nvidia", "zai", "qwen"]);
+    expect(read.repeats).toEqual([]);
+  });
+
+  it("flags every seat after the first in a family", () => {
+    const read = panelDiversity(["nvidia/a", "zai/c", "nvidia/b"]);
+    expect(read.families).toEqual(["nvidia", "zai"]);
+    expect(read.repeats).toEqual(["nvidia/b"]);
+  });
+
+  it("measures a real topped-up panel", () => {
+    const panel = diversifyByFamily(["x/1", "x/2", "y/3"], 3);
+    expect(panel).toEqual(["x/1", "y/3", "x/2"]);
+    expect(panelDiversity(panel).repeats).toEqual(["x/2"]);
+  });
+
+  it("treats an id with no prefix as its own family", () => {
+    expect(familyOf("bare-model")).toBe("bare-model");
+    expect(panelDiversity([]).families).toEqual([]);
   });
 });

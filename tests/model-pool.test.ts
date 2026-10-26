@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach, afterEach } from "vitest";
-import { selectFreeModels } from "../packages/analyst/src/models.js";
+import { selectFreeModels, surveyFreeModels } from "../packages/analyst/src/models.js";
 import type { ModelListing } from "../packages/analyst/src/openrouter.js";
 
 /**
@@ -114,5 +114,51 @@ describe("selectFreeModels", () => {
       base({ id: "v/ok" }),
     ]);
     expect(models.map((m) => m.id)).toEqual(["v/ok"]);
+  });
+});
+
+/**
+ * `models:doctor` explains the pool to an operator, which is only useful if the
+ * explanation is derived from the same rules that built it. These tests pin
+ * that: one pass, two views, and the counts always add up to the catalogue.
+ */
+describe("surveyFreeModels", () => {
+  const catalogue: ModelListing[] = [
+    base({ id: "good/one" }),
+    base({ id: "good/two", context_length: 300_000 }),
+    base({ id: "paid/model", pricing: { prompt: "0.1", completion: "0" } }),
+    base({ id: "openrouter/free" }),
+    base({ id: "nojson/model", supported_parameters: ["temperature"] }),
+    base({ id: "image/model", architecture: { output_modalities: ["image", "text"] } }),
+    base({ id: "small/model", context_length: 8_000 }),
+    base({ id: "expired/model", expiration_date: "2020-01-01T00:00:00Z" }),
+  ];
+
+  it("agrees with selectFreeModels exactly", () => {
+    const survey = surveyFreeModels(catalogue, { minContext: 100_000, now: Date.parse("2026-01-01") });
+    expect(survey.models).toEqual(
+      selectFreeModels(catalogue, { minContext: 100_000, now: Date.parse("2026-01-01") })
+    );
+    expect(survey.models.map((m) => m.id)).toEqual(["good/two", "good/one"]);
+  });
+
+  it("accounts for every entry it rejected", () => {
+    const survey = surveyFreeModels(catalogue, { minContext: 100_000, now: Date.parse("2026-01-01") });
+    expect(survey.total).toBe(catalogue.length);
+    expect(survey.free).toBe(7);
+    expect(survey.rejected).toEqual({
+      "not-free": 1,
+      router: 1,
+      "no-json": 1,
+      "non-text": 1,
+      "small-context": 1,
+      expiring: 1,
+    });
+    const rejected = Object.values(survey.rejected).reduce((a, b) => a + b, 0);
+    expect(survey.models.length + rejected).toBe(catalogue.length);
+  });
+
+  it("reports the context floor it applied", () => {
+    expect(surveyFreeModels(catalogue, { minContext: 32_000 }).minContext).toBe(32_000);
   });
 });

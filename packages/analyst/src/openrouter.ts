@@ -24,9 +24,14 @@ export const DEFAULT_MODEL_CHAIN = [
   // from the free tier (404: "unavailable for free") and is deliberately not
   // listed — a dead first entry burns one attempt of every chain on every scan.
   "nvidia/nemotron-3-super-120b-a12b:free", // 262k ctx, structured + json
-  "qwen/qwen3.8-27b:free", // 262k ctx, structured
+  "google/gemma-4-31b-it:free", // 262k ctx, highest measured coding score in the pool
   "openrouter/free", // router that picks a free model for us
 ];
+
+// This list is only reached when catalogue discovery fails (see models.ts), so
+// it stays short. It is still checked against the live catalogue on every
+// `npm run verify:ai` and `npm run models:doctor` run — a retired id here is a
+// bug, not a fact of life.
 
 /**
  * The subset of a raw OpenRouter catalogue entry this project actually reads.
@@ -254,7 +259,7 @@ export async function chatJson<T>(opts: {
           Authorization: `Bearer ${apiKey}`,
           "Content-Type": "application/json",
           "HTTP-Referer": process.env.APP_URL ?? "https://loopguardsec.vercel.app",
-          "X-Title": "LoopGuard",
+          "X-Title": "Secura",
         },
         body: JSON.stringify({
           model,

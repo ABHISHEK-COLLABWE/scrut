@@ -2,7 +2,7 @@
   "name": "vuln-app",
   "version": "1.0.0",
   "private": true,
-  "description": "INTENTIONALLY VULNERABLE fixture for testing VibeSec. Never deploy. Never run in production.",
+  "description": "INTENTIONALLY VULNERABLE fixture for testing Secura. Never deploy. Never run in production.",
   "scripts": {
     "start": "node server.js"
   },

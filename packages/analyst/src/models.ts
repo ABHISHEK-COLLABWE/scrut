@@ -54,42 +54,99 @@ function isFree(m: ModelListing): boolean {
 }
 
 /**
- * Pulls a usable free-model pool out of raw catalogue entries.
+ * Why a catalogue entry was left out of the pool.
  *
- * Exported separately from the network call so the filtering rules can be tested
- * against a fixed catalogue, with no network and no cache involved.
+ * Reported rather than silently dropped: "7 usable models" is a number nobody
+ * can act on, whereas "11 rejected for context length, 4 for missing JSON" tells
+ * an operator exactly which setting would widen the pool and by how much.
  */
-export function selectFreeModels(
+export type RejectionReason =
+  | "not-free"
+  | "router"
+  | "no-json"
+  | "non-text"
+  | "small-context"
+  | "expiring";
+
+export interface ModelSurvey {
+  /** Every catalogue entry considered. */
+  total: number;
+  /** Entries priced at zero for both prompt and completion. */
+  free: number;
+  /** The usable pool, best first — identical to `selectFreeModels`. */
+  models: ModelInfo[];
+  rejected: Record<RejectionReason, number>;
+  /** The context floor this survey applied, so the report explains itself. */
+  minContext: number;
+}
+
+/**
+ * Filters the catalogue once and reports both what survived and what did not.
+ *
+ * `selectFreeModels` is the same rules minus the bookkeeping, so there is one
+ * implementation rather than a doctor that drifts from the scanner it describes.
+ */
+export function surveyFreeModels(
   catalogue: ModelListing[],
   opts: { minContext?: number; now?: number } = {}
-): ModelInfo[] {
+): ModelSurvey {
   const minContext = opts.minContext ?? (Number(process.env.MODEL_MIN_CONTEXT) || 100_000);
   const now = opts.now ?? Date.now();
 
+  const rejected: Record<RejectionReason, number> = {
+    "not-free": 0,
+    router: 0,
+    "no-json": 0,
+    "non-text": 0,
+    "small-context": 0,
+    expiring: 0,
+  };
   const picked: ModelInfo[] = [];
+  let free = 0;
+
   for (const m of catalogue) {
-    if (!m?.id || !isFree(m)) continue;
+    if (!m?.id) continue;
+    if (!isFree(m)) {
+      rejected["not-free"]++;
+      continue;
+    }
+    free++;
     // A router entry ("openrouter/free") picks a model for us, which defeats the
     // point of a panel: we would not know which model produced which finding.
-    if (m.id.startsWith("openrouter/")) continue;
+    if (m.id.startsWith("openrouter/")) {
+      rejected.router++;
+      continue;
+    }
 
     const params = m.supported_parameters ?? [];
     const structured = params.includes("structured_outputs");
     const responseFormat = params.includes("response_format");
     // Without one of these, JSON discipline rests entirely on the prompt. Still
     // workable (we validate and repair), but not a model we choose deliberately.
-    if (!structured && !responseFormat) continue;
+    if (!structured && !responseFormat) {
+      rejected["no-json"]++;
+      continue;
+    }
 
     // Text in, text out. A model that emits audio cannot answer a role prompt.
     const outs = m.architecture?.output_modalities ?? ["text"];
-    if (!outs.includes("text") || outs.length > 1) continue;
+    if (!outs.includes("text") || outs.length > 1) {
+      rejected["non-text"]++;
+      continue;
+    }
 
-    if ((m.context_length ?? 0) < minContext) continue;
+    if ((m.context_length ?? 0) < minContext) {
+      rejected["small-context"]++;
+      continue;
+    }
 
     // The catalogue tells us when a model is being retired; believe it.
     if (m.expiration_date) {
       const expires = Date.parse(m.expiration_date);
-      if (Number.isFinite(expires) && expires < now) continue;
+      if (Number.isFinite(expires) && expires < now) {
+        rejected.expiring++;
+        continue;
+      }
     }
 
     picked.push({
@@ -104,12 +161,49 @@ export function selectFreeModels(
   }
 
   // Measured coding ability first, then context, then id for a stable order.
-  return picked.sort(
+  picked.sort(
     (a, b) =>
       (b.codingIndex ?? -1) - (a.codingIndex ?? -1) ||
       b.contextLength - a.contextLength ||
       a.id.localeCompare(b.id)
   );
+
+  return { total: catalogue.length, free, models: picked, rejected, minContext };
+}
+
+/**
+ * Pulls a usable free-model pool out of raw catalogue entries.
+ *
+ * Exported separately from the network call so the filtering rules can be tested
+ * against a fixed catalogue, with no network and no cache involved.
+ */
+export function selectFreeModels(
+  catalogue: ModelListing[],
+  opts: { minContext?: number; now?: number } = {}
+): ModelInfo[] {
+  return surveyFreeModels(catalogue, opts).models;
+}
+
+/**
+ * Raw catalogue entries, uncached. Empty array means "catalogue unavailable" —
+ * callers must fall back rather than treat that as "no models exist".
+ *
+ * Exposed so diagnostics can explain a rejection instead of only reporting the
+ * survivors; the pool itself is built from the same entries.
+ */
+export async function fetchCatalogue(
+  opts: { signal?: AbortSignal } = {}
+): Promise<ModelListing[]> {
+  try {
+    const res = await fetch(CATALOGUE_URL, {
+      signal: opts.signal ?? AbortSignal.timeout(30_000),
+    });
+    if (!res.ok) return [];
+    const { data } = (await res.json()) as { data?: ModelListing[] };
+    return data ?? [];
+  } catch {
+    return [];
+  }
 }
 
 /**
@@ -119,12 +213,7 @@ export function selectFreeModels(
 export async function listFreeModels(opts: { signal?: AbortSignal } = {}): Promise<ModelInfo[]> {
   if (cache && Date.now() - cache.at < CACHE_TTL_MS) return cache.models;
   try {
-    const res = await fetch(CATALOGUE_URL, {
-      signal: opts.signal ?? AbortSignal.timeout(30_000),
-    });
-    if (!res.ok) return cache?.models ?? [];
-    const { data } = (await res.json()) as { data?: ModelListing[] };
-    const models = selectFreeModels(data ?? []);
+    const models = selectFreeModels(await fetchCatalogue(opts));
     if (!models.length) return cache?.models ?? [];
     cache = { at: Date.now(), models };
     return models;
@@ -185,12 +274,49 @@ export function panelSize(): number {
  * `qwen/`, …) — the cheapest proxy for distinct weights available from the
  * catalogue alone.
  */
+/** Provider prefix — the cheapest proxy for "different weights" the catalogue offers. */
+export function familyOf(id: string): string {
+  return id.split("/")[0] ?? id;
+}
+
+export interface PanelDiversity {
+  panel: string[];
+  /** Families in seating order. */
+  families: string[];
+  /** Seats whose family was already seated earlier — the panel's weak spot. */
+  repeats: string[];
+}
+
+/**
+ * Reads a panel back and says whether it is actually family-diverse.
+ *
+ * `diversifyByFamily` tops up from the remainder when the pool has fewer
+ * families than seats, so a panel can be full and still contain two checkpoints
+ * of one family. That is a reasonable trade — a fuller panel beats a smaller
+ * one — but it must not be reported as independent corroboration, so the panel
+ * is measured rather than assumed.
+ */
+export function panelDiversity(panel: string[]): PanelDiversity {
+  const seen = new Set<string>();
+  const families: string[] = [];
+  const repeats: string[] = [];
+  for (const id of panel) {
+    const family = familyOf(id);
+    if (seen.has(family)) repeats.push(id);
+    else {
+      seen.add(family);
+      families.push(family);
+    }
+  }
+  return { panel: [...panel], families, repeats };
+}
+
 export function diversifyByFamily(ids: string[], size: number): string[] {
   if (size <= 0) return [];
   const seen = new Set<string>();
   const out: string[] = [];
   for (const id of ids) {
-    const family = id.split("/")[0] ?? id;
+    const family = familyOf(id);
     if (seen.has(family)) continue;
     seen.add(family);
     out.push(id);

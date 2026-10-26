@@ -1,339 +1,303 @@
 import Link from "next/link";
-import BrandMark from "@/components/BrandMark";
-import { listScans } from "@/lib/scans";
-import { getVisitorId } from "@/lib/visitor";
+import { auth } from "@clerk/nextjs/server";
+import Icon from "@/components/Icon";
+import { listScans, type ScanRecord } from "@/lib/scans";
+import { getOwnerId } from "@/lib/auth";
 import { FREE_SCAN_LIMIT, PAYWALL_ENABLED } from "@/lib/trials";
 import FindingsExplorer from "@/components/FindingsExplorer";
-import { DeltaPill, StackedBars, TrendLine } from "@/components/DashboardCharts";
-import LiveScanPanel from "@/components/LiveScanPanel";
-import { SEV_ORDER } from "@/components/chart-theme";
+import LiveScanGraph from "@/components/LiveScanGraph";
+import {
+  DashboardSidebar,
+  GREEN_SOFT,
+} from "@/components/DashboardSidebar";
+import { attackLabel, countByAttack, countBySeverity } from "@/components/chart-theme";
+import DashboardUploader from "@/components/DashboardUploader";
+import AnomaliesChart, { type AnomalyPoint } from "@/components/AnomaliesChart";
+import { compareFindings, remediationHeadline } from "@/lib/remediation";
 
 export const dynamic = "force-dynamic";
 
-/**
- * The dashboard: what the scans found, and the findings themselves.
- *
- * Four numbers, two charts, one table — nothing else. Each card states its own
- * window in the label, because the numbers are counted over different periods:
- * an unlabelled "Critical Vulnerabilities: 0" next to a table of critical
- * findings read as a contradiction, when the card was simply counting today.
- *
- * Deltas are hidden (not faked) when there is no prior period to compare with.
- */
+/* ------------------------------------------------------------------------ */
+/* The dashboard: light frame, left rail, the drop-your-.zip starter, four    */
+/* metric cards, the threat-anomalies wave, and the findings table. Every    */
+/* number is read off the complete-scan history — no stand-in figures.       */
+/* ------------------------------------------------------------------------ */
 
-const DAY = 86_400_000;
+const GREEN_DARK = "#3E7D1F";
+const RED_SOFT = "#FBE9E7";
+const RED_TEXT = "#B3261E";
+const NEUTRAL_SOFT = "#F1F1EF";
+const NEUTRAL_TEXT = "#6B6B66";
 
-function dayStart(t: number): number {
-  const d = new Date(t);
-  d.setHours(0, 0, 0, 0);
-  return d.getTime();
+function filesOf(stats: unknown): number {
+  if (!stats || typeof stats !== "object") return 0;
+  const files = (stats as { files?: unknown }).files;
+  return typeof files === "number" && Number.isFinite(files) ? files : 0;
 }
 
-/** Signed % change between two period sums; null when the base is empty. */
-function pctDelta(current: number, previous: number): number | null {
-  if (previous === 0) return null;
-  return ((current - previous) / previous) * 100;
+/** Percent change between two scan readings; null when there is no earlier
+    scan to compare against. */
+function pctDelta(previous: number, current: number): number {
+  if (previous === 0) return current === 0 ? 0 : 100;
+  return Math.round(((current - previous) / previous) * 100);
 }
 
-function mean(xs: number[]): number | null {
-  return xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : null;
+/** The "Trending …" line under a metric number: same slot as the mock's
+    headline, but the sentence is derived from the two readings, not
+    hand-written. */
+function deltaHeadline(delta: number | null, noun: string): string {
+  if (delta === null) return `First ${noun} to compare from`;
+  if (delta > 0) return `Up ${delta}% from the previous scan`;
+  if (delta < 0) return `Down ${Math.abs(delta)}% from the previous scan`;
+  return "Unchanged from the previous scan";
+}
+
+function MetricCard(props: {
+  label: string;
+  value: string | number;
+  delta: number | null;
+  /** Up is good news for this metric — recolours the chip honestly. */
+  upIsGood: boolean;
+  headline: string;
+  caption: string;
+}) {
+  // A rising count can be welcome (coverage, fixes) or unwelcome (critical
+  // findings) — the chip carries the traveller's colour, not the inevitability.
+  // Zero movement is no signal: neutral, neither good nor bad.
+  const good =
+    props.delta === null || props.delta === 0
+      ? null
+      : props.upIsGood
+        ? props.delta > 0
+        : props.delta < 0;
+  const chipBg = good === null ? NEUTRAL_SOFT : good ? GREEN_SOFT : RED_SOFT;
+  const chipFg = good === null ? NEUTRAL_TEXT : good ? GREEN_DARK : RED_TEXT;
+  const dir = props.delta === null ? "trend-flat" : props.delta > 0 ? "trend-up" : props.delta < 0 ? "trend-down" : "trend-flat";
+  return (
+    <div className="rounded-xl border border-[#E7E7E3] bg-white p-4 shadow-[0_1px_2px_rgba(20,20,15,0.04)]">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[12.5px] font-medium text-[#4B4B47]">{props.label}</span>
+        {props.delta !== null && (
+          <span
+            className="inline-flex items-center gap-1 rounded-full px-2 py-[3px] text-[11px] font-semibold"
+            style={{ background: chipBg, color: chipFg }}
+          >
+            <Icon name={dir} size={11} />
+            {props.delta > 0 ? "+" : props.delta < 0 ? "−" : ""}
+            {Math.abs(props.delta)}%
+          </span>
+        )}
+      </div>
+      <p className="mt-3 text-[27px] font-semibold leading-none tracking-[-0.02em] text-[#18181B]">
+        {props.value}
+      </p>
+      <p className="mt-4 flex items-center gap-1.5 text-[12.5px] font-medium text-[#3B3B37]">
+        {props.headline}
+        <Icon name={dir} size={12} className="text-[#8A8A83]" />
+      </p>
+      <p className="mt-0.5 text-[12px] leading-relaxed text-[#8A8A83]">{props.caption}</p>
+    </div>
+  );
 }
 
 export default async function Dashboard() {
-  const visitorId = await getVisitorId();
-  const scans = visitorId ? await listScans(visitorId) : [];
+  // The dashboard is the signed-in surface: scans, findings and the paywall
+  // counter all key on the visitor's identity. A signed-out request is
+  // redirected to sign-in rather than shown an empty shell.
+  await auth.protect();
+
+  const ownerId = await getOwnerId();
+  const scans: ScanRecord[] = ownerId ? await listScans(ownerId) : [];
   const completed = scans.filter((s) => s.status === "done");
   const allFindings = completed.flatMap((s) => s.findings);
-  const left = Math.max(0, FREE_SCAN_LIMIT - completed.length);
+  const sevCounts = countBySeverity(allFindings);
 
-  const now = Date.now();
-  const today = dayStart(now);
-  const inWindow = (t: number, days: number) => t > now - days * DAY && t <= now;
-
-  // ---- Critical findings today vs yesterday.
-  const critByDay = new Map<number, number>();
-  for (const s of completed) {
-    const n = s.findings.filter((f) => f.severity === "critical").length;
-    if (n === 0) continue;
-    const t = dayStart(s.createdAt.getTime());
-    critByDay.set(t, (critByDay.get(t) ?? 0) + n);
-  }
-  const critToday = critByDay.get(today) ?? 0;
-  const critDelta = pctDelta(critToday, critByDay.get(today - DAY) ?? 0);
-
-  // ---- Findings in the last 7 days vs the 7 before.
-  const findingsByScan = completed.map((s) => ({ t: s.createdAt.getTime(), n: s.findings.length }));
-  const findings7 = findingsByScan.filter((x) => inWindow(x.t, 7)).reduce((s, x) => s + x.n, 0);
-  const findingsPrev7 = findingsByScan
-    .filter((x) => inWindow(x.t, 14) && !inWindow(x.t, 7))
-    .reduce((s, x) => s + x.n, 0);
-  const findingsDelta = pctDelta(findings7, findingsPrev7);
-
-  // ---- Mean scan duration, last 7 days vs the 7 before. Real units: the
-  // pipeline runs in minutes, so the card shows minutes, not invented days.
-  const durations = (to: number) =>
-    completed
-      .filter((s) => s.startedAt && s.finishedAt)
-      .filter((s) => {
-        const t = s.finishedAt!.getTime();
-        return t > to - 7 * DAY && t <= to;
-      })
-      .map((s) => (s.finishedAt!.getTime() - s.startedAt!.getTime()) / 60_000)
-      .filter((m) => m > 0 && m < 24 * 60);
-  const scanTime = mean(durations(now));
-  const scanTimePrev = mean(durations(now - 7 * DAY));
-  const scanTimeDelta =
-    scanTime != null && scanTimePrev != null ? pctDelta(scanTime, scanTimePrev) : null;
-  const scanTimeText =
-    scanTime == null ? "—" : scanTime >= 60 ? `${(scanTime / 60).toFixed(1)}h` : `${scanTime.toFixed(1)}m`;
-
-  // ---- Share of scans that came back contained (risk < 40), last 30 days.
-  const finished = completed.filter((s) => s.riskScore != null);
-  const containedRate = (to: number) => {
-    const window_ = finished.filter((s) => {
-      const t = s.createdAt.getTime();
-      return t > to - 30 * DAY && t <= to;
-    });
-    if (window_.length === 0) return null;
-    return (window_.filter((s) => (s.riskScore ?? 0) < 40).length / window_.length) * 100;
-  };
-  const compliance30 = containedRate(now);
-  const compliancePrev30 = containedRate(now - 30 * DAY);
-  const complianceDelta =
-    compliance30 != null && compliancePrev30 != null ? compliance30 - compliancePrev30 : null;
-
-  // ---- Findings per day by severity, last 10 days — the one trend chart.
-  const sevByDay = new Map<string, number>();
-  for (const s of completed) {
-    const t = dayStart(s.createdAt.getTime());
-    if (t < today - 9 * DAY) continue;
-    for (const f of s.findings) {
-      sevByDay.set(`${t}:${f.severity}`, (sevByDay.get(`${t}:${f.severity}`) ?? 0) + 1);
-    }
-  }
-  const fmtDay = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
-  const stackDays: Array<{ label: string } & Record<string, number | string>> = [];
-  for (let i = 9; i >= 0; i--) {
-    const t = today - i * DAY;
-    const row: { label: string } & Record<string, number | string> = {
-      label: fmtDay.format(new Date(t)),
-    };
-    for (const sev of SEV_ORDER) row[sev] = sevByDay.get(`${t}:${sev}`) ?? 0;
-    stackDays.push(row);
-  }
-  const STACK_GREYS = ["#3A3A3A", "#5A5A5A", "#8A8A8A", "#B9B9B9", "#E6E6E6"];
-  const stackKeys = SEV_ORDER.map((sev, i) => ({
-    key: sev,
-    label: sev,
-    color: STACK_GREYS[i] ?? "#5A5A5A",
-  }));
-
-  // ---- Risk score of each of the last 7 scored runs. Unscored scans are
-  // excluded rather than plotted as 0, which would fake a crash.
-  const recentScans = finished.slice(0, 7).reverse();
-  const trend = recentScans.map((s) => ({
-    label: s.createdAt.toLocaleDateString("en-US", { weekday: "short" }),
-    value: s.riskScore ?? 0,
-    text: `${s.riskScore ?? 0}`,
-  }));
-  const trendDelta =
-    trend.length >= 2 && trend[0] && trend[trend.length - 1]
-      ? pctDelta(trend[trend.length - 1]!.value, trend[0]!.value)
-      : null;
-
-  const empty = scans.length === 0;
-
-  // A scan that is still going. `listScans` returns every status, so the
-  // dashboard can show the run instead of a chart of totals that excludes it:
-  // during a scan the reader wants to see the scan. Only one can be in flight
-  // per visitor in practice (the rate limit and the free allowance see to
-  // that), and the newest is the one to show.
+  // A scan that is still going: the live mind map takes the hero slot above
+  // the metrics while it runs, then the route refresh swaps in its findings.
   const active = scans.find((s) => s.status === "queued" || s.status === "running") ?? null;
 
-  const kpis = [
-    {
-      label: "Critical findings · today",
-      value: String(critToday),
-      delta: critDelta,
-      good: "down" as const,
-      note: "vs yesterday",
-    },
-    {
-      label: "Findings · last 7 days",
-      value: String(findings7),
-      delta: findingsDelta,
-      good: "down" as const,
-      note: "vs prior 7 days",
-    },
-    {
-      label: "Mean scan time · last 7 days",
-      value: scanTimeText,
-      delta: scanTimeDelta,
-      good: "down" as const,
-      note: "vs prior 7 days",
-    },
-    {
-      label: "Scans contained · last 30 days",
-      value: compliance30 == null ? "—" : `${Math.round(compliance30)}%`,
-      delta: complianceDelta,
-      good: "up" as const,
-      note: "risk under 40",
-    },
-  ];
+  // Newest-first: [0] is the latest run, [1] the one to compare against.
+  const latest = completed[0] ?? null;
+  const earlier = completed[1] ?? null;
+
+  const critOf = (s: ScanRecord | null) =>
+    s ? countBySeverity(s.findings).critical ?? 0 : 0;
+  const pathsOf = (s: ScanRecord | null) =>
+    s ? Object.keys(countByAttack(s.findings)).length : 0;
+  const filesOfScan = (s: ScanRecord | null) => (s ? filesOf(s.stats) : 0);
+
+  const latestAttack = latest ? countByAttack(latest.findings) : {};
+  const exploitPaths = Object.keys(latestAttack).length;
+  const attackCounts = countByAttack(allFindings);
+  const pathsEver = Object.keys(attackCounts).length;
+
+  const filesEver = completed.reduce((sum, s) => sum + filesOf(s.stats), 0);
+
+  // One point per completed scan for the anomaly chart.
+  const series: AnomalyPoint[] = completed
+    .slice(0, 12)
+    .map((s) => ({
+      id: s.id,
+      name: s.sourceName,
+      at: (s.finishedAt ?? s.createdAt).getTime(),
+      total: s.findings.length,
+      severe: s.findings.filter((f) => f.severity === "critical" || f.severity === "high").length,
+    }));
+
+  // The server owns "now": the wave's window cutoff and hydration must read
+  // the same instant — Date.now() inside the client component would compute
+  // it twice, seconds apart, and a boundary-straddling point would trigger
+  // React's "server HTML didn't match the client" regeneration.
+  const nowMs = Date.now();
+
+  // Compare only re-scans of the same project: diffing a different archive
+  // or a URL scan against the last one would invent stability (or dire
+  // regressions) out of unrelated files.
+  const comparison =
+    latest &&
+    earlier &&
+    latest.sourceName === earlier.sourceName &&
+    latest.sourceKind === earlier.sourceKind
+      ? compareFindings(earlier.findings, latest.findings)
+      : null;
+  const patchHeadline = comparison
+    ? remediationHeadline(comparison) ?? "No change between the last two scans"
+    : "Run a second scan on the same project";
 
   return (
-    <main className="ref-scope min-h-screen">
-      <header className="sticky top-0 z-20 border-b border-white/10 bg-[#0a0a0a]/92 backdrop-blur">
-        <div className="mx-auto flex max-w-[1200px] items-center gap-3 px-5 py-3">
-          <Link href="/" className="flex items-center gap-2" aria-label="Secura home">
-            <BrandMark size={18} />
-            <span className="text-[13.5px] font-semibold tracking-[0.16em] text-[#fcfcfc]">
-              SECURA
-            </span>
-          </Link>
-          <span className="text-[#3a3a3a]" aria-hidden="true">
-            /
-          </span>
-          <span className="text-[13px] text-[#a1a1a1]">Dashboard</span>
+    <main className="relative flex min-h-screen bg-[#FAFAF8] text-[#18181B]">
+      <DashboardSidebar
+        scans={scans.map((s) => ({
+          id: s.id,
+          name: s.sourceName,
+          status: s.status,
+          riskScore: s.riskScore,
+        }))}
+        paywallExhausted={PAYWALL_ENABLED && completed.length >= FREE_SCAN_LIMIT}
+        freeLimit={FREE_SCAN_LIMIT}
+        finishedCount={completed.length}
+      />
 
-          <div className="ml-auto flex items-center gap-2">
-            <Link
-              href="/scan/demo"
-              className="hidden rounded-lg border border-white/10 px-3.5 py-1.5 text-[13px] text-[#a1a1a1] transition-colors hover:border-white/25 hover:text-[#fcfcfc] sm:block"
-            >
-              Live demo
-            </Link>
-            <Link
-              href="/scan/new"
-              className="rounded-lg bg-[#fcfcfc] px-3.5 py-1.5 text-[13px] font-semibold text-[#0a0a0a] transition-colors hover:bg-white/90"
-            >
-              New scan
-            </Link>
-          </div>
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Mobile-only compact brand bar — the rail is a desktop affordance. */}
+        <div className="border-b border-[#E7E7E3] bg-white px-5 py-3 lg:hidden">
+          <span className="text-[14px] font-semibold">Secura</span>
         </div>
-      </header>
 
-      <div className="mx-auto max-w-[1200px] space-y-4 px-5 py-5">
-        {empty ? (
-          <section className="ref-card px-6 py-16 text-center">
-            <h1 className="text-[20px] font-semibold">Run your first scan</h1>
-            <p className="mx-auto mt-2 max-w-md text-[14px] text-[#a1a1a1]">
-              Upload a .zip of your project, or run the demo to see a full report first.
-            </p>
-            <div className="mt-5 flex justify-center gap-2">
-              <Link
-                href="/scan/new"
-                className="rounded-lg bg-[#fcfcfc] px-4 py-2 text-[13.5px] font-semibold text-[#0a0a0a] transition-colors hover:bg-white/90"
-              >
-                Upload a project
-              </Link>
-              <Link
-                href="/scan/demo"
-                className="rounded-lg border border-white/15 px-4 py-2 text-[13.5px] font-semibold text-[#fcfcfc] transition-colors hover:border-white/35"
-              >
-                Try the demo
-              </Link>
-            </div>
-          </section>
-        ) : (
-          <>
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              {kpis.map((kpi) => (
-                <section key={kpi.label} className="ref-card px-5 py-4">
-                  <p className="text-[13px] text-[#a1a1a1]">{kpi.label}</p>
-                  <p className="mt-1.5 text-[30px] font-semibold leading-none tracking-[-0.01em]">
-                    {kpi.value}
-                  </p>
-                  <p className="mt-2.5 flex items-center gap-1.5 text-[12.5px] text-[#6e6e6e]">
-                    {kpi.delta != null && <DeltaPill value={kpi.delta} good={kpi.good} />}
-                    {kpi.note}
-                  </p>
-                </section>
-              ))}
-            </div>
+        <div className="mx-auto w-full max-w-[1400px] flex-1 px-6 py-5">
+          {/* Header — the mock's title row; the dropzone below is the starter. */}
+          <div className="mb-4">
+            <h1 className="text-[20px] font-semibold tracking-[-0.02em]">Security Posture</h1>
+          </div>
 
-            {/* The live scan takes the severity chart's exact place while a run
-                is in flight — same width, same height — so the page does not
-                restructure under the reader mid-scan, and the swap back is a
-                content change, not a layout jump. Both children fill the cell;
-                the height is pinned on the wrapper rather than on either card
-                so neither can drift the slot. */}
-            <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
-              <div className="min-w-0 lg:h-[var(--chart-h)]">
-                {active ? (
-                  <LiveScanPanel
-                    scanId={active.id}
-                    sourceName={active.sourceName}
-                    status={active.status}
-                    startedAt={active.startedAt?.toISOString().slice(11, 16)}
-                    findingCount={active.findings.length}
-                  />
-                ) : (
-                  <StackedBars
-                    data={stackDays}
-                    title="Findings by severity"
-                    subtitle="Findings per day, last 10 days."
-                    keys={stackKeys}
-                  />
-                )}
-              </div>
-              <TrendLine
-                data={trend}
-                title="Risk per scan"
-                subtitle="Score of each of the last 7 scans."
-                delta={trendDelta}
-                deltaGood="down"
-                valueSuffix="risk score 0–100"
-              />
-            </div>
+          {/* The run starter lives on the page itself: one .zip, one button. */}
+          <DashboardUploader />
 
-            <section className="ref-card min-w-0 px-5 py-4">
-              <h2 className="text-[17px] font-semibold tracking-[-0.01em]">Findings</h2>
-              <p className="mt-1 text-[13.5px] text-[#a1a1a1]">
-                {allFindings.length} across {completed.length}{" "}
-                {completed.length === 1 ? "scan" : "scans"} — filter, sort, and copy a fix
-                prompt for your AI.
-              </p>
-              <div className="mt-4 max-h-[var(--findings-h)] overflow-y-auto">
-                <FindingsExplorer
-                  findings={allFindings.map((f) => ({
-                    id: f.id,
-                    severity: f.severity,
-                    title: f.title,
-                    whatIsWrong: f.whatIsWrong,
-                    whyItMatters: f.whyItMatters,
-                    howToFix: f.howToFix,
-                    cwe: f.cwe,
-                    path: f.path,
-                    lines: f.lines,
-                    source: f.source,
-                    confidence: f.confidence,
-                    attackType: f.attackType,
-                    exploitPath: f.exploitPath,
-                    remediation: f.remediation,
-                    models: f.models,
-                    corroboration: f.corroboration,
-                    disputed: f.disputed,
-                  }))}
-                />
+          {/* The live scan holds the hero slot while a run is in flight. */}
+          {active && (
+            <section
+              className="mb-4 overflow-hidden rounded-xl border border-[#E7E7E3] bg-white shadow-[0_1px_2px_rgba(20,20,15,0.04)]"
+              aria-label="Live scan"
+            >
+              <div className="h-[560px]">
+                <LiveScanGraph scanId={active.id} status={active.status} />
               </div>
             </section>
+          )}
 
-            {PAYWALL_ENABLED && left === 0 && (
-              <section className="ref-card flex flex-wrap items-center justify-between gap-3 px-5 py-4">
-                <p className="max-w-xl text-[13px] text-[#a1a1a1]">
-                  You&apos;ve used all {FREE_SCAN_LIMIT} free scans.
-                </p>
-                <Link
-                  href="/scan/new"
-                  className="rounded-lg border border-white/15 px-4 py-2 text-[13px] font-semibold text-[#fcfcfc] transition-colors hover:border-white/35"
-                >
-                  Join the waitlist
-                </Link>
-              </section>
-            )}
-          </>
-        )}
+          {/* Four metric cards — every reading from the scan table. */}
+          <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <MetricCard
+              label="Critical Findings"
+              value={critOf(latest)}
+              delta={earlier ? pctDelta(critOf(earlier), critOf(latest)) : null}
+              upIsGood={false}
+              headline={deltaHeadline(earlier ? pctDelta(critOf(earlier), critOf(latest)) : null, "criticals")}
+              caption={`${sevCounts.critical ?? 0} across all ${completed.length} scans`}
+            />
+            <MetricCard
+              label="Exploit Paths"
+              value={exploitPaths}
+              delta={earlier ? pctDelta(pathsOf(earlier), pathsOf(latest)) : null}
+              upIsGood={false}
+              headline={deltaHeadline(earlier ? pctDelta(pathsOf(earlier), pathsOf(latest)) : null, "paths")}
+              caption={`${pathsEver} attack techniques exercised overall`}
+            />
+            <MetricCard
+              label="Files Analyzed"
+              value={filesEver.toLocaleString("en-US")}
+              delta={
+                earlier && filesOfScan(earlier) > 0
+                  ? pctDelta(filesOfScan(earlier), filesOfScan(latest))
+                  : null
+              }
+              upIsGood
+              headline={
+                earlier && filesOfScan(earlier) > 0
+                  ? deltaHeadline(pctDelta(filesOfScan(earlier), filesOfScan(latest)), "projects")
+                  : "First project indexed"
+              }
+              caption={`Indexable sources across ${completed.length} ${
+                completed.length === 1 ? "scan" : "scans"
+              }`}
+            />
+            <MetricCard
+              label="Patch Compliance"
+              value={comparison?.resolvedPct != null ? `${comparison.resolvedPct}%` : "—"}
+              delta={comparison?.resolvedPct ? comparison.resolvedPct : null}
+              upIsGood
+              headline={patchHeadline}
+              caption={comparison ? "Since the previous scan of this project" : "Compare after a re-scan of the same project"}
+            />
+          </div>
+
+          {/* Threat anomalies — the wave over real finished scans, range-
+              tabbable, parked just above the findings. */}
+          <div className="mb-4" id="anomalies">
+            <AnomaliesChart series={series} nowMs={nowMs} />
+          </div>
+
+          {/* Findings — the payload, and the example's data-table slot. */}
+          <section
+            id="findings"
+            className="ref-card flex min-w-0 flex-col rounded-xl px-5 py-4"
+          >
+            <div className="relative mt-1 min-h-0 max-h-[var(--findings-h)] overflow-y-auto">
+              <FindingsExplorer
+                findings={allFindings.map((f) => ({
+                  id: f.id,
+                  severity: f.severity,
+                  title: f.title,
+                  whatIsWrong: f.whatIsWrong,
+                  whyItMatters: f.whyItMatters,
+                  howToFix: f.howToFix,
+                  cwe: f.cwe,
+                  path: f.path,
+                  lines: f.lines,
+                  source: f.source,
+                  confidence: f.confidence,
+                  attackType: f.attackType,
+                  exploitPath: f.exploitPath,
+                  remediation: f.remediation,
+                  models: f.models,
+                  corroboration: f.corroboration,
+                  disputed: f.disputed,
+                }))}
+              />
+            </div>
+          </section>
+
+          {/* Honest coverage line for the charts above: which techniques the
+              attack pack actually exercised. */}
+          {pathsEver > 0 && (
+            <p className="mt-3 px-1 font-mono text-[10.5px] text-[#8A8A83]">
+              Vectors run:{" "}
+              {Object.keys(attackCounts)
+                .map(attackLabel)
+                .join(" · ")}
+            </p>
+          )}
+        </div>
       </div>
     </main>
   );

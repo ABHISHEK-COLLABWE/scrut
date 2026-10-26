@@ -1,4 +1,4 @@
-# Loopguard
+# Secura
 
 Security review for vibe-coded apps. Paste a project folder (or drop a zip) and a
 real pipeline scans it: deterministic scanners plus an AI red/blue/judge analyst
@@ -164,7 +164,8 @@ reported what — the models are never asked to count their own agreement, becau
 they cannot know it and would invent a number.
 
 Cost is the tradeoff, and it is linear in panel size: a scan costs roughly
-`recon turns + panel size + 2`. Set `PANEL_SIZE` (default 3) against your quota.
+`recon turns + panel size + 2`. Set `PANEL_SIZE` (default 5, which is also the
+size of the whole usable free pool on most days) against your quota.
 
 ### Model selection, and why it is a chain
 
@@ -189,15 +190,28 @@ per account, so budget accordingly.
 ### Verifying the models
 
 ```bash
-npm run verify:ai                              # checks every id still exists (no key needed)
-OPENROUTER_API_KEY=sk-or-... npm run verify:ai # runs all four roles for real
+npm run models:doctor                          # what a scan will actually use, no API calls
+npm run models:doctor -- --probe               # plus one tiny completion per panel seat
+npm run verify:ai                              # checks every id still exists, runs all four roles
 ```
 
-This is not in the default `npm test`: it needs the network and mostly a key, and
-a red build because a vendor rate limited us is noise. It prints the model that
-served each role, latency, token counts, and whether the fixture produced
-findings — including a negative test that a deliberately dead model id falls
-back instead of failing.
+Both read `OPENROUTER_API_KEY` from the repo-root `.env`; the web app loads that
+same file in `next.config.mjs`, so an operator configuring the key in one place
+configures it everywhere (an app-local `apps/web/.env.local` still wins for the
+variables it defines).
+
+`models:doctor` prints the resolved state rather than the configured state:
+the catalogue and why entries were rejected, the ranked pool, the panel that
+`diversifyByFamily` actually seats (including seats that repeat a family), each
+role's chain, and whether every id still exists. It exits non-zero on a dead id
+or a rejected key, so it works as a pre-deploy check. Nothing about a scan
+report would reveal any of those problems.
+
+`verify:ai` is not in the default `npm test`: it needs the network and mostly a
+key, and a red build because a vendor rate limited us is noise. It prints the
+model that served each role, latency, token counts, and whether the fixture
+produced findings — including a negative test that a deliberately dead model id
+falls back instead of failing.
 
 The deployed equivalent is `GET /api/health`, which reports the mode and the
 per-role chains without calling a model (it is polled by the keep-alive cron, so
@@ -231,9 +245,39 @@ Precedence: `OPENROUTER_MODEL_<ROLE>` → explicit constructor argument →
 cp .env.example .env      # defaults match the docker compose below
 docker compose up -d      # Postgres (Redis is no longer needed)
 npm install               # also generates the Prisma client
-npm run db:push           # create tables
+npm run db:push           # create tables (uses DIRECT_URL)
 npm run dev:web           # UI on :3000
 ```
+
+Prisma connects through a single string: `DIRECT_URL` — the direct connection
+(Supabase port `5432`, TLS). It is used by both the CLI (`db:push`, which needs
+DDL) and the app at runtime (session pooling keeps prepared statements alive),
+so no separate pooled `DATABASE_URL` is required.
+
+### Supabase
+
+Supabase is Postgres, so the app needs a connection string rather than the
+Supabase JS client — Prisma already owns the data layer.
+
+1. Create a project at <https://supabase.com/dashboard>. Save the database
+   password it asks for; it is not shown again.
+2. **Project settings → Database → Connection string** and copy the
+   **direct connection** (port `5432`) → `DIRECT_URL`. It needs
+   `?sslmode=require` on the end — Supabase refuses connections without TLS.
+   (The transaction-pooler string on port `6543` is not used by this app.)
+3. Put it in `apps/web/.env.local` (runtime) and in the root `.env`
+   (CLI). `npm run db:push` then creates the tables.
+4. `npm run db:harden` — **do not skip this one** (it is a harmless no-op on a
+   plain Postgres). Supabase serves the `public`
+   schema over its Data API to the `anon` and `authenticated` roles, and
+   `prisma db push` leaves those grants in place. The script enables row-level
+   security with no policies on all five tables, which denies every row to
+   those roles while the owner role Prisma connects as keeps working. Without
+   it, `"Scan".archive` — an uploaded project's source — is readable by anyone
+   holding the project's public anon key.
+
+A free Supabase project pauses after a week without activity; `/api/health` runs
+`SELECT 1` and is already polled by the keep-alive cron described below.
 
 Scan the demo target:
 
@@ -244,6 +288,18 @@ cd fixtures/vuln-app && zip -r ../../vuln-app.zip . && cd ../..
 
 Optionally install `gitleaks` and `semgrep` locally to exercise those paths —
 both get skipped with an explicit transcript line when absent.
+
+## Edge protection (Arcjet)
+
+Optional. Set `ARCJET_KEY` (site key from <https://console.arcjet.com>, in
+`apps/web/.env.local` locally and in Vercel's project env in production) and
+three LIVE rules guard `POST /api/scans`: **shield** (request inspection),
+**detect-bot** (all known automated clients get 403) and a **rate limit** of
+20 scans/IP/hour (429 with a retry message). Without the key the app deploys
+and runs unprotected — nothing crashes — `/api/protection` answers
+`{"enabled":false}` and the dashboard's "Protected" chip stays hidden.
+Rate-limit denials are 429 (retryable); shield and bot denials are 403 and the
+handler never explains which detector fired.
 
 ## Trials & paywall
 
@@ -257,18 +313,21 @@ can be added later without touching the gate.
 This is an npm-workspaces monorepo, so the Next app is **not** at the repository
 root. That single fact drives the whole setup:
 
-1. Create a Postgres database (Neon, Supabase, or the Vercel Marketplace) and
-   copy its connection string.
+1. Create a Postgres database (Supabase, Neon, or the Vercel Marketplace) and
+   copy its connection string. For Supabase: `DIRECT_URL` is the direct
+   connection (5432, `?sslmode=require`) — see the Supabase section under
+   Local dev.
 2. Push this repository to GitHub, then import it in Vercel.
 3. **Set the project's Root Directory to `apps/web`.** Without this Vercel looks
    for a Next app at the root, finds none, and deploys something that cannot
    serve the app or its API routes. Vercel installs from the workspace root
 automatically, so the other packages build normally.
-4. Add the environment variables: `DATABASE_URL` (the connection string) and
-   `APP_URL` (your deployment URL). Nothing else is required.
-5. Push the schema once against that database:
+4. Add the environment variables: `DIRECT_URL` (the direct connection string)
+   and `APP_URL` (your deployment URL). Optionally `ARCJET_KEY`
+   (below) — nothing else is required.
+5. Push the schema once against that database, then close the Data API off:
    ```bash
-   DATABASE_URL="<the same string>" npm run db:push
+   npm run db:push && npm run db:harden   # db:harden is a no-op off Supabase
    ```
 6. Verify `GET /api/health` returns `{"ok":true}`.
 

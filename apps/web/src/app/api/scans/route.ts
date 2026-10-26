@@ -3,9 +3,10 @@ import { NextResponse, after } from "next/server";
 import { createScan, countCompletedScans } from "@/lib/scans";
 import { processScanJob } from "@/lib/pipeline";
 import { FREE_SCAN_LIMIT, PAYWALL_ENABLED } from "@/lib/trials";
-import { getVisitorId } from "@/lib/visitor";
+import { getOwnerId, ensureUser } from "@/lib/auth";
 import { buildZip, shouldSkipPath, safeEntryPath, topFolderName, ZipError } from "@/lib/zip";
 import { clientIp, rateLimit, tooMany } from "@/lib/rate-limit";
+import { arcjetGuard } from "@/lib/arcjet";
 import { effectiveUploadMb } from "@/lib/upload-limit";
 import { validateTargetUrl } from "@/lib/url-target";
 
@@ -71,15 +72,26 @@ const NO_ROOM =
  * input would fail silently the moment they were split.
  */
 export async function POST(req: Request) {
-  const visitorId = await getVisitorId();
-  if (!visitorId) {
-    return badRequest("Your session cookie is missing. Reload the page and try again.", 409);
+  // Edge rules first — a bot or an attack request never reaches the upload
+  // path or burns one of the identity's 10 scans. Skipped (null) when no
+  // ARCJET_KEY is configured.
+  const blocked = await arcjetGuard(req);
+  if (blocked) return blocked;
+
+  const ownerId = await getOwnerId();
+  if (!ownerId) {
+    return badRequest("Sign in to start a scan.", 401);
   }
 
+  // The Scan row carries a foreign key to User, so the mirror must exist
+  // before the insert. Upserting here keeps the table self-filling: no
+  // webhook, and profile changes sync on the next scan.
+  await ensureUser();
+
   // Every scan costs CPU and (with an API key configured) real tokens. Cap per
-  // visitor and per IP so one client cannot loop us into a bill.
+  // user and per IP so one client cannot loop us into a bill.
   const ip = clientIp(req);
-  const rl = rateLimit(`scan:${visitorId}:${ip}`, 10, 60 * 60 * 1000);
+  const rl = rateLimit(`scan:${ownerId}:${ip}`, 10, 60 * 60 * 1000);
   if (!rl.ok) {
     return tooMany(rl.retryAfterSec, "Too many scans started from this network. Try again later.");
   }
@@ -88,7 +100,7 @@ export async function POST(req: Request) {
   // is decoration: a loop of POSTs would otherwise bypass it entirely.
   // While PAYWALL_ENABLED is false this entire gate is skipped — the cap is a
   // flag away, not a rewrite away.
-  const used = await countCompletedScans(visitorId);
+  const used = await countCompletedScans(ownerId);
   const trialsLeft = Math.max(0, FREE_SCAN_LIMIT - used);
   if (PAYWALL_ENABLED && trialsLeft <= 0) {
     return NextResponse.json(
@@ -132,7 +144,7 @@ export async function POST(req: Request) {
     }
     const sourceName = target.toString().slice(0, 200);
     const scan = await createScan({
-      ownerId: visitorId,
+      ownerId,
       sourceName,
       sourceKind: "url",
       archive: new Uint8Array(0),
@@ -216,7 +228,7 @@ export async function POST(req: Request) {
 
   let scan: Awaited<ReturnType<typeof createScan>>;
   try {
-    scan = await createScan({ ownerId: visitorId, sourceName, sourceKind, archive });
+    scan = await createScan({ ownerId, sourceName, sourceKind, archive });
   } catch (err) {
     console.error("[scans] could not store the uploaded archive", err);
     return badRequest(NO_ROOM, 507);

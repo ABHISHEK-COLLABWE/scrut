@@ -1,4 +1,4 @@
-# LoopGuard Sandbox Worker
+# Secura Sandbox Worker
 
 A disposable, isolated runtime that boots an **uploaded, untrusted app** and
 lets the live-DAST pass attack it — so the web app never has to run attacker

@@ -1,6 +1,6 @@
-# VibeSec — Design System (MASTER)
+# Secura — Design System (MASTER)
 
-Source of truth for the VibeSec UI. Read this before building or restyling a page.
+Source of truth for the Secura UI. Read this before building or restyling a page.
 
 ## Direction
 

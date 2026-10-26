@@ -2,7 +2,7 @@
   "name": "vibesec",
   "version": "0.1.0",
   "private": true,
-  "description": "VibeSec — AI security review for vibe-coded apps",
+  "description": "Secura — AI security review for vibe-coded apps",
   "workspaces": [
     "apps/*",
     "packages/*"
@@ -16,13 +16,16 @@
     "build": "npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "vitest run",
-    "verify:ai": "AI_LIVE=1 vitest run tests/ai-live.test.ts",
+    "models:doctor": "jiti scripts/models-doctor.ts",
+    "verify:ai": "AI_LIVE=1 node --env-file-if-exists=.env node_modules/vitest/vitest.mjs run tests/ai-live.test.ts",
     "db:generate": "prisma generate --schema packages/db/prisma/schema.prisma",
-    "db:migrate": "prisma migrate deploy --schema packages/db/prisma/schema.prisma",
-    "db:push": "prisma db push --schema packages/db/prisma/schema.prisma"
+    "db:migrate": "node --env-file-if-exists=apps/web/.env.local node_modules/.bin/prisma migrate deploy --schema packages/db/prisma/schema.prisma",
+    "db:push": "node --env-file-if-exists=apps/web/.env.local node_modules/.bin/prisma db push --schema packages/db/prisma/schema.prisma",
+    "db:harden": "node scripts/harden-db.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.20.4",
+    "jiti": "^2.7.0",
     "typescript": "^5.7.0",
     "vite": "^8.3.0",
     "vitest": "^5.0.1"

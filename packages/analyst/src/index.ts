@@ -20,12 +20,16 @@ export {
 export type { ChatJsonResult, KeyStatus, ModelListing, Role } from "./openrouter.js";
 export {
   clearModelCache,
+  diversifyByFamily,
+  familyOf,
   listFreeModels,
+  panelDiversity,
   panelSize,
   resolveModelPool,
   selectFreeModels,
+  surveyFreeModels,
 } from "./models.js";
-export type { ModelInfo } from "./models.js";
+export type { ModelInfo, ModelSurvey, PanelDiversity, RejectionReason } from "./models.js";
 export {
   attachCorroboration,
   corroborationNote,

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { ClerkProvider } from "@clerk/nextjs";
 import { Poppins, JetBrains_Mono, Oxanium, Syncopate, Geist, Outfit } from "next/font/google";
 import "./globals.css";
 
@@ -53,9 +54,15 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html
       lang="en"
+      data-scroll-behavior="smooth"
       className={`${poppins.variable} ${oxanium.variable} ${syncopate.variable} ${jetbrains.variable} ${geist.variable} ${outfit.variable}`}
     >
-      <body>{children}</body>
+      <body>
+        {/* ClerkProvider sits inside <body>, not around <html>: the current
+            SDK reads request data here safely, and it keeps the html element's
+            font classes server-owned. */}
+        <ClerkProvider>{children}</ClerkProvider>
+      </body>
     </html>
   );
 }

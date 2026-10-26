@@ -1,85 +1,66 @@
-@import "tailwindcss";
-
-@theme {
-  /* ---------------------------------------------------------------- */  /* Palette — green on black.                                         */
-  /*                                                                   */
-  /* The role names are unchanged from the earlier builds, so every     */
-  /* component re-skins at once: `ink` is still the page ground, `fog`  */
-  /* is still primary text and `mist` secondary. Severity is a ladder    */
-  /* of greens — loudest (#42FF9E) = critical, quietest = contained —    */
-  /* and mirrors chart-theme.ts exactly: one ramp for CSS and charts.    */
-  /*                                                                    */
-  /* Ground  #0A0A0A (page) · #121212 (panel) · #1C1C1C (raised)        */
-  /* Text    #F2F2F2 (primary)      · #9A9A9A (secondary)               */
-  /* Accent  #42FF9E (brand green)  · #2BE382 (data stroke)             */
+@import "tailwindcss";@theme {
   /* ---------------------------------------------------------------- */
-  --color-ink: #0A0A0A;
-  --color-panel: #121212;
-  --color-panel-2: #181818;
-  --color-raise: #1C1C1C;
-  --color-line: #262626;
-  --color-fog: #F2F2F2;
-  --color-mist: #9A9A9A;
+  /* Palette — ink on paper.                                            */
+  /*                                                                   */
+  /* One light theme for the whole product. The role names are the same */
+  /* as the previous builds, so component classes (`text-fog`,          */
+  /* `bg-panel`, `border-line`) re-skin at once rather than needing a   */
+  /* rewrite: `ink` is the page ground, `fog` primary text, `mist`      */
+  /* secondary. Red / amber / green are reserved for security state.    */
+  /*                                                                   */
+  /* Ground  #FFFFFF (page) · #FFFFFF (card) · #FAFAFA (recessed)       */
+  /* Text    #18181B (primary) · #71717A (secondary)                    */
+  /* Accent  #2F6BFF (brand blue, same as the landing)                  */
+  /* ---------------------------------------------------------------- */
+  --color-ink: #FFFFFF;
+  --color-panel: #FFFFFF;
+  --color-panel-2: #FAFAFA;
+  --color-raise: #FFFFFF;
+  --color-line: #E4E4E7;
+  --color-fog: #18181B;
+  --color-mist: #71717A;
 
-  /* Data-viz neutrals: gridlines quieter than the data, axis in grey-green. */
-  --color-grid: #101A14;
-  --color-axis: #5F7A6C;
+  /* Data-viz neutrals: gridlines quieter than the data, axis readable. */
+  --color-grid: #F1F1F3;
+  --color-axis: #71717A;
 
-  /* The brand accent is the loudest green; the "light" step is the data
-     stroke. Charts use the literal twins in chart-theme.ts. */
-  --color-accent: #42FF9E;
-  --color-accent-light: #2BE382;
+  /* The accent is the landing's blue, so the product and the marketing
+     page are one brand. `accent-light` is the data stroke. */
+  --color-accent: #2F6BFF;
+  --color-accent-light: #1F55E0;
 
-  /* Severity ramp — traffic lights on black: severe = red (bright → deep),
-     the middle is neutral grey, safe to ignore = green. Values match
-     chart-theme.ts exactly: one ramp for CSS and charts. */
-  --color-crit: #FF6B6B;
-  --color-high: #E05555;
-  /* Medium is amber, not a grey. It used to be #9A9A9A — the same value as
-     --color-mist — so a "medium" label was indistinguishable from ordinary
-     secondary text. Any UI that colours severity by rung needs four
-     distinguishable hues, and grey already belonged to the body copy. */
-  --color-med: #FFB020;
-  --color-low: #3FD68F;
-  --color-ok: #3FD68F;
+  /* Severity ramp on white: the darkest legible step of each hue, so a
+     11px uppercase chip still clears 4.5:1. Charts use the same tokens
+     from chart-theme.ts, and low/ok share green deliberately — both mean
+     "nothing to do here". */
+  --color-crit: #C81E1E;
+  --color-high: #C2410C;
+  --color-med: #A16207;
+  --color-low: #15803D;
+  --color-ok: #15803D;
 
-  --font-display: var(--font-poppins), system-ui, sans-serif;
-  --font-body: var(--font-poppins), system-ui, sans-serif;
+  --font-display: var(--font-geist), var(--font-poppins), system-ui, sans-serif;
+  --font-body: var(--font-geist), var(--font-poppins), system-ui, sans-serif;
   --font-mono: var(--font-jetbrains), ui-monospace, monospace;
 }
 
 /* One scroll height for every list of findings, and one for the live log.
    These were five unconnected magic numbers (560/520/520/300/80), so the
    same table was a different height on the dashboard, in the report and in
-   the presence audit, and the live board could not line up with the
-   severity card it replaces. */
+   the presence audit, and the live board could not line up with the card it
+   replaces.
+
+   `--findings-h` is the height below `lg`, where a card cannot be given the
+   viewport; the dashboard's findings cell is a full-height row from `lg` up,
+   so it drops the cap and scrolls inside the row instead. --chart-h is gone:
+   the dashboard row now takes the height the viewport has left. */
 :root {
   --findings-h: 560px;
   --log-h: 300px;
-  /* The left chart cell on the dashboard, so the live board and the
-     "Findings by severity" card it swaps with are the same box. */
-  --chart-h: 400px;
 }
 
 html {
-  color-scheme: dark;
-}
-
-/* ------------------------------------------------------------------ */
-/* Paper grain — a subtle full-page texture so the white ground reads   */
-/* as paper rather than a blank screen. Sits under all content; the     */
-/* hero carries its own, stronger grain on top of the photograph.       */
-/* ------------------------------------------------------------------ */
-body::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23p)' opacity='0.4'/%3E%3C/svg%3E");
-  background-size: 160px 160px;
-  opacity: 0.15;
-  mix-blend-mode: screen;
+  color-scheme: light;
 }
 
 /* ------------------------------------------------------------------ */
@@ -113,13 +94,8 @@ html {
 body {
   position: relative;
   z-index: 1;
-  /* The ground every surface sits on: ink + two fixed green glows. Fixed
-     attachment keeps the glow put while content scrolls, so translucent
-     panels reveal the same backdrop on every page and tab. */
-  background-image:
-    radial-gradient(900px 520px at 72% -8%, rgba(66, 255, 158, 0.07), transparent 60%),
-    radial-gradient(760px 460px at 8% 108%, rgba(66, 255, 158, 0.05), transparent 55%);
-  background-attachment: fixed;
+  /* One ground: paper white. No ambient glows or grain — the graph and the
+     report data are the only things on the page allowed to be visual. */
   background-color: var(--color-ink);
   color: var(--color-fog);
   font-family: var(--font-body);
@@ -130,8 +106,8 @@ body {
 }
 
 ::selection {
-  background: rgba(66, 255, 158, 0.9);
-  color: #0A0A0A;
+  background: rgba(47, 107, 255, 0.18);
+  color: #18181B;
 }
 
 :focus-visible {
@@ -145,13 +121,12 @@ body {
 /* ------------------------------------------------------------------ */
 
 .panel {
-  /* Glass: the fixed glow + grain behind shows through every card, on every
-     page. 0.74 keeps green-on-black text at contrast. */
-  background: rgba(18, 18, 18, 0.74);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  /* The one card surface: paper, a hairline, and a 10px radius — the
+     shadcn/ui convention the rest of the admin UI follows. No glass: on a
+     white ground a translucent panel reads as a rendering artefact. */
+  background: var(--color-panel);
   border: 1px solid var(--color-line);
-  border-radius: 5px;
+  border-radius: 10px;
 }
 
 /* Panel header: an uppercase mono label with an optional right-hand meta.
@@ -167,11 +142,12 @@ body {
 }
 
 .panel-label {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--color-mist);
+  font-family: var(--font-body);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--color-fog);
 }
 
 .panel-meta {
@@ -241,7 +217,7 @@ body {
 }
 
 .tbl tbody tr.data-row:hover {
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--color-panel-2);
 }
 
 /* Numeric columns align right so magnitudes can be compared by eye. */
@@ -282,7 +258,7 @@ body {
 .chip-solid {
   background: var(--color-crit);
   border-color: var(--color-crit);
-  color: #0A0A0A;
+  color: #FFFFFF;
 }
 
 /* ------------------------------------------------------------------ */
@@ -321,45 +297,32 @@ body {
   }
 }
 
-/* Primary action is the one fully-inked surface: white field, ink text —
-   the light build's polarity, flipped for the dark ground. #0A0A0A on
-   #F2F2F2 passes ~17:1. */
+/* Primary action is the one fully-inked surface: ink field, white text.
+   #FFFFFF on #18181B passes ~17:1; there is no coloured primary, because
+   on this product colour means security state, not "click here". */
 .btn-primary {
-  background: #F2F2F2;
-  color: #0A0A0A;
-  border-color: #F2F2F2;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+  background: #18181B;
+  color: #FFFFFF;
+  border-color: #18181B;
+  box-shadow: 0 1px 2px rgba(24, 24, 27, 0.16);
 }
 .btn-primary:hover {
-  background: #E0E0E0;
-  border-color: #E0E0E0;
+  background: #27272A;
+  border-color: #27272A;
 }
 .btn-primary:active {
   transform: translateY(1px);
-  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.5);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.25);
 }
 
 .btn-ghost {
-  background: transparent;
+  background: #FFFFFF;
   color: var(--color-fog);
-  border-color: #3A3A3A;
+  border-color: var(--color-line);
 }
 .btn-ghost:hover {
-  border-color: var(--color-fog);
-  background: rgba(255, 255, 255, 0.04);
-}
-
-/* Green action, scoped to the app pages — the landing keeps its white
-   polarity. Green field + ink text is the brand's one loud move; ink on
-   #42FF9E passes contrast easily. */
-main:not(.landing) .btn-primary {
-  background: var(--color-accent);
-  border-color: var(--color-accent);
-  color: #0A0A0A;
-}
-main:not(.landing) .btn-primary:hover {
-  background: #63FFB0;
-  border-color: #63FFB0;
+  border-color: #C4C4C9;
+  background: var(--color-panel-2);
 }
 
 .btn:disabled { opacity: 0.45; cursor: not-allowed; }
@@ -372,16 +335,17 @@ main:not(.landing) .btn-primary:hover {
   width: 100%;
   background: var(--color-raise);
   border: 1px solid var(--color-line);
-  border-radius: 4px;
+  border-radius: 8px;
   color: var(--color-fog);
   padding: 9px 11px;
   font-family: var(--font-body);
   font-size: 14px;
 }
-.input::placeholder { color: var(--color-mist); opacity: 0.6; }
+.input::placeholder { color: var(--color-mist); opacity: 0.7; }
 .input:focus {
-  border-color: var(--color-fog);
-  outline: none;
+  border-color: #A1A1AA;
+  outline: 2px solid rgba(47, 107, 255, 0.18);
+  outline-offset: 1px;
 }
 
 /* ------------------------------------------------------------------ */
@@ -404,11 +368,11 @@ main:not(.landing) .btn-primary:hover {
   cursor: pointer;
   transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
 }
-.filt:hover { border-color: var(--color-accent); color: var(--color-fog); }
+.filt:hover { border-color: #C4C4C9; color: var(--color-fog); }
 .filt[aria-pressed="true"] {
-  background: var(--color-accent);
-  border-color: var(--color-accent);
-  color: #0A0A0A;
+  background: #18181B;
+  border-color: #18181B;
+  color: #FFFFFF;
 }
 
 /* ------------------------------------------------------------------ */
@@ -475,12 +439,8 @@ main:not(.landing) .btn-primary:hover {
     radial-gradient(closest-side, var(--color-panel) 78%, transparent 79% 100%),
     conic-gradient(
       var(--ring-color) 0 calc(var(--ring-pct) * 1%),
-      #14201A 0 100%
+      var(--color-grid) 0 100%
     );
-  /* Neon: soft outer bloom + crisp inner rim. */
-  box-shadow:
-    0 0 26px -6px color-mix(in srgb, var(--ring-color) 55%, transparent),
-    inset 0 0 14px -4px color-mix(in srgb, var(--ring-color) 45%, transparent);
 }
 
 /* The hole: the number sits on a quiet ground inside the ring. */
@@ -488,7 +448,7 @@ main:not(.landing) .btn-primary:hover {
   width: 78%;
   aspect-ratio: 1;
   border-radius: 50%;
-  background: rgba(10, 10, 10, 0.92);
+  background: #FFFFFF;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -498,12 +458,10 @@ main:not(.landing) .btn-primary:hover {
 
 .rail {
   align-self: start;
-  /* Same glass as .panel so the report rail doesn't read denser than cards. */
-  background: rgba(18, 18, 18, 0.74);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  /* Same surface as .panel so the report rail doesn't read denser than cards. */
+  background: var(--color-panel);
   border: 1px solid var(--color-line);
-  border-radius: 5px;
+  border-radius: 10px;
 }
 
 @media (min-width: 1024px) {
@@ -536,7 +494,7 @@ main:not(.landing) .btn-primary:hover {
 .rail-index a:hover {
   color: var(--color-fog);
   border-left-color: var(--color-accent);
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--color-panel-2);
 }
 
 /* Severity mix: donut left, labeled legend right. The donut is the shape,
@@ -613,7 +571,7 @@ main:not(.landing) .btn-primary:hover {
 
 .cov-track {
   height: 7px;
-  background: color-mix(in srgb, var(--color-accent) 12%, transparent);
+  background: var(--color-grid);
   border-radius: 2px;
   overflow: hidden;
 }
@@ -644,36 +602,62 @@ main:not(.landing) .font-display {
     sans-serif;
 }
 
-/* The hero photograph, full-bleed behind the copy.
+/* The hero ground, full-bleed behind the copy.
 
-   Asset: "Abstract Blue Geometric Pattern Background", Pexels photo 32381943,
-   under the Pexels Licence (free for commercial use, attribution not required),
-   cropped to 16:9. It is a horizontally graded field — deep navy on the left,
-   bright blue through the middle, a near-white light streak on the right — so
-   it still reads as a designed surface once the white wash lifts it to a pale
-   blue tint. Held at half strength, and faded out towards the bottom so the
-   product frame below the copy sits on clean white. */
+   This was a Pexels photograph (32381943): a saturated blue geometric field.
+   It is now a gradient in the same family — white behind the copy, pale blue
+   towards the edges — because the interactive dot lattice in <ScanField />
+   needs a quiet surface. Ink dots at 14% vanish into a saturated photograph,
+   and the photograph's own geometry competed with the lattice; the gradient
+   keeps the photograph's light-centre/tinted-edge composition without the
+   contrast fight. Faded towards the bottom so the product frame sits on clean
+   white. */
 .hero-photo {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background-image: url("/hero-blue-field.jpg");
-  background-size: cover;
-  background-position: 50% 42%;
-  opacity: 0.6;
+  background-image:
+    radial-gradient(
+      48rem 26rem at 50% 20%,
+      #ffffff 0%,
+      rgba(255, 255, 255, 0.92) 44%,
+      rgba(255, 255, 255, 0) 74%
+    ),
+    linear-gradient(180deg, #eef4ff 0%, #e7efff 44%, #dce8ff 72%, #f6f9ff 100%);
   -webkit-mask-image: linear-gradient(
     180deg,
     #000 0%,
-    #000 48%,
-    rgba(0, 0, 0, 0.45) 66%,
-    transparent 82%
+    #000 56%,
+    rgba(0, 0, 0, 0.5) 74%,
+    transparent 90%
   );
   mask-image: linear-gradient(
     180deg,
     #000 0%,
-    #000 48%,
-    rgba(0, 0, 0, 0.45) 66%,
-    transparent 82%
+    #000 56%,
+    rgba(0, 0, 0, 0.5) 74%,
+    transparent 90%
+  );
+}
+
+/* The interactive lattice. Masked to the same fade as the ground above so the
+   field never ends in a hard line. The canvas itself ignores pointer events —
+   every interaction is read from window listeners — so the links and buttons
+   above it keep working. */
+.scan-field {
+  -webkit-mask-image: linear-gradient(
+    180deg,
+    #000 0%,
+    #000 54%,
+    rgba(0, 0, 0, 0.55) 72%,
+    transparent 88%
+  );
+  mask-image: linear-gradient(
+    180deg,
+    #000 0%,
+    #000 54%,
+    rgba(0, 0, 0, 0.55) 72%,
+    transparent 88%
   );
 }
 
@@ -723,32 +707,27 @@ main:not(.landing) .font-display {
     0 1px 2px rgba(15, 32, 74, 0.06);
 }
 
-/* The vector mark, lifted off its ground by a neutral shadow. */
+/* The vector mark sits on white now — a black drop shadow read as smudge. */
 .brandmark {
-  filter: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.35));
+  filter: none;
 }
 
-/* Brand type: white chrome on the dark ground (wordmark + statement lines).
-   Every surface that carries it is dark now, so this IS the light gradient;
-   the .on-dark variant below stays for the hero photograph. */
+/* Brand type: was white chrome for the dark app ground. On paper it is
+   simply ink, so every surface that carries the wordmark reads as type,
+   not chrome. */
 .chrome-text {
-  background-image: linear-gradient(
-    180deg,
-    #FFFFFF 0%,
-    #E8E8E8 60%,
-    #CFCFCF 100%
-  );
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  background-image: none;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  color: var(--color-fog);
 }
 
-/* White variant for text sitting on the hero photograph. */
 .on-dark .chrome-text,
 .chrome-text.on-dark {
   background-image: linear-gradient(180deg, #FFFFFF 0%, #E8E8E8 60%, #CFCFCF 100%);
   -webkit-background-clip: text;
   background-clip: text;
+  color: transparent;
 }
 
 /* Entrance. `both` keeps the pre-animation state from flashing, and the delay
@@ -819,100 +798,83 @@ main:not(.landing) .font-display {
 }
 
 /* ------------------------------------------------------------------ */
-/* Reference dashboard — exact-copy rebuild of the shot.                */
-/* Scoped under .ref-scope so nothing else re-skins. The values are     */
-/* sampled off the live page, not eyeballed from a screenshot: Geist     */
-/* for UI, Outfit for headings, #0a0a0a ground, #0f0f0f cards, and a   */
-/* single hairline of white at 11% dividing everything.                 */
-/*                                                                    */
-/* The brand tokens are re-declared here rather than restyled per       */
-/* component: Tailwind utilities compile to var(--color-*), so moving   */
-/* the values on this one scope re-skins every child at once — the same */
-/* trick the @theme block uses, scoped.                                 */
+/* App pages — the scope the product surfaces share (scan pages, dash-  */
+/* board, report). The dark reference theme is retired: `@theme` above   */
+/* carries the one light palette, so this class survives as the anchor   */
+/* the components hang styling on and the font voice of the app pages.   */
 /* ------------------------------------------------------------------ */
 .ref-scope {
-  --color-ink: #0a0a0a;
-  --color-panel: #0f0f0f;
-  --color-panel-2: #171717;
-  --color-raise: #222222;
-  --color-line: #ffffff1c;
-  --color-fog: #fcfcfc;
-  --color-mist: #a1a1a1;
-
-  /* The reference has no brand green: its accent is the chart green, and
-     "primary" is near-white (white buttons, dark labels). */
-  --color-accent: #00bb7e;
-  --color-accent-light: #00bb7e;
-  --color-grid: #ffffff0f;
-  --color-axis: #737373;
-
-  /* Severity rides the reference's own four: vivid red, destructive red,
-     amber, the chart green. Medium is NOT a grey any more: #a1a1a1 is also
-     --color-mist, so a medium-severity label coloured by the ramp matched
-     the body copy exactly and read as unstyled text. */
-  --color-crit: #ff2455;
-  --color-high: #ff6466;
-  --color-med: #ffb020;
-  --color-low: #00bb7e;
-  --color-ok: #00bb7e;
-
-  /* No monospace in the reference — the kickers are Geist, small and wide. */
-  --font-display: var(--font-outfit), system-ui, sans-serif;
-  --font-body: var(--font-geist), system-ui, sans-serif;
-  --font-mono: var(--font-geist), system-ui, sans-serif;
-
-  background-color: #0a0a0a;
-  background-image: none;
-  color: #fcfcfc;
   font-family: var(--font-geist), system-ui, sans-serif;
   font-size: 14px;
   line-height: 1.5;
 }
 
-/* The card: rounded neutral block, hairline border, no glass. */
+/* The card: the shadcn surface — paper, hairline, 10px radius. */
 .ref-card {
-  background: #0f0f0f;
-  border: 1px solid #ffffff1c;
-  border-radius: 14px;
+  background: var(--color-panel);
+  border: 1px solid var(--color-line);
+  border-radius: 10px;
   min-width: 0;
 }
 
-/* The report sections still ship the legacy .panel (glass, 5px radius) while
-   the reference has neither. Inside .ref-scope it flattens to a card, and a
-   .panel nested in one becomes a recessed well — so a findings table reads as
-   inset into the card instead of as a second, differently-shaped surface. */
-.ref-scope .panel {
-  background: #0f0f0f;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  border-color: #ffffff1c;
-  border-radius: 14px;
+/* The top bar's riders on scan pages: the state word — a dot and a word,
+   blinking only while the run streams — and the two closing actions. They
+   moved up from the map's old overhead strip, so their colors are tuned for
+   the dark bar they now live in. Reduced-motion gets a steady dot. */
+.ref-liveline {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #f97066;
 }
-
-.ref-scope .panel .panel {
-  background: #0a0a0a;
-  border-radius: 10px;
+.ref-liveline-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
 }
+.ref-liveline-live .ref-liveline-dot {
+  animation: ref-blink 1.2s ease-in-out infinite;
+}
+@keyframes ref-blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.25; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ref-liveline-live .ref-liveline-dot { animation: none; }
+}
+.ref-liveline-done { color: #3ecf8e; }
+.ref-liveline-failed { color: #f97066; }
 
-/* The window select in the volume card's top-right. */
-.ref-select {
-  appearance: none;
-  background: #171717;
-  border: 1px solid #ffffff1c;
-  border-radius: 8px;
-  color: #a1a1a1;
-  font-family: inherit;
+.ref-navbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 13px;
+  border-radius: 999px;
   font-size: 12.5px;
-  padding: 6px 28px 6px 10px;
-  cursor: pointer;
-  /* Chevron: single background image, no wrapper element needed. */
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%23a1a1a1' stroke-width='1.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 10px center;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  flex-shrink: 0;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
 }
-.ref-select:hover { border-color: #ffffff33; }
-.ref-select:focus-visible { outline: none; border-color: #ffffff4d; }
-.ref-select option { background: #171717; color: #a1a1a1; }
+.ref-navbtn-ghost {
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.04);
+  color: #d4d4d4;
+}
+.ref-navbtn-ghost:hover {
+  border-color: rgba(255, 255, 255, 0.34);
+  background: rgba(255, 255, 255, 0.09);
+  color: #fcfcfc;
+}
 
 /* ------------------------------------------------------------------ */
 /* Staged entrance — rows/panels rise 10px and fade in, staggered by   */
@@ -961,7 +923,7 @@ main:not(.landing) .font-display {
   border: 1px solid var(--color-line);
   display: grid;
   place-items: center;
-  color: #0A0A0A;
+  color: #FFFFFF;
   background: transparent;
   flex-shrink: 0;
 }
@@ -977,7 +939,7 @@ main:not(.landing) .font-display {
 
 .scan-dot-live {
   border-color: var(--color-accent);
-  box-shadow: 0 0 10px -2px color-mix(in srgb, var(--color-accent) 70%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 16%, transparent);
 }
 
 .scan-step[data-state="active"] .scan-step-label {
@@ -1013,75 +975,30 @@ main:not(.landing) .font-display {
   .scan-dot-live { animation: none; }
 }
 
-/* ------------------------------------------------------------------ */
-/* Machined dropzone — double-bezel target for /scan/new. Outer shell   */
-/* is the hairline tray; the inner pad carries the dashed boundary that */
-/* lights up when a project is dragged over it.                         */
-/* ------------------------------------------------------------------ */
-.dropzone {
-  border: 1px solid var(--color-line);
-  background: rgba(18, 18, 18, 0.5);
-  padding: 6px;
-  border-radius: 10px;
-  transition: border-color 200ms cubic-bezier(0.32, 0.72, 0, 1),
-    background-color 200ms cubic-bezier(0.32, 0.72, 0, 1),
-    box-shadow 200ms cubic-bezier(0.32, 0.72, 0, 1);
-}
-.dropzone-pad {
-  border: 1px dashed #3A3A3A;
-  border-radius: 5px;
-  transition: border-color 200ms cubic-bezier(0.32, 0.72, 0, 1),
-    background-color 200ms cubic-bezier(0.32, 0.72, 0, 1);
-}
-.dropzone:hover .dropzone-pad { border-color: var(--color-mist); }
-.dropzone[data-dragging="true"] {
-  border-color: var(--color-accent);
-  box-shadow: 0 0 0 1px var(--color-accent), 0 0 34px -8px rgba(66, 255, 158, 0.45);
-}
-.dropzone[data-dragging="true"] .dropzone-pad {
-  border-color: var(--color-accent);
-  background: rgba(66, 255, 158, 0.05);
-}
-.dropzone:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
-}
-
-/* ------------------------------------------------------------------ */
-/* Feature marquee — the capability row drifts sideways forever. Two   */
-/* identical halves sit side by side and the track translates -50%, so */
-/* the loop point lands on a pixel-identical frame: seamless, no JS.   */
-/* Compositor-only (transform), paused on hover so a card is readable,  */
-/* and switched off entirely under prefers-reduced-motion.              */
-/* ------------------------------------------------------------------ */
-.ref-marquee {
-  overflow: hidden;
-}
-
-.ref-marquee-track {
-  display: flex;
-  width: max-content;
-  animation: ref-marquee-scroll 46s linear infinite;
-  will-change: transform;
-}
-
-.ref-marquee:hover .ref-marquee-track {
-  animation-play-state: paused;
-}
-
-@keyframes ref-marquee-scroll {
+/* Threat Anomalies decorative layers: a breathing surf glow derived from the
+   real series — never a second dataset. The data line, severe line, dots,
+   and axis labels stay crisp and static; reduced-motion visitors keep the
+   glow layers but lose the motion. */
+@keyframes wave-breathe {
   from {
-    transform: translate3d(0, 0, 0);
+    opacity: 0.16;
+    transform: translateY(0px);
   }
   to {
-    transform: translate3d(-50%, 0, 0);
+    opacity: 0.4;
+    transform: translateY(2.5px);
   }
+}
+
+.svg-wave-soft {
+  animation: wave-breathe 5.5s ease-in-out infinite alternate;
+  will-change: opacity, transform;
+}
+
+.svg-wave-late {
+  animation-delay: -2.4s;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ref-marquee-track {
-    animation: none;
-    width: auto;
-    flex-wrap: wrap;
-  }
+  .svg-wave-soft { animation: none; }
 }

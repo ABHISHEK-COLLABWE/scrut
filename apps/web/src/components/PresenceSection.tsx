@@ -129,7 +129,10 @@ export default function PresenceSection({
   }
 
   return (
-    <details open className="ref-card min-w-0 px-5 py-4" id="presence">
+    // Collapsed by default like the transcript and the suspicious-code panel:
+    // on the one-page-tall report the header (with its counts) is the resting
+    // state, and the body scrolls inside a bounded height when opened.
+    <details className="ref-card min-w-0 px-5 py-4" id="presence">
       <summary className="flex cursor-pointer list-none items-center justify-between text-[17px] font-semibold tracking-[-0.01em] text-[#fcfcfc]">
         Presence
         <span className="text-[13px] font-normal text-[#a1a1a1]">
@@ -137,7 +140,7 @@ export default function PresenceSection({
           {high ? ` · ${high} high-impact` : ""}
         </span>
       </summary>
-      <div className="mt-4 max-h-[var(--findings-h)] space-y-3 overflow-y-auto">
+      <div className="relative mt-4 max-h-[40vh] space-y-3 overflow-y-auto">
         <div className="flex flex-wrap items-baseline gap-x-6 gap-y-1">
           <p className="max-w-[70ch] font-mono text-[11.5px] leading-relaxed text-mist">
             Security is half the report. These are the gaps that keep the app invisible —

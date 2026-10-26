@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getScan } from "@/lib/scans";
-import { getVisitorId, ownsResource } from "@/lib/visitor";
+import { getOwnerId, ownsResource } from "@/lib/auth";
 import type { PresenceRecommendation } from "@/lib/presence";
 
 export const dynamic = "force-dynamic";
@@ -45,11 +45,11 @@ export async function GET(
 ) {
   const { id } = await params;
 
-  // Same ownership guard as the event stream — a report is the visitor's
+  // Same ownership guard as the event stream — a report is the signed-in user's
   // private vulnerability data, not public content.
-  const visitorId = await getVisitorId();
+  const ownerId = await getOwnerId();
   const scan = await getScan(id);
-  if (!scan || !ownsResource(scan.ownerId, visitorId)) {
+  if (!scan || !ownsResource(scan.ownerId, ownerId)) {
     return NextResponse.json({ error: "not found" }, { status: 404 });
   }
 

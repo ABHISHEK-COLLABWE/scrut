@@ -1,58 +1,104 @@
-import Link from "next/link";
-
 /**
  * The chrome every scan page shares: one compact top bar and the content.
  *
  * It used to carry a greeting ("Good afternoon"), a fake date chip, a
  * "Customize" button and a "⋯" button — none of which did anything, and all of
- * which sat between the reader and the scan. What is left is what works: the
- * way back to the dashboard, the project being scanned, and the one action that
- * exists (start another scan).
+ * which sat between the reader and the scan. Then it carried a breadcrumb and
+ * two action buttons — which duplicated the card header right below: the
+ * project name appeared twice, and a button row competed with the one that
+ * matters.
+ *
+ * What is left is one line that reads brand → project → state → actions,
+ * end to end: the wordmark, the project being scanned with its quiet caption,
+ * the scan's state word with its dot, and the way back to the dashboard —
+ * which moved up from the map's old overhead strip so the bar carries the
+ * whole story and the canvas answers with its full height.
  *
  * The "SC" avatar is gone too. There is no sign-in, so initials for an account
- * that does not exist were identity theatre — and Nav (the other shell) had
- * already dropped it for exactly that reason, which left two headers disagreeing
- * about what belonged in the top-right corner. /account is still reachable from
- * Nav on /scan/new.
+ * that does not exist were identity theatre — and the marketing header had
+ * already dropped it, which left two headers disagreeing about what belonged
+ * in the top-right corner.
  */
 
 export default function ReferenceShell({
   title,
   children,
+  fill = false,
+  liveline,
+  actions,
 }: {
-  /** Breadcrumb leaf, e.g. the project being scanned. */
+  /** The project being scanned. */
   title: string;
   children: React.ReactNode;
+  /**
+   * Make the shell exactly one viewport tall at every size and hand the
+   * leftover height to the children, so a page can pin its header and give
+   * the map the whole screen. The map scrolls inside its own canvas, so
+   * pinning is safe even on a phone.
+   */
+  fill?: boolean;
+  /**
+   * The scan's state, spoken in one small word with a dot: live while the
+   * run streams, complete once it lands, failed if it dies. Optional — a
+   * page without a run renders the bar without it.
+   */
+  liveline?: "live" | "done" | "failed";
+  /** The bar's closing actions, laid down at its right end. */
+  actions?: React.ReactNode;
 }) {
   return (
-    <div className="ref-scope min-h-screen">
+    // `relative` is load-bearing, not decoration — same trap as the dashboard:
+    // a nested scroll container inside a static ancestor leaks its content
+    // height into the document, so the page scrolls thousands of px through
+    // empty space while every visible box fits.
+    <div
+      className={`ref-scope relative flex flex-col${
+        fill ? " h-screen min-h-0 overflow-hidden" : ""
+      }`}
+    >
       <header className="sticky top-0 z-20 border-b border-white/10 bg-[#0a0a0a]/92 backdrop-blur">
-        <div className="mx-auto flex max-w-[1200px] items-center gap-3 px-5 py-3">
-          <Link
-            href="/dashboard"
-            className="text-[13px] text-[#a1a1a1] transition-colors hover:text-[#fcfcfc]"
-          >
-            Dashboard
-          </Link>
-          <span className="text-[#3a3a3a]" aria-hidden="true">
-            /
-          </span>
-          <span className="max-w-[46ch] truncate text-[13px] font-semibold text-[#fcfcfc]">
-            {title}
-          </span>
-
-          <div className="ml-auto flex items-center gap-2">
-            <Link
-              href="/scan/new"
-              className="rounded-lg bg-[#fcfcfc] px-3.5 py-1.5 text-[13px] font-semibold text-[#0a0a0a] transition-colors hover:bg-white/90"
+        <div className="mx-auto flex w-full max-w-[1200px] items-center gap-4 px-5 py-2.5">
+          {/* One line, end to end: the wordmark leads, the project follows
+              after a hairline, the state word rides the middle, and the two
+              actions close the bar at its right end. */}
+          <div className="flex items-center gap-3.5">
+            <span
+              className="font-mono text-[15px] font-semibold uppercase tracking-[0.24em] text-[#fcfcfc]"
+              aria-label="Secura"
             >
-              New scan
-            </Link>
+              secura
+            </span>
+            <span className="h-7 w-px bg-white/12" aria-hidden="true" />
+            <div className="flex flex-col leading-none">
+              <span className="max-w-[52ch] truncate text-[16px] font-semibold tracking-[-0.01em] text-[#fcfcfc]">
+                {title}
+              </span>
+              <span className="mt-1 font-mono text-[11px] font-medium uppercase tracking-[0.2em] text-[#8a8a8a]">
+                scan report
+              </span>
+            </div>
           </div>
+          {liveline && (
+            <span className={`ref-liveline ref-liveline-${liveline} mx-auto`} role="status">
+              <span className="ref-liveline-dot" aria-hidden="true" />
+              {liveline === "done" ? "complete" : liveline}
+            </span>
+          )}
+          {actions && (
+            <div className="ml-auto flex items-center gap-2">{actions}</div>
+          )}
         </div>
       </header>
 
-      <div className="mx-auto max-w-[1200px] px-5 py-5">{children}</div>
+      <div
+        className={`w-full px-5 py-4${
+          fill
+            ? " flex min-h-0 flex-1 flex-col"
+            : " mx-auto max-w-[1200px] py-5"
+        }`}
+      >
+        {children}
+      </div>
     </div>
   );
 }

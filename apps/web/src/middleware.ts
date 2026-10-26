@@ -1,31 +1,45 @@
 import { NextResponse } from "next/server";
-import type { NextRequest } from "next/server";
+import { clerkMiddleware } from "@clerk/nextjs/server";
 
 const isProd = process.env.NODE_ENV === "production";
-
-const VISITOR_COOKIE = "lg_visitor";
-const VISITOR_MAX_AGE = 60 * 60 * 24 * 365;
 
 /**
  * Content-Security-Policy.
  *
+ * Deliberately still an allowlist, not a permissive default: this app renders
+ * strings taken from the code it scans, so a permissive script-src is the one
+ * thing it cannot afford.
+ *
+ * Clerk's origins are back in the allowlist — clerk-js and its UI run inside
+ * iframes served from the app's FAPI domain (*.clerk.accounts.dev for test
+ * keys, *.clerk.com for local keys, api.clerk.dev for the backend entries).
+ * When a production instance is claimed with a custom Clerk domain, that
+ * domain must be added to script-src, connect-src and frame-src too.
+ *
  * Dev needs 'unsafe-eval' (Next's HMR/React refresh) and 'unsafe-inline';
  * production keeps 'unsafe-inline' for styles + Next's inline bootstrap but
- * drops 'unsafe-eval'. There is no third-party script, iframe, or remote
- * font in the app, so everything else locks down to 'self'.
+ * drops 'unsafe-eval'.
  */
+const CLERK_SRC = "https://*.clerk.accounts.dev https://*.clerk.com https://api.clerk.dev https://api.clerk.com";
+
 function csp(): string {
   const scriptSrc = isProd
-    ? "script-src 'self' 'unsafe-inline'"
-    : "script-src 'self' 'unsafe-inline' 'unsafe-eval'";
+    ? `script-src 'self' 'unsafe-inline' ${CLERK_SRC}`
+    : `script-src 'self' 'unsafe-inline' 'unsafe-eval' ${CLERK_SRC}`;
+
+  // OAuth avatars arrive on the user button straight from the identity
+  // provider; img.clerk.com mirrors uploads.
+  const imgSrc = `img-src 'self' data: blob: ${CLERK_SRC} https://img.clerk.com https://lh3.googleusercontent.com`;
 
   return [
     "default-src 'self'",
     scriptSrc,
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob:",
+    imgSrc,
     "font-src 'self' data:",
-    "connect-src 'self'",
+    `connect-src 'self' ${CLERK_SRC}`,
+    `frame-src 'self' ${CLERK_SRC}`,
+    "worker-src 'self' blob:",
     "media-src 'self'",
     "object-src 'none'",
     "base-uri 'self'",
@@ -35,38 +49,7 @@ function csp(): string {
   ].join("; ");
 }
 
-export function middleware(req: NextRequest) {
-  // Anonymous identity: there is no sign-in, but a scan report contains the
-  // user's file paths and secrets, so reads are scoped to the browser that
-  // started the scan. Mint the id here (the only place that may set cookies
-  // before a page renders) and mirror it onto the current request so the first
-  // render already sees it instead of treating the visitor as brand new.
-  const existing = req.cookies.get(VISITOR_COOKIE)?.value;
-  const needsVisitor = !existing || existing.length < 16;
-  const visitorId = needsVisitor ? crypto.randomUUID() : existing;
-
-  const requestHeaders = new Headers(req.headers);
-  if (needsVisitor) {
-    const jar = req.cookies
-      .getAll()
-      .filter((c) => c.name !== VISITOR_COOKIE)
-      .map((c) => `${c.name}=${c.value}`)
-      .join("; ");
-    requestHeaders.set("cookie", jar ? `${jar}; ${VISITOR_COOKIE}=${visitorId}` : `${VISITOR_COOKIE}=${visitorId}`);
-  }
-
-  const res = NextResponse.next({ request: { headers: requestHeaders } });
-
-  if (needsVisitor) {
-    res.cookies.set(VISITOR_COOKIE, visitorId, {
-      httpOnly: true,
-      sameSite: "lax",
-      secure: isProd,
-      path: "/",
-      maxAge: VISITOR_MAX_AGE,
-    });
-  }
-
+function securityHeaders(res: NextResponse): NextResponse {
   // Clickjacking + MIME sniffing + referrer + feature policy
   res.headers.set("X-Frame-Options", "DENY");
   res.headers.set("X-Content-Type-Options", "nosniff");
@@ -89,10 +72,20 @@ export function middleware(req: NextRequest) {
 
   // Belt-and-braces with poweredByHeader:false in next.config.mjs
   res.headers.delete("x-powered-by");
-
   return res;
 }
 
+/**
+ * Header middleware plus Clerk's request-context plumbing. Pages and the
+ * expensive handlers are protected individually where they run (the dashboard
+ * page and `POST /api/scans` call `auth.protect()`; every ownership decision
+ * reads `getOwnerId()`, which fails closed).
+ */
+export default clerkMiddleware((_, req) => securityHeaders(NextResponse.next()));
+
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+  matcher: [
+    // Everything except Next's static output and the favicon.
+    "/((?!_next/static|_next/image|favicon.ico).*)",
+  ],
 };

@@ -1,5 +1,10 @@
 import type { ExplorerFinding } from "@/components/FindingsExplorer";
 import type { PresenceRecommendation } from "@/lib/presence";
+import type {
+  GraphCandidateMeta,
+  GraphFindingMeta,
+  GraphMeta,
+} from "@/lib/scan-graph";
 
 /**
  * The demo corpus: a real report from a deliberately vulnerable Express app.
@@ -274,4 +279,163 @@ export const DEMO_STEPS: Array<{ agent: string; level: string; message: string; 
   { agent: "PRESENCE", level: "success", message: "presence audit done: 4 recommendations · 2 high-impact (noindex scaffold, no JSON-LD)", wait: 700 },
   { agent: "JUDGE", level: "info", message: "3 findings independently reported by more than one reviewer", wait: 600 },
   { agent: "JUDGE", level: "success", message: "verdict: 7 findings · risk 87/100 · 2 critical, 3 high, 2 medium · 1 flagged suspicious", wait: 600 },
+];
+
+/* --- the discovery-map script -------------------------------------------- */
+
+/**
+ * The graph payloads the demo replay carries on the transcript events.
+ *
+ * Real scans stream `graph-*` meta on their ScanEvent rows (see scan-graph.ts)
+ * so the mind map can draw itself; a scripted replay has no pipeline to emit
+ * them, so the same payloads are pinned to DEMO_STEPS indices here and
+ * DemoScan attaches each one as its step lands. The demo therefore draws the
+ * map a live scan would draw, at the same discovery speed — candidates ride
+ * the scanner events first, and each confirmed finding lands on the exact
+ * transcript line that proves it.
+ *
+ * One mapping rule to keep the story honest: a scanner candidate flips into
+ * its confirmed finding by path+line (candidateConfirmedBy), so SQLi arrives
+ * as a dashed candidate at the eslint line and only turns confirmed when the
+ * red team's injection actually returns 847 records.
+ */
+
+/** A slice of the 47 files the transcript claims, capped like the real graph. */
+const DEMO_FILES: Array<{ path: string; ext: string }> = [
+  { path: "server.js", ext: "js" },
+  { path: "config.js", ext: "js" },
+  { path: "db.js", ext: "js" },
+  { path: "routes/admin.js", ext: "js" },
+  { path: "routes/api.js", ext: "js" },
+  { path: "views/layout.ejs", ext: "ejs" },
+  { path: "views/profile.ejs", ext: "ejs" },
+  { path: "utils/stats.js", ext: "js" },
+  { path: "middleware/auth.js", ext: "js" },
+  { path: "models/user.js", ext: "js" },
+  { path: "package.json", ext: "json" },
+  { path: "package-lock.json", ext: "json" },
+  { path: "public/robots.txt", ext: "txt" },
+  { path: "README.md", ext: "md" },
+];
+
+/** The scanner leads behind the eslint/dependency lines — dashed until proven. */
+const C_SQL: GraphCandidateMeta = {
+  id: "c:sql",
+  title: "SQL injection in the search parameter",
+  severity: "high",
+  path: "db.js",
+  lines: "15",
+  confidence: 72,
+  tool: "eslint-security",
+};
+const C_XSS: GraphCandidateMeta = {
+  id: "c:xss",
+  title: "Unescaped comment rendering",
+  severity: "medium",
+  path: "views/profile.ejs",
+  lines: "22",
+  confidence: 65,
+  tool: "eslint-security",
+};
+const C_EVAL: GraphCandidateMeta = {
+  id: "c:eval",
+  title: "Code execution via eval()",
+  severity: "critical",
+  path: "server.js",
+  lines: "61",
+  confidence: 78,
+  tool: "eslint-security",
+};
+// Advisory counts are not code findings; this lead stays "unverified" on the
+// map — which is exactly how the pipeline treats a dependency scan that never
+// produced a confirmed vulnerability.
+const C_DEPS: GraphCandidateMeta = {
+  id: "c:deps",
+  title: "3 packages with known advisories",
+  severity: "medium",
+  path: null,
+  lines: null,
+  confidence: null,
+  tool: "npm-audit",
+};
+
+/** A DEMO_FINDINGS entry shaped as the graph wire type. */
+function demoFinding(id: string): GraphFindingMeta {
+  const f = DEMO_FINDINGS.find((x) => x.id === id);
+  if (!f) throw new Error(`demo graph script references unknown finding ${id}`);
+  return {
+    id: f.id,
+    title: f.title,
+    severity: f.severity,
+    path: f.path,
+    lines: f.lines,
+    confidence: f.confidence,
+    whatIsWrong: f.whatIsWrong,
+    whyItMatters: f.whyItMatters,
+    howToFix: f.howToFix,
+    attackType: f.attackType,
+    cwe: f.cwe,
+    exploitPath: f.exploitPath,
+    models: f.models ? [...f.models] : null,
+    corroboration: f.corroboration ?? null,
+  };
+}
+
+export const DEMO_GRAPH_META: Array<{ at: number; meta: GraphMeta }> = [
+  { at: 0, meta: { kind: "graph-root", name: DEMO_TARGET, remote: false } },
+  {
+    at: 1,
+    meta: {
+      kind: "graph-files",
+      files: DEMO_FILES,
+      total: 47,
+      truncated: true,
+    },
+  },
+  { at: 2, meta: { kind: "graph-finding", finding: demoFinding("f2") } },
+  {
+    at: 3,
+    meta: {
+      kind: "graph-scanners",
+      tools: ["gitleaks", "eslint-security"],
+      candidates: [C_SQL, C_XSS],
+      total: 2,
+      truncated: false,
+    },
+  },
+  {
+    at: 4,
+    meta: {
+      kind: "graph-scanners",
+      tools: ["gitleaks", "eslint-security"],
+      candidates: [C_SQL, C_XSS, C_EVAL],
+      total: 3,
+      truncated: false,
+    },
+  },
+  {
+    at: 5,
+    meta: {
+      kind: "graph-scanners",
+      tools: ["gitleaks", "eslint-security", "npm-audit"],
+      candidates: [C_SQL, C_XSS, C_EVAL, C_DEPS],
+      total: 4,
+      truncated: false,
+    },
+  },
+  { at: 6, meta: { kind: "graph-finding", finding: demoFinding("f7") } },
+  { at: 7, meta: { kind: "graph-analyst", analyst: "panel of 4 reviewers" } },
+  { at: 8, meta: { kind: "graph-finding", finding: demoFinding("f3") } },
+  { at: 10, meta: { kind: "graph-finding", finding: demoFinding("f1") } },
+  { at: 12, meta: { kind: "graph-finding", finding: demoFinding("f4") } },
+  { at: 14, meta: { kind: "graph-finding", finding: demoFinding("f5") } },
+  { at: 16, meta: { kind: "graph-finding", finding: demoFinding("f6") } },
+  {
+    at: 18,
+    meta: {
+      kind: "graph-presence",
+      recommendations: DEMO_PRESENCE,
+      total: DEMO_PRESENCE.length,
+    },
+  },
 ];

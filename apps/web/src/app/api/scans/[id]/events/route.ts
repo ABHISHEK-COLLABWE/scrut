@@ -1,5 +1,5 @@
 import { prisma } from "@vibesec/db";
-import { getVisitorId, ownsResource } from "@/lib/visitor";
+import { getOwnerId, ownsResource } from "@/lib/auth";
 
 export const runtime = "nodejs";
 // Matches the scan route: the scan itself is bounded by its own maxDuration, so
@@ -30,12 +30,12 @@ export async function GET(
   // A report exposes file paths, attack paths and where secrets live. Scan ids
   // are short, so an unscoped stream would leak someone else's report. 404
   // rather than 403 so we never confirm which ids exist.
-  const visitorId = await getVisitorId();
+  const ownerId = await getOwnerId();
   const scan = await prisma.scan.findUnique({
     where: { id },
     select: { ownerId: true, status: true, riskScore: true, verdictSummary: true, error: true },
   });
-  if (!scan || !ownsResource(scan.ownerId, visitorId)) {
+  if (!scan || !ownsResource(scan.ownerId, ownerId)) {
     return new Response("not found", { status: 404 });
   }
 
@@ -66,6 +66,23 @@ export async function GET(
         }
       };
 
+      /** Meta is how the pipeline ships structured graph data (file ring,
+          scanner candidates, confirmed findings) on the same rows the
+          transcript reads — one transport, two consumers. */
+      const toEvent = (e: {
+        ts: Date;
+        agent: string;
+        level: string;
+        message: string;
+        meta?: unknown;
+      }) => ({
+        ts: e.ts.toISOString(),
+        agent: e.agent,
+        level: e.level,
+        message: e.message,
+        ...(e.meta ? { meta: e.meta } : {}),
+      });
+
       const finish = (status: string) => {
         if (closed) return;
         send("status", {
@@ -84,15 +101,10 @@ export async function GET(
       const past = await prisma.scanEvent.findMany({
         where: { scanId: id },
         orderBy: { ts: "asc" },
-        select: { ts: true, agent: true, level: true, message: true },
+        select: { ts: true, agent: true, level: true, message: true, meta: true },
       });
       for (const e of past) {
-        send("event", {
-          ts: e.ts.toISOString(),
-          agent: e.agent,
-          level: e.level,
-          message: e.message,
-        });
+        send("event", toEvent(e));
         lastTs = e.ts;
       }
 
@@ -117,15 +129,10 @@ export async function GET(
             const fresh = await prisma.scanEvent.findMany({
               where: { scanId: id, ts: { gt: lastTs } },
               orderBy: { ts: "asc" },
-              select: { ts: true, agent: true, level: true, message: true },
+              select: { ts: true, agent: true, level: true, message: true, meta: true },
             });
             for (const e of fresh) {
-              send("event", {
-                ts: e.ts.toISOString(),
-                agent: e.agent,
-                level: e.level,
-                message: e.message,
-              });
+              send("event", toEvent(e));
               lastTs = e.ts;
             }
 

@@ -110,14 +110,7 @@ export const TOOLTIP_LABEL_STYLE = { color: "#5F7A6C", marginBottom: 2 } as cons
 /** Series colour inside the tooltip box, which is legible on the dark panel. */
 export const TOOLTIP_ITEM_STYLE = { color: "#D6F5E4" } as const;
 
-/** Score bands: shared by the gauge, the chip, and the report rail. */
-export function riskColor(score: number): string {
-  if (score >= 70) return "var(--color-crit)";
-  if (score >= 40) return "var(--color-high)";
-  if (score >= 20) return "var(--color-med)";
-  return "var(--color-low)";
-}
-
+/** The word for a score band — the chip renders it next to the score. */
 export function riskLabel(score: number): string {
   if (score >= 80) return "Critical";
   if (score >= 60) return "High";

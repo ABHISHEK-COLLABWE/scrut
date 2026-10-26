@@ -19,6 +19,7 @@ import {
 import { prisma, type Prisma } from "@vibesec/db";
 import { runPresenceAudit } from "../presence-node.js";
 import { probePublicTarget, validateTargetUrl } from "../url-target.js";
+import { purgeSupersededRuns } from "../scans.js";
 import type { PresenceRecommendation } from "../presence.js";
 import { extractZip } from "./extract.js";
 import { buildRepoMap } from "./repomap.js";
@@ -130,7 +131,14 @@ export async function processScanJob(
       where: { id: scanId },
       data: { status: "running", startedAt: new Date() },
     });
-    emit("SYSTEM", "info", `Scan of ${scan.sourceName} started`);
+    emit("SYSTEM", "info", `Scan of ${scan.sourceName} started`, {
+      // The live scan graph reads its root node from here: the row already
+      // exists at the moment the root is due, so no second transport and no
+      // extra row — meta on the transcript line the node was born at.
+      kind: "graph-root",
+      name: scan.sourceName,
+      remote: scan.sourceKind === "url",
+    });
 
     // Remote-target scan (sourceKind "url"): the user pasted a public URL and
     // the AI attack loop probes it directly. There is no archive to extract —
@@ -168,7 +176,16 @@ export async function processScanJob(
     emit(
       "SYSTEM",
       "info",
-      `Repo mapped: ${repoMap.fileCount} files · ${repoMap.languages.join(", ") || "unknown languages"}${repoMap.frameworks.length ? ` · ${repoMap.frameworks.join(", ")}` : ""}`
+      `Repo mapped: ${repoMap.fileCount} files · ${repoMap.languages.join(", ") || "unknown languages"}${repoMap.frameworks.length ? ` · ${repoMap.frameworks.join(", ")}` : ""}`,
+      // The graph's file ring. The wire copy is capped so a mono-repo cannot
+      // push megabytes into one event row; `total` is the honest count and
+      // the graph reports the cap when it truncates.
+      {
+        kind: "graph-files",
+        files: repoMap.files.slice(0, GRAPH_FILE_CAP).map((f) => ({ path: f.path, ext: f.ext })),
+        total: repoMap.fileCount,
+        truncated: repoMap.fileCount > GRAPH_FILE_CAP,
+      }
     );
 
     // 3.5 Presence audit (SEO / AEO / brand). Runs beside the security work,
@@ -191,7 +208,26 @@ export async function processScanJob(
         emit(
           "PRESENCE",
           "success",
-          `Presence audit done: ${presence.recommendations.length} recommendation(s)${high ? ` · ${high} high-impact` : ""}`
+          `Presence audit done: ${presence.recommendations.length} recommendation(s)${high ? `, ${high} high-impact` : ""}`,
+          // The graph's visibility arm: the audit's output rides the same event
+          // the transcript line lands on, so the visibility checks draw onto
+          // the map the moment the audit finishes — beside the security work,
+          // not after it.
+          {
+            kind: "graph-presence",
+            recommendations: presence.recommendations.slice(0, GRAPH_PRESENCE_CAP).map((r) => ({
+              id: r.id,
+              category: r.category,
+              impact: r.impact,
+              title: r.title,
+              whatIsWrong: r.whatIsWrong,
+              whyItMatters: r.whyItMatters,
+              howToFix: r.howToFix,
+              evidence: r.evidence,
+              targetPath: r.targetPath,
+            })),
+            total: presence.recommendations.length,
+          }
         );
       }
     } catch (err) {
@@ -220,10 +256,40 @@ export async function processScanJob(
         `${names} ${skipped.length === 1 ? "is" : "are"} not available in this environment — the built-in scanners cover those checks`
       );
     }
+    // Every scanner candidate, straight from scanner output — unverified
+    // by design, so the graph draws them in its candidate styling until a
+    // surviving final finding confirms them. One row carries all of them;
+    // the graph staggers the reveal client-side, the data itself is real.
+    //
+    // Candidate identity is `tool|cwe|path|line` — two raw hits from the same
+    // rule on the same line collide on it, and a collision reaches React as
+    // two children with the same key. Suffix repeats so each keeps a node.
+    const scannedIds = new Map<string, number>();
+    const scannerCandidates = scanRes.raw.slice(0, GRAPH_CANDIDATE_CAP).map((r) => {
+      const base = `${r.tool}|${r.cwe ?? r.ruleId}|${r.path ?? "-"}|${r.startLine ?? "-"}`;
+      const at = scannedIds.get(base) ?? 0;
+      scannedIds.set(base, at + 1);
+      return {
+        id: at === 0 ? base : `${base}|#${at}`,
+        title: r.title,
+        severity: r.severity,
+        path: r.path ?? null,
+        lines: r.startLine != null ? `${r.startLine}` : null,
+        confidence: r.confidence ?? null,
+        tool: r.tool,
+      };
+    });
     emit(
       "SCANNER",
       "success",
-      `Deterministic pass done: ${scanRes.raw.length} raw finding(s) via ${scanRes.toolsUsed.join(", ") || "no tools"}`
+      `Deterministic pass done: ${scanRes.raw.length} raw finding(s) via ${scanRes.toolsUsed.join(", ") || "no tools"}`,
+      {
+        kind: "graph-scanners",
+        tools: scanRes.toolsUsed,
+        candidates: scannerCandidates,
+        total: scanRes.raw.length,
+        truncated: scanRes.raw.length > GRAPH_CANDIDATE_CAP,
+      }
     );
 
     // 4.5 Live DAST pass (opt-in): boot the app, attack it with Nuclei.
@@ -291,7 +357,10 @@ export async function processScanJob(
       },
       signal: aiSignal,
     };
-    emit("SYSTEM", "info", `Analyst starting: ${analyst.analystName}`);
+    emit("SYSTEM", "info", `Analyst starting: ${analyst.analystName}`, {
+      kind: "graph-analyst",
+      analyst: analyst.analystName,
+    });
     let analystRes: AnalystResult;
     try {
       analystRes = await analyst.analyze(analystCtx);
@@ -358,6 +427,35 @@ export async function processScanJob(
 
     // Let the transcript catch up first: these writes are chained onto the same
     // pooled connection the transaction is about to need.
+    const graphFindings = sizeCappedFindings(finalFindings);
+
+    // The discovery map told at discovery speed: every confirmed finding rides
+    // its own event row, spaced a beat apart so the graph draws one connector
+    // per vulnerability, in order, while the reader watches. The stagger is
+    // bounded (never more than ~12 s of tail total) so slow scans are
+    // unaffected; the aggregate event below stays as the replay backstop, and
+    // the client dedupes the two by id.
+    const staggerMs = Math.min(700, Math.max(120, Math.round(12_000 / Math.max(graphFindings.findings.length, 1))));
+    for (const f of graphFindings.findings) {
+      emit("SYSTEM", "success", `Confirmed: ${f.title}${f.path ? ` — ${f.path}` : ""}`, {
+        kind: "graph-finding",
+        finding: f,
+      });
+      await flushEvents().catch(() => {});
+      if (staggerMs > 0) await sleep(staggerMs);
+    }
+
+    emit(
+      "SYSTEM",
+      "info",
+      `Field report: ${graphFindings.total} issue(s) confirmed near the end of the review`,
+      {
+        kind: "graph-findings",
+        findings: graphFindings.findings,
+        total: graphFindings.total,
+        truncated: graphFindings.total > graphFindings.findings.length,
+      }
+    );
     await flushEvents();
 
     await prisma.$transaction([
@@ -436,7 +534,90 @@ export async function processScanJob(
     await prisma.scan
       .updateMany({ where: { id: scanId }, data: { archive: null } })
       .catch(() => {});
+    // This run has reached a terminal state (the `.update` above already ran
+    // inside try/catch). Any earlier *terminated* run of the same project is a
+    // stacked duplicate of it — replaced, so the rail lists the project once.
+    // A sibling run still in flight is not terminal, so the sweep cannot
+    // delete a live map mid-write; and only runs older than this one die,
+    // never the newer run.
+    const finished = await prisma.scan
+      .findUnique({
+        where: { id: scanId },
+        select: { ownerId: true, sourceName: true, createdAt: true },
+      })
+      .catch(() => null);
+    if (finished) {
+      await purgeSupersededRuns({
+        id: scanId,
+        ownerId: finished.ownerId,
+        sourceName: finished.sourceName,
+        createdAt: finished.createdAt,
+      }).catch((err) =>
+        console.error(`[scan ${scanId}] supersede sweep failed:`, err)
+      );
+    }
   }
+}
+
+/**
+ * Graph wire caps. The live graph draws a bounded number of nodes; a
+ * 4,000-file mono-repo would otherwise push megabytes of JSON into one event
+ * row. `total` travels alongside every capped list so the client can be
+ * honest about the truncation instead of drawing a lie.
+ */
+const GRAPH_FILE_CAP = 240;
+const GRAPH_CANDIDATE_CAP = 60;
+const GRAPH_FINDING_CAP = 60;
+const GRAPH_PRESENCE_CAP = 30;
+
+/**
+ * The final-findings echo the graph consumes. Everything a finding node's
+ * detail header needs (including the exact source position) rides the same
+ * row the transcript writes, so the popover's data and the report's data are
+ * literally the same object cast twice.
+ */
+interface GraphFindingWire {
+  id: string;
+  title: string;
+  severity: string;
+  path: string | null;
+  lines: string | null;
+  confidence: number | null;
+  whatIsWrong: string | null;
+  whyItMatters: string | null;
+  howToFix: string | null;
+  attackType: string | null;
+  cwe: string | null;
+  exploitPath: string | null;
+  models: string[] | null;
+  corroboration: number | null;
+}
+
+function sizeCappedFindings(findings: Finding[]): { findings: GraphFindingWire[]; total: number } {
+  return {
+    findings: findings.slice(0, GRAPH_FINDING_CAP).map((f): GraphFindingWire => ({
+      id: f.dedupeKey,
+      title: f.title,
+      severity: f.severity,
+      path: f.path ?? null,
+      lines: f.lines ?? null,
+      confidence: f.confidence ?? null,
+      whatIsWrong: f.whatIsWrong ?? null,
+      whyItMatters: f.whyItMatters ?? null,
+      howToFix: f.howToFix ?? null,
+      attackType: f.attackType ?? null,
+      cwe: f.cwe ?? null,
+      exploitPath: f.exploitPath ?? null,
+      models: f.models ?? null,
+      corroboration: f.corroboration ?? null,
+    })),
+    total: findings.length,
+  };
+}
+
+/** Beat between per-finding graph events, keeping exactly one sleep helper. */
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function dedupeFindings(fs: Finding[]): Finding[] {

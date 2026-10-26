@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { getScan } from "@/lib/scans";
-import { getVisitorId, ownsResource } from "@/lib/visitor";
+import { getOwnerId, ownsResource } from "@/lib/auth";
 import ReportView from "@/components/ReportView";
 import type { PresenceRecommendation } from "@/lib/presence";
 
@@ -49,8 +49,8 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
   // No sign-in, but the report is still private to the browser that ran the
   // scan: it contains file paths, attack paths and secret locations. Someone
   // else's scan id gets a redirect to their own dashboard, not the report.
-  const visitorId = await getVisitorId();
-  const scan = await getScan(id);  if (!scan || !ownsResource(scan.ownerId, visitorId)) redirect("/dashboard");
+  const ownerId = await getOwnerId();
+  const scan = await getScan(id);  if (!scan || !ownsResource(scan.ownerId, ownerId)) redirect("/dashboard");
 
   return (
     <main className="min-h-screen">

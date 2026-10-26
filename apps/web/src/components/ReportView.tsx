@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import ReportBody, { type ReportEvent } from "./ReportBody";
+import { usePacedEvents } from "@/lib/use-paced-events";
 import type { ExplorerFinding } from "./FindingsExplorer";
 import type { PresenceRecommendation } from "@/lib/presence";
 
@@ -26,7 +27,11 @@ export default function ReportView(props: {
   startedAt?: string;
   duration?: string;
 }) {
-  const [events, setEvents] = useState<ReportEvent[]>([]);
+  // The event stream is paced, not appended raw: the events endpoint sends
+  // the whole transcript as one burst, and the pacer re-arrives it at a
+  // drawing pace so the map is drawn while the scan is being worked instead
+  // of stamping into existence. See lib/use-paced-events.ts.
+  const { events, push, draining } = usePacedEvents<ReportEvent>();
   const [status, setStatus] = useState(props.initialStatus);
   const [riskScore, setRiskScore] = useState<number | null>(props.initialRiskScore);
   const [summary, setSummary] = useState<string | null>(props.initialSummary);
@@ -49,7 +54,7 @@ export default function ReportView(props: {
 
     es.addEventListener("event", (e) => {
       const ev = JSON.parse((e as MessageEvent).data) as ReportEvent;
-      setEvents((prev) => [...prev.slice(-400), ev]);
+      push(ev);
     });
 
     es.addEventListener("status", (e) => {
@@ -59,14 +64,27 @@ export default function ReportView(props: {
         verdictSummary?: string | null;
         error?: string | null;
       };
-      if (d.riskScore != null) setRiskScore(d.riskScore);
-      if (d.verdictSummary) setSummary(d.verdictSummary);
-      if (d.error) setError(d.error);
+      if (d.status !== "done" && d.status !== "failed") return;
 
-      if (d.status === "done" || d.status === "failed") {
-        setStatus(d.status);
+      // The status event lands right after the replay burst, while the
+      // pacer is still playing it out. Hold the handoff until the backlog
+      // drains so the page flips to the finished report when the drawing
+      // settles — not mid-drawing. The budget keeps a wedged pacer from
+      // parking the page forever; a fast-drained backlog passes straight
+      // through.
+      const settle = async () => {
+        const deadline = Date.now() + 25_000;
+        while (draining() && Date.now() < deadline) {
+          await new Promise((resolve) => setTimeout(resolve, 150));
+        }
+      };
+      void settle().then(() => {
         es.close();
         setLive(false);
+        if (d.riskScore != null) setRiskScore(d.riskScore);
+        if (d.verdictSummary) setSummary(d.verdictSummary);
+        if (d.error) setError(d.error);
+        setStatus(d.status);
 
         void fetch(`/api/scan-summary/${props.scanId}`)
           .then((r) => (r.ok ? r.json() : null))
@@ -95,7 +113,7 @@ export default function ReportView(props: {
               setDuration((prev) => prev ?? "complete");
             }
           );
-      }
+      });
     });
 
     es.onerror = () => {
@@ -116,6 +134,8 @@ export default function ReportView(props: {
       findings={findings}
       events={events}
       live={live}
+      scanId={props.scanId}
+      withGraph
       panelCount={panel.length}
       panel={panel}
       presence={presence}

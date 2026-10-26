@@ -54,7 +54,7 @@ export async function probePublicTarget(url: URL, timeoutMs = 8000): Promise<boo
       method: "GET",
       redirect: "follow",
       signal: AbortSignal.timeout(timeoutMs),
-      headers: { "user-agent": "vibesec-recon/0.1", accept: "*/*" },
+      headers: { "user-agent": "secura-recon/0.1", accept: "*/*" },
     });
     // Drain the body so the socket is released; status alone is all we need.
     await res.arrayBuffer();

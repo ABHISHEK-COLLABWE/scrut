@@ -143,6 +143,44 @@ function toScan(scan: Scan & { findings: Finding[]; events: ScanEvent[] }): Scan
   };
 }
 
+/** One project, one current run: a re-upload of the same project replaces the
+    earlier runs instead of stacking a second card with the same name.
+
+    "Same project" is the source name, lightly normalized — browsers append
+    " (1)" when a file is saved twice and the copy and its original are one
+    project; "secura-live" and "secura-live2" are two projects. Only terminal
+    runs (done / failed) are removable, so a sweep never severs a worker still
+    writing into a live run, and only runs older than the keeper die, so an
+    interleaved pair of live runs can never delete the newer one. */
+export function normalizeProjectName(name: string): string {
+  return name.trim().toLowerCase().replace(/\s*\(\d+\)$/, "").trim();
+}
+
+/** Deletes the owner's terminal runs of this project older than `keep` —
+    the runs the keeper supersedes. Findings and events cascade off the row. */
+export async function purgeSupersededRuns(keep: {
+  id: string;
+  ownerId: string;
+  sourceName: string;
+  createdAt: Date;
+}): Promise<number> {
+  const target = normalizeProjectName(keep.sourceName);
+  const rows = await prisma.scan.findMany({
+    where: { ownerId: keep.ownerId, status: { in: ["done", "failed"] } },
+    select: { id: true, sourceName: true, createdAt: true },
+  });
+  const ids = rows
+    .filter(
+      (r) =>
+        r.id !== keep.id &&
+        r.createdAt < keep.createdAt &&
+        normalizeProjectName(r.sourceName) === target
+    )
+    .map((r) => r.id);
+  if (ids.length === 0) return 0;
+  return prisma.scan.deleteMany({ where: { id: { in: ids }, ownerId: keep.ownerId } }).then((r) => r.count);
+}
+
 export interface CreateScanInput {
   ownerId: string;
   sourceName: string;
@@ -162,6 +200,15 @@ export async function createScan(input: CreateScanInput): Promise<ScanRecord> {
     },
     include: { findings: true, events: true },
   });
+  // The new row IS the project's current scan. Earlier terminal runs of the
+  // same project are stacked duplicates of it — gone now, while the upload is
+  // still the thing the visitor is waiting on.
+  await purgeSupersededRuns({
+    id: scan.id,
+    ownerId: scan.ownerId,
+    sourceName: scan.sourceName,
+    createdAt: scan.createdAt,
+  }).catch((err) => console.error("[scans] supersede sweep failed:", err));
   return toScan(scan);
 }
 

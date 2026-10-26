@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { disputeFinding } from "@/lib/scans";
-import { getVisitorId } from "@/lib/visitor";
+import { getOwnerId } from "@/lib/auth";
 import { clientIp, rateLimit, tooMany } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
@@ -21,15 +21,12 @@ export async function POST(
 ) {
   const { id } = await params;
 
-  const visitorId = await getVisitorId();
-  if (!visitorId) {
-    return NextResponse.json(
-      { error: "Your session cookie is missing. Reload the page and try again." },
-      { status: 409 }
-    );
+  const ownerId = await getOwnerId();
+  if (!ownerId) {
+    return NextResponse.json({ error: "Sign in to dispute a finding." }, { status: 401 });
   }
 
-  const rl = rateLimit(`dispute:${visitorId}:${clientIp(req)}`, 30, 60 * 60 * 1000);
+  const rl = rateLimit(`dispute:${ownerId}:${clientIp(req)}`, 30, 60 * 60 * 1000);
   if (!rl.ok) return tooMany(rl.retryAfterSec, "Too many disputes submitted. Try again later.");
 
   // Never trust the body shape: the reason is rendered back in the UI.
@@ -49,7 +46,7 @@ export async function POST(
   const ok = await disputeFinding({
     findingId: id,
     reason: parsed.data.reason,
-    ownerId: visitorId,
+    ownerId,
   });
   if (!ok) return NextResponse.json({ error: "not found" }, { status: 404 });
 

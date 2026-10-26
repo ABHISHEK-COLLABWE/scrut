@@ -4,8 +4,10 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import ReportBody, { type ReportEvent } from "@/components/ReportBody";
 import type { ExplorerFinding } from "@/components/FindingsExplorer";
+import type { GraphMeta } from "@/lib/scan-graph";
 import {
   DEMO_FINDINGS,
+  DEMO_GRAPH_META,
   DEMO_PANEL,
   DEMO_PRESENCE,
   DEMO_RISK,
@@ -21,20 +23,23 @@ import {
  * product won't.
  */
 
-/**
- * The order findings materialise in, keyed to the transcript events that
- * confirm them (gitleaks → secret, eslint-security → injection/xss/disclosure,
- * malware-lens → eval payload, RT-01 → the two runtime confirmations).
- */
-const REVEAL_ORDER = ["f2", "f5", "f6", "f3", "f7", "f1", "f4"];
+/** Step index (0-based) → the graph payload that step's event row carries. */
+const META_BY_STEP = new Map<number, GraphMeta>(
+  DEMO_GRAPH_META.map((g) => [g.at, g.meta]),
+);
 
 export default function DemoScan() {
   const [events, setEvents] = useState<ReportEvent[]>([]);
   const [done, setDone] = useState(false);
   const [findings, setFindings] = useState<ExplorerFinding[]>([]);
-  // Captured once — re-deriving per render lets the start time drift forward.
-  const [startedAt] = useState(() => new Date().toISOString().slice(11, 16));
-
+  // Captured post-mount, not at first render — re-deriving per render lets the
+  // start time drift forward, and stamping it during first render means SSR
+  // and hydration each cut their own clock: straddle a minute boundary and
+  // React regenerates the tree (the hydration-mismatch class).
+  const [startedAt, setStartedAt] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    setStartedAt(new Date().toISOString().slice(11, 16));
+  }, []);
   useEffect(() => {
     // Screenshot / QA hook: ?instant=1 renders the finished report with no
     // timers at all. Background tabs throttle setTimeout to 1s+, so the replay
@@ -48,6 +53,7 @@ export default function DemoScan() {
           agent: s.agent,
           level: s.level,
           message: s.message,
+          meta: META_BY_STEP.get(i),
         })),
       );
       setFindings(DEMO_FINDINGS);
@@ -62,9 +68,19 @@ export default function DemoScan() {
     function step() {
       if (cancelled || index >= DEMO_STEPS.length) return;
       const s = DEMO_STEPS[index]!;
+      // Capture the step index: the setEvents updater runs during the next
+      // render, after `index++` below — reading `index` there would attach
+      // this step's graph payload to the following step.
+      const at = index;
       setEvents((prev) => [
         ...prev,
-        { ts: new Date().toISOString(), agent: s.agent, level: s.level, message: s.message },
+        {
+          ts: new Date().toISOString(),
+          agent: s.agent,
+          level: s.level,
+          message: s.message,
+          meta: META_BY_STEP.get(at),
+        },
       ]);
       index++;
 
@@ -86,16 +102,18 @@ export default function DemoScan() {
     };
   }, []);
 
-  // Findings appear exactly when the transcript line that confirms them
-  // lands: gitleaks → key, eslint-security → sql+xss, eval error →
-  // disclosure, malware-lens → payload, RT-01 confirmations → bypass + DoS.
+  // Findings appear exactly when the transcript line that proves them lands.
+  // The reveal order is no longer a separate list keyed by hand-tuned length
+  // thresholds — it is the same graph-finding stream the mind map reads, so
+  // the board, the map and the story cannot drift apart.
   const len = events.length;
-  const revealed = useMemo(() => {
+  const visibleFindings = useMemo(() => {
     const byId = new Map(DEMO_FINDINGS.map((f) => [f.id, f]));
-    return REVEAL_ORDER.map((id) => byId.get(id)).filter((f) => f != null);
-  }, []);
-  const visibleCount =
-    len >= 13 ? 7 : len >= 11 ? 6 : len >= 7 ? 5 : len >= 4 ? 3 : len >= 3 ? 1 : 0;
+    return DEMO_GRAPH_META
+      .filter((g) => g.at < len && g.meta.kind === "graph-finding")
+      .map((g) => byId.get((g.meta as { finding: { id: string } }).finding.id))
+      .filter((f): f is ExplorerFinding => f != null);
+  }, [len]);
 
   return (
     <ReportBody
@@ -104,9 +122,10 @@ export default function DemoScan() {
       riskScore={done ? DEMO_RISK : null}
       summary={done ? DEMO_SUMMARY : null}
       error={null}
-      findings={done ? findings : revealed.slice(0, visibleCount)}
+      findings={done ? findings : visibleFindings}
       events={events}
       live={!done}
+      withGraph
       panelCount={done ? DEMO_PANEL.length : 0}
       panel={[]}
       presence={done ? DEMO_PRESENCE : []}
@@ -125,11 +144,8 @@ export default function DemoScan() {
               </p>
             </div>
             <div className="flex gap-2">
-              <Link href="/scan/new" className="btn btn-primary">
+              <Link href="/dashboard" className="btn btn-primary">
                 Scan your project
-              </Link>
-              <Link href="/dashboard" className="btn btn-ghost">
-                View dashboard
               </Link>
             </div>
           </section>

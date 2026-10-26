@@ -1,3 +1,22 @@
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { config as loadEnv } from "dotenv";
+
+// Next loads env files from the app directory only, so the monorepo's shared
+// .env — the one `npm run models:doctor` and the README both point at — was
+// invisible to the server. The failure is silent by design: with no
+// OPENROUTER_API_KEY the analyst falls back to offline heuristics, the report
+// still renders, and /api/health is the only thing that admits the red team,
+// blue team and judge never ran.
+//
+// Load it here, before Next reads its own files. dotenv only fills variables
+// that are not already set, so a real process variable wins, an app-local
+// .env.local wins for anything it defines (Clerk keys stay local), and the
+// root file supplies the rest. Safe to do at build time too: only NEXT_PUBLIC_*
+// variables are inlined into the client bundle, and none live in the root file.
+const appDir = dirname(fileURLToPath(import.meta.url));
+loadEnv({ path: [join(appDir, ".env.local"), join(appDir, "../../.env")], quiet: true });
+
 /** @type {import('next').NextConfig} */
 // Align the body-parser hard ceiling with MAX_UPLOAD_MB — the route
 // handler's own size guard only fires once the body parses, so a 25 MB

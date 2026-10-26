@@ -1,4 +1,4 @@
-// INTENTIONALLY VULNERABLE — VibeSec test fixture. Never deploy.
+// INTENTIONALLY VULNERABLE — Secura test fixture. Never deploy.
 module.exports = {
   DB_HOST: "prod-db.internal.example",
   DB_USER: "admin",
