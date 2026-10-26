@@ -8,8 +8,8 @@ import AuthControls from "./AuthControls";
  * which makes it literally transparent — absolutely positioned over the hero
  * with no background and no border — and `nav`, which swaps the default route
  * links for in-page anchors (Features / Product / FAQs / Pricing, the
- * AgenForce pattern). Content pages (product, pricing) mount the same row as
- * a plain white header with its hairline and the default nav.
+ * AgenForce pattern). No navbar CTA: the hero's own buttons carry the scan
+ * action, and the account controls sit as plain black text links.
  */
 
 const NAV = [
@@ -18,9 +18,6 @@ const NAV = [
   { label: "Live demo", href: "/scan/demo" },
   { label: "Dashboard", href: "/dashboard" },
 ];
-
-const CTA =
-  "inline-flex items-center justify-center gap-2 rounded-lg px-5 py-3 text-[14px] font-semibold transition-colors";
 
 export default function SiteHeader({
   overlay = false,
@@ -56,19 +53,8 @@ export default function SiteHeader({
         </nav>
 
         {/* Sign-in/sign-up when signed out, the avatar's account menu when
-            signed in. Hidden below md: at 390px the row can't fit auth
-            controls next to the scan CTA without wrapping — mobile users
-            authenticate from the dashboard, which carries Clerk's own UI. */}
-        <div className="hidden md:block">
-          <AuthControls />
-        </div>
-
-        <Link
-          href="/dashboard"
-          className={`${CTA} max-md:!px-4 max-md:!py-2.5 max-md:!text-[13px] bg-[var(--hero-blue)] text-white hover:bg-[var(--hero-blue-hi)]`}
-        >
-          Start a scan
-        </Link>
+            signed in. With the CTA gone there is room for both at 390px. */}
+        <AuthControls />
       </div>
     </header>
   );

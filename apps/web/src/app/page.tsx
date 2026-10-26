@@ -14,8 +14,8 @@ import ActivityLog from "@/components/landing/ActivityLog";
  * instrument, a per-character typewriter, and Intersection-Observer reveals.
  *
  * Scoped entirely under `.landing` (tokens) / `lf-` (signatures); the app
- * pages keep their own light scope untouched. The shared header CTA re-skins
- * dark via the --hero-blue override inside .landing.
+ * pages keep their own light scope untouched. Marketing CTAs re-skin dark
+ * via the --hero-blue override inside .landing.
  */
 
 const PIPELINE = ["Gitleaks", "Semgrep", "ESLint SAST", "npm audit", "Nuclei", "Arcjet"];
@@ -181,23 +181,13 @@ export default function Landing() {
           </div>
         </Reveal>
 
-        {/* The proof: two panels tilted over a perspective stage, fading
-            into the page at the bottom edge. Plan B while the preview
-            window is hidden — the dashboard capture doubles as the report
-            capture, cropped differently. */}
+        {/* The proof: one dashboard panel tilted over a perspective stage,
+            scaled wide and dissolving into the page at the bottom edge. */}
         <div className="relative mx-auto mt-2 max-w-6xl">
           <div className="lf-stage">
             <div className="lf-shot lf-shot-a">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src="/dashboard-live.png" alt="Secura dashboard with live scan" />
-            </div>
-            <div className="lf-shot lf-shot-b">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src="/dashboard-live.png"
-                alt="Secura report with findings"
-                style={{ objectPosition: "center 30%" }}
-              />
             </div>
             <div className="lf-stage-fade" aria-hidden="true" />
           </div>
