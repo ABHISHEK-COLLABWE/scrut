@@ -13,6 +13,19 @@ const GREEN = "#5EA83C";
 const GREEN_SOFT = "#ECF7DF";
 const INK = "#17181C";
 
+/** Clerk accounts can carry no image; the fallback is a letter, not a blank. */
+function initialsOf(viewer: { firstName: string | null; email: string | null }): string {
+  const name = (viewer.firstName ?? "").trim();
+  if (name) {
+    return name
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((part) => part[0]!.toUpperCase())
+      .join("");
+  }
+  return (viewer.email ?? "?").slice(0, 1).toUpperCase();
+}
+
 export function DashboardSidebar(props: {
   scans: Array<{
     id: string;
@@ -20,6 +33,12 @@ export function DashboardSidebar(props: {
     status: string;
     riskScore: number | null;
   }>;
+  /** The signed-in account, from Clerk. Null only on the fixture preview. */
+  viewer: {
+    firstName: string | null;
+    email: string | null;
+    imageUrl: string | null;
+  } | null;
   paywallExhausted: boolean;
   freeLimit: number;
   finishedCount: number;
@@ -84,42 +103,71 @@ export function DashboardSidebar(props: {
       )}
 
       {/* The rail's floor: the site-standard account spot — avatar, who you
-          are, and the two entry actions. The rail stretches with the page (a
+          are, and the entry actions. The rail stretches with the page (a
           min-height, not a fixed viewport height), so this floor sits at the
           true bottom of the column — in the app and in the landing capture.
-          Auth is not wired yet (lib/auth.ts mints an anonymous owner per
-          browser), so this is the visual; the buttons say so on hover and
-          light up when a sign-in flow lands. */}
+          Clerk owns the session, so a signed-in visitor sees their own name
+          and avatar; the sign-in prompt is only the signed-out fallback. */}
       <div className="border-t border-[#E7E7E3] px-3 pb-4 pt-3">
-        <div className="flex items-center gap-2.5 px-1.5">
-          <span
-            className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-[#E3E3DE] bg-white text-[#6B6B66]"
-            aria-hidden="true"
-          >
-            <Icon name="user" size={15} />
-          </span>
-          <span className="flex min-w-0 flex-col leading-tight">
-            <span className="truncate text-[12.5px] font-medium text-[#18181B]">Guest</span>
-            <span className="text-[10.5px] text-[#8A8A83]">not signed in</span>
-          </span>
-        </div>
-        <div className="mt-2.5 flex gap-2">
-          <button
-            type="button"
-            title="Sign in — coming soon"
-            className="flex-1 rounded-lg border border-[#E3E3DE] bg-white px-2 py-[7px] text-[12px] font-medium text-[#4B4B47] transition-colors hover:border-[#C9C9C3] hover:text-[#18181B]"
-          >
-            Sign in
-          </button>
-          <button
-            type="button"
-            title="Sign up — coming soon"
-            className="flex-1 rounded-lg px-2 py-[7px] text-[12px] font-semibold text-white transition-opacity hover:opacity-90"
-            style={{ background: INK }}
-          >
-            Sign up
-          </button>
-        </div>
+        {props.viewer ? (
+          <div className="flex items-center gap-2.5 px-1.5">
+            <span
+              className="grid h-8 w-8 shrink-0 place-items-center overflow-hidden rounded-full border border-[#E3E3DE] bg-white text-[11px] font-semibold text-[#4B4B47]"
+              aria-hidden="true"
+            >
+              {props.viewer.imageUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={props.viewer.imageUrl}
+                  alt=""
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                initialsOf(props.viewer)
+              )}
+            </span>
+            <span className="flex min-w-0 flex-col leading-tight">
+              <span className="truncate text-[12.5px] font-medium text-[#18181B]">
+                {props.viewer.firstName ?? "Your account"}
+              </span>
+              {props.viewer.email && (
+                <span className="truncate text-[10.5px] text-[#8A8A83]">
+                  {props.viewer.email}
+                </span>
+              )}
+            </span>
+          </div>
+        ) : (
+          <>
+            <div className="flex items-center gap-2.5 px-1.5">
+              <span
+                className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-[#E3E3DE] bg-white text-[#6B6B66]"
+                aria-hidden="true"
+              >
+                <Icon name="user" size={15} />
+              </span>
+              <span className="flex min-w-0 flex-col leading-tight">
+                <span className="truncate text-[12.5px] font-medium text-[#18181B]">Guest</span>
+                <span className="text-[10.5px] text-[#8A8A83]">not signed in</span>
+              </span>
+            </div>
+            <div className="mt-2.5 flex gap-2">
+              <Link
+                href="/sign-in"
+                className="flex-1 rounded-lg border border-[#E3E3DE] bg-white px-2 py-[7px] text-center text-[12px] font-medium text-[#4B4B47] transition-colors hover:border-[#C9C9C3] hover:text-[#18181B]"
+              >
+                Sign in
+              </Link>
+              <Link
+                href="/sign-up"
+                className="flex-1 rounded-lg px-2 py-[7px] text-center text-[12px] font-semibold text-white transition-opacity hover:opacity-90"
+                style={{ background: INK }}
+              >
+                Sign up
+              </Link>
+            </div>
+          </>
+        )}
       </div>
     </aside>
   );

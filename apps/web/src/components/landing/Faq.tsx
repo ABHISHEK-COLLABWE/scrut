@@ -25,10 +25,6 @@ const ITEMS = [
     q: "What do I get in the free plan?",
     a: "Three full scans a month with the complete instrument stack and the full report in the browser — no credit card, no time limit. The report is interactive: filter by severity, read the evidence, copy the fix prompts.",
   },
-  {
-    q: "What's the waitlist for Pro?",
-    a: "Pro ($19/mo, invite-only while we scale the agent fleet) adds unlimited scans, PDF + markdown export for client hand-offs, and deeper dynamic testing. Join the list from the pricing page and you'll get an invite as capacity opens.",
-  },
 ];
 
 export default function Faq() {

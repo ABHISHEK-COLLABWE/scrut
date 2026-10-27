@@ -105,9 +105,9 @@ export default function ProductPage() {
             </div>
             {/* Bump ?v= whenever public/dashboard-live.png is re-captured —
                 the dev image optimizer caches by URL and would
-                otherwise serve a stale capture. Last: light. */}
+                otherwise serve a stale capture. Last: light2. */}
             <Image
-              src="/dashboard-live.png?v=light"
+              src="/dashboard-live.png?v=light2"
               alt="The Secura dashboard — a drop-your-project starter, four metric cards, the Threat Anomalies wave, and the findings table"
               width={1280}
               height={1333}
@@ -120,12 +120,6 @@ export default function ProductPage() {
               className={`${CTA} bg-[var(--hero-blue)] text-white hover:bg-[var(--hero-blue-hi)]`}
             >
               Start a scan
-            </Link>
-            <Link
-              href="/pricing"
-              className="text-[13.5px] text-[#5A6070] transition-colors hover:text-[#0A0A0A]"
-            >
-              Curious what it costs? Nothing, right now →
             </Link>
           </div>
         </div>

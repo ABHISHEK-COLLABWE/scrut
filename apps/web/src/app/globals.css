@@ -44,18 +44,9 @@
   --font-mono: var(--font-jetbrains), ui-monospace, monospace;
 }
 
-/* One scroll height for every list of findings, and one for the live log.
-   These were five unconnected magic numbers (560/520/520/300/80), so the
-   same table was a different height on the dashboard, in the report and in
-   the presence audit, and the live board could not line up with the card it
-   replaces.
-
-   `--findings-h` is the height below `lg`, where a card cannot be given the
-   viewport; the dashboard's findings cell is a full-height row from `lg` up,
-   so it drops the cap and scrolls inside the row instead. --chart-h is gone:
-   the dashboard row now takes the height the viewport has left. */
+/* The live log's scroll height. The findings list no longer shares a cap:
+   it runs with the page, so the dashboard never ends mid-table. */
 :root {
-  --findings-h: 560px;
   --log-h: 300px;
 }
 
@@ -604,9 +595,9 @@ body {
   --font-display: var(--font-manrope), var(--font-inter), system-ui, sans-serif;
   --font-body: var(--font-inter), system-ui, sans-serif;
 
-  /* In-page CTAs on the landing, product and pricing pages paint from
-     --hero-blue; inside this scope those become AgenForce's dark neutrals
-     so every marketing button re-skins at once. */
+  /* In-page CTAs on the landing and product pages paint from --hero-blue;
+     inside this scope those become AgenForce's dark neutrals so every
+     marketing button re-skins at once. */
   --hero-blue: #171717;
   --hero-blue-hi: #2A2A2A;
   --hero-blue-soft: #2A2A2A;
@@ -705,71 +696,198 @@ main:not(.landing) .font-display {
   border-color: #C9C9C9;
   background: var(--lf-card);
 }
+/* The reference's secondary CTA: not a second outlined box, just a text
+   button with the primary's height and a quiet hover fill. */
+.lf-btn-ghost {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--lf-fg);
+  box-shadow: none;
+}
+.lf-btn-ghost:hover {
+  background: #F5F5F5;
+}
 
-/* The hero dashboard: one panel, full-bleed across the perspective stage,
-   tilted in 3D, dissolving into the page at the bottom edge via
-   .lf-stage-fade. */
+/* The hero stage, copied from the reference: the same dashboard twice, both
+   on a 4000px perspective with the same rotateY/rotateX/rotateZ, the second
+   stepped up and to the right of the first. Both panels stay fully opaque —
+   the dashboard is the proof — so each keeps its own card edge and only the
+   stage floor fades them into the page. The outer wrapper carries the
+   reference's 1200px perspective. */
 .lf-stage {
   position: relative;
-  margin-top: 28px;
+  margin-top: 80px;
   height: clamp(320px, 44vw, 620px);
-  perspective: 1600px;
+  perspective: 1200px;
 }
-.lf-shot {
+.lf-shot-back,
+.lf-shot-front {
   position: absolute;
   inset: 0;
-  overflow: hidden;
-  border-radius: 14px;
-  border: 1px solid rgba(10, 10, 10, 0.1);
-  background: #FFFFFF;
-  box-shadow:
-    0 60px 120px -40px rgba(10, 10, 10, 0.35),
-    0 2px 6px rgba(10, 10, 10, 0.08);
-  transform: rotateX(48deg) rotateZ(-13deg);
-  will-change: transform;
+  perspective: 4000px;
+  pointer-events: none;
 }
-.lf-shot img {
+.lf-shot-back img,
+.lf-shot-front img {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: top;
+  object-position: top center;
+  border-radius: 10px;
+  border: 1px solid rgba(10, 10, 10, 0.11);
+  background: #FFFFFF;
+  box-shadow:
+    0 30px 50px -30px rgba(10, 10, 10, 0.22),
+    0 10px 18px -12px rgba(10, 10, 10, 0.14);
+  transform: rotateY(20deg) rotateX(40deg) rotateZ(-20deg);
+  transform-origin: 50% 50%;
+  will-change: transform;
 }
+.lf-shot-front {
+  transform: translate(80px, -40px);
+}
+.lf-shot-front img {
+  transform: translateX(-40px) rotateY(20deg) rotateX(40deg) rotateZ(-20deg);
+}
+@media (min-width: 768px) {
+  .lf-shot-front {
+    transform: translate(80px, -80px);
+  }
+}
+@media (min-width: 1024px) {
+  .lf-shot-front {
+    transform: translate(80px, -160px);
+  }
+}
+/* A floor fade under the cards: the panels stay solid, but their last ~100px
+   dissolves into the page instead of ending on a cut screenshot edge. */
 .lf-stage-fade {
   position: absolute;
   inset-inline: -10%;
-  bottom: -1px;
-  height: 38%;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0.9) 55%, #FFFFFF 90%);
+  bottom: -120px;
+  height: calc(16% + 120px);
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.7) 40%,
+    #FFFFFF 72%
+  );
   pointer-events: none;
 }
 @media (max-width: 767px) {
   .lf-stage {
     height: 320px;
-    perspective: 1100px;
   }
-  .lf-shot {
-    transform: rotateX(38deg) rotateZ(-8deg);
+  .lf-btn-ghost {
+    padding-inline: 0;
   }
 }
 
-/* Logo cloud — the real pipeline, muted until hovered. */
-.lf-logos {
+/* Security stack — a slow marquee of the services this app runs on. The
+   band is bracketed by hairlines that thin out at both ends, and its own
+   edges fade so the logos dissolve rather than clip. */
+.lf-marquee {
+  position: relative;
+  overflow: hidden;
+  padding-block: 20px;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 9%, #000 91%, transparent);
+  mask-image: linear-gradient(to right, transparent, #000 9%, #000 91%, transparent);
+}
+.lf-marquee::before,
+.lf-marquee::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: linear-gradient(to right, transparent, #E5E5E5 16%, #E5E5E5 84%, transparent);
+}
+.lf-marquee::before { top: 0; }
+.lf-marquee::after { bottom: 0; }
+.lf-marquee-track {
   display: flex;
-  flex-wrap: wrap;
+  width: max-content;
+  animation: lf-marquee-scroll 58s linear infinite;
+}
+.lf-marquee-group {
+  display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 18px 42px;
+  gap: 72px;
+  padding-right: 72px;
+}
+@keyframes lf-marquee-scroll {
+  to { transform: translateX(-50%); }
 }
 .lf-logo {
-  font-family: var(--font-display);
-  font-size: 19px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  color: #B8B8BC;
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  color: #71717A;
   transition: color 200ms ease;
 }
-.lf-logo:hover {
+.lf-logo-mark {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+}
+.lf-logo-mark svg,
+.lf-logo-mark img {
+  display: block;
+  width: 20px;
+  height: 20px;
+}
+.lf-logo-text {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 4px;
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.01em;
+}
+@media (max-width: 640px) {
+  .lf-marquee-group {
+    gap: 36px;
+    padding-right: 36px;
+  }
+  .lf-logo {
+    gap: 9px;
+  }
+  .lf-logo-mark {
+    width: 18px;
+    height: 18px;
+  }
+  .lf-logo-mark svg,
+  .lf-logo-mark img {
+    width: 17px;
+    height: 17px;
+  }
+  .lf-logo-text {
+    font-size: 14px;
+  }
+  .lf-logo i {
+    font-size: 9px;
+    letter-spacing: 0.12em;
+  }
+}
+.lf-logo i {
+  font-family: var(--font-mono);
+  font-style: normal;
+  font-size: 9.5px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #A1A1AA;
+  transition: color 200ms ease;
+}
+.lf-logo:hover,
+.lf-logo:hover i {
   color: var(--lf-fg);
 }
 
@@ -799,112 +917,99 @@ main:not(.landing) .font-display {
   border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
-/* 2x2 product grid cells. */
-.lf-cell {
+/* The report section's demo, playing inside the monitor. The cutout keeps the
+   panel's screen transparent and the bezel opaque, so the clip is laid behind
+   it: the clip's straight edges disappear under the bezel and the screen's own
+   inner edge does the shaping. The screen box is the screen's bounds in the
+   asset (2.23% / 3.52% / 95.55% / 64.57%), expanded a hair so no white page
+   shows at the seam. */
+.lf-monitor {
   position: relative;
-  overflow: hidden;
-  background: var(--lf-card);
-  border: 1px solid var(--lf-line);
-  border-radius: 20px;
-  padding: 28px;
+  margin: 0;
+  isolation: isolate;
 }
-
-/* Orbit — one cell runs the red-team sweep as an instrument: severity
-   dots riding circular orbits around the shield. Each dot carries its
-   own --orbit-angle (start position), --orbit-radius and --dot colour;
-   the counter-rotation keeps glyphs upright. Compositor-only. */
-.lf-orbit {
+/* Ground shadow: the photo's own shadow went with the background, so the
+   monitor gets a soft contact shadow to sit on instead of float. */
+.lf-monitor::after {
+  content: "";
   position: absolute;
-  inset: 0;
+  z-index: 0;
+  left: 14%;
+  right: 14%;
+  bottom: 1.5%;
+  height: 5%;
+  border-radius: 999px;
+  background: radial-gradient(ellipse at center, rgba(10, 10, 10, 0.22), rgba(10, 10, 10, 0) 70%);
+  filter: blur(10px);
+}
+.lf-monitor-screen {
+  position: absolute;
+  z-index: 1;
+  left: 2.1%;
+  top: 3.4%;
+  width: 95.8%;
+  height: 64.8%;
+  overflow: hidden;
+  background: #FFFFFF;
+}
+/* The clip is padded to the panel's 2.34:1: the 16:9 recording sits at 90% of
+   the panel height, pinned to the top, and the margins are filled with each
+   row's median edge colour so there are no bars and no dot-grid streaks.
+   Cover is kept only to absorb the sub-pixel ratio difference at the seam. */
+.lf-monitor video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 50%;
+}
+/* No glass overlay: shading the sides and top sat over the clip like a tint
+   and made the picture look inset rather than filling the panel. */
+.lf-monitor-frame {
+  position: relative;
+  z-index: 2;
+  display: block;
+  width: 100%;
+  height: auto;
   pointer-events: none;
 }
-.lf-orbit-ring {
+
+/* The hero's secondary CTA carries a live indicator: a solid deep-red core
+   that blinks, with a tight dark ping that fires every cycle. */
+.lf-live-dot {
+  position: relative;
+  width: 8px;
+  height: 8px;
+  margin-right: 1px;
+  border-radius: 999px;
+  background: #B91C1C;
+  animation: lf-live-core 1.2s linear infinite;
+}
+.lf-live-dot::after {
+  content: "";
   position: absolute;
-  left: 50%;
-  top: 50%;
-  translate: -50% -50%;
-  aspect-ratio: 1;
-  border-radius: 50%;
-  border: 1px dashed rgba(10, 10, 10, 0.14);
+  inset: -2px;
+  border-radius: 999px;
+  background: radial-gradient(
+    circle,
+    rgba(153, 27, 27, 0.9) 0%,
+    rgba(153, 27, 27, 0.4) 46%,
+    rgba(153, 27, 27, 0) 62%
+  );
+  animation: lf-live-halo 1.2s cubic-bezier(0.2, 0.6, 0.4, 1) infinite;
 }
-.lf-orbit-dot {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 10px;
-  height: 10px;
-  margin: -5px 0 0 -5px;
-  border-radius: 50%;
-  background: var(--dot, var(--lf-dark));
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dot, #171717) 20%, transparent);
-  animation: lf-orbit var(--orbit-duration, 16s) linear infinite;
+@keyframes lf-live-core {
+  0%, 52% { opacity: 1; }
+  62% { opacity: 0.2; }
+  72%, 100% { opacity: 1; }
 }
-@keyframes lf-orbit {
-  from {
-    transform: rotate(var(--orbit-angle)) translateX(var(--orbit-radius)) rotate(calc(var(--orbit-angle) * -1));
-  }
-  to {
-    transform: rotate(calc(var(--orbit-angle) + 360deg)) translateX(var(--orbit-radius)) rotate(calc((var(--orbit-angle) + 360deg) * -1));
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .lf-orbit-dot {
-    animation: none;
-  }
+@keyframes lf-live-halo {
+  0% { opacity: 1; transform: scale(0.85); }
+  70% { opacity: 0; transform: scale(2.2); }
+  100% { opacity: 0; transform: scale(2.2); }
 }
 
-/* Audit trail — the log panel and its typewriter characters. */
-.lf-log {
-  font-family: var(--font-mono);
-  font-size: 12.5px;
-  line-height: 1.85;
-}
-.lf-log .ts {
-  color: var(--lf-faint);
-}
-.lf-log .tag {
-  color: var(--lf-fg);
-  font-weight: 600;
-}
-.lf-log .msg {
-  color: #52525B;
-}
-.lf-caret {
-  display: inline-block;
-  width: 7px;
-  height: 14px;
-  background: var(--lf-dark);
-  margin-left: 3px;
-  vertical-align: -2px;
-  animation: blink 1.1s steps(1) infinite;
-}
-@media (prefers-reduced-motion: reduce) {
-  .lf-caret {
-    animation: none;
-    opacity: 0.4;
-  }
-}
-
-/* Typewriter: the current line is split into per-char spans by
-   <ActivityLog/>, each fading in on a staggered delay. */
-.lf-char {
-  display: inline-block;
-  opacity: 0;
-  animation: lf-char-in 180ms ease forwards;
-}
-@keyframes lf-char-in {
-  to {
-    opacity: 1;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .lf-char {
-    opacity: 1;
-    animation: none;
-  }
-}
-
-/* Guardrail tag cloud. */
+/* Audit trail — the guardrail tag cloud. */
 .lf-tag {
   display: inline-flex;
   align-items: center;
@@ -921,12 +1026,6 @@ main:not(.landing) .font-display {
 .lf-tag:hover {
   border-color: #C9C9C9;
   color: var(--lf-fg);
-}
-.lf-tag i {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--lf-green);
 }
 
 /* Landing footer — the shared chrome stays untouched; this footer's

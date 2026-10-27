@@ -61,17 +61,19 @@ export function ownsResource(
 }
 
 /**
- * Name and address for the dashboard greeting. Null when signed out — the
- * dashboard hides its greeting block when this returns null.
+ * Name, address and avatar for the dashboard's account spot. Null when signed
+ * out — the rail falls back to its sign-in prompt rather than inventing a name.
  */
 export async function getViewer(): Promise<{
   firstName: string | null;
   email: string | null;
+  imageUrl: string | null;
 } | null> {
   const user = await currentUser();
   if (!user) return null;
   return {
     firstName: user.firstName ?? null,
     email: user.primaryEmailAddress?.emailAddress ?? null,
+    imageUrl: user.imageUrl ?? null,
   };
 }

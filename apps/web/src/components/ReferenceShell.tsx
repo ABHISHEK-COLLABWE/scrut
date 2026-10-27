@@ -31,10 +31,12 @@ export default function ReferenceShell({
   title: string;
   children: React.ReactNode;
   /**
-   * Make the shell exactly one viewport tall at every size and hand the
-   * leftover height to the children, so a page can pin its header and give
-   * the map the whole screen. The map scrolls inside its own canvas, so
-   * pinning is safe even on a phone.
+   * Make the shell exactly one viewport tall and hand the leftover height to
+   * the children, so a page can pin its header and give the map the whole
+   * screen. The map scrolls inside its own canvas, so pinning is safe even on
+   * a phone. `dvh` rather than `vh`: on a phone `100vh` includes the browser
+   * toolbars, so the bottom of the shell (and the map with it) sat underneath
+   * them with no way to scroll to it.
    */
   fill?: boolean;
   /**
@@ -53,7 +55,7 @@ export default function ReferenceShell({
     // empty space while every visible box fits.
     <div
       className={`ref-scope relative flex flex-col${
-        fill ? " h-screen min-h-0 overflow-hidden" : ""
+        fill ? " h-[100dvh] min-h-0 overflow-hidden" : ""
       }`}
     >
       <header className="sticky top-0 z-20 border-b border-white/10 bg-[#0a0a0a]/92 backdrop-blur">

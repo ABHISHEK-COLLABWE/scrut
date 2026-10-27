@@ -7,14 +7,13 @@ import AuthControls from "./AuthControls";
  * with the page like any other row. On the landing it is passed `overlay`,
  * which makes it literally transparent — absolutely positioned over the hero
  * with no background and no border — and `nav`, which swaps the default route
- * links for in-page anchors (Features / Product / FAQs / Pricing, the
- * AgenForce pattern). No navbar CTA: the hero's own buttons carry the scan
- * action, and the account controls sit as plain black text links.
+ * links for in-page anchors (Product / FAQs, the AgenForce pattern).
+ * No navbar CTA: the hero's own buttons carry the scan action, and the account
+ * controls sit as plain black text links.
  */
 
 const NAV = [
   { label: "Product", href: "/product" },
-  { label: "Pricing", href: "/pricing" },
   { label: "Live demo", href: "/scan/demo" },
   { label: "Dashboard", href: "/dashboard" },
 ];

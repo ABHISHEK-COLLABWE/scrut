@@ -53,7 +53,7 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
   const scan = await getScan(id);  if (!scan || !ownsResource(scan.ownerId, ownerId)) redirect("/dashboard");
 
   return (
-    <main className="min-h-screen">
+    <main className="min-h-[100dvh]">
       {/* The chrome (and the ref-scope tokens) come from ReferenceShell inside
           ReportView, so the live board and the finished report share one frame. */}
       <ReportView

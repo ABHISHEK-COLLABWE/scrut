@@ -1,10 +1,8 @@
 import Link from "next/link";
-import type { CSSProperties } from "react";
 import Icon from "@/components/Icon";
 import SiteHeader from "@/components/SiteHeader";
 import Reveal from "@/components/landing/Reveal";
 import Faq from "@/components/landing/Faq";
-import ActivityLog from "@/components/landing/ActivityLog";
 
 /**
  * The landing — rebuilt on the AgenForce pattern (ui.aceternity.com/templates/
@@ -18,26 +16,29 @@ import ActivityLog from "@/components/landing/ActivityLog";
  * via the --hero-blue override inside .landing.
  */
 
-const PIPELINE = ["Gitleaks", "Semgrep", "ESLint SAST", "npm audit", "Nuclei", "Arcjet"];
+const STACK = [
+  { name: "Clerk", role: "auth + sessions", logo: "/logos/clerk.svg" },
+  { name: "Supabase", role: "postgres + rls", logo: "/logos/supabase.svg" },
+  { name: "Arcjet", role: "bot protection", logo: "/logos/arcjet.png" },
+  { name: "Vercel", role: "edge hosting", logo: "/logos/vercel.svg" },
+];
 
-const FEATURES = [
+const REPORT_POINTS = [
   {
-    icon: "key" as const,
-    title: "Secrets, caught at the door",
-    body: "gitleaks sweeps every file the moment it lands — 30+ detectors for keys, tokens and .env dumps, each finding pinned to the exact line that leaked it.",
-    anno: "30+ detectors · line-level evidence",
+    title: "The red team, drawn",
+    body: "Severity dots ride orbits while the shield holds — the sweep, rendered once.",
   },
   {
-    icon: "code" as const,
-    title: "Static analysis, not lint theater",
-    body: "ESLint security rules plus Semgrep trace sinks from user input to dangerous calls — cross-site scripting, injection and SSRF shown as a path, not a warning.",
-    anno: "sink-to-source paths on every finding",
+    title: "A transcript, not a black box",
+    body: "What ran, when, and what it said, frozen into the report.",
   },
   {
-    icon: "database" as const,
-    title: "Dependencies, cross-checked",
-    body: "npm audit against the advisory database. A transitive package carrying a critical CVE gets named, versioned and pinned — with the upgrade that closes it.",
-    anno: "advisory db · transitive-aware",
+    title: "Risk, quantified",
+    body: "One number to triage by, backed by the severity mix behind it.",
+  },
+  {
+    title: "Fixes, ready to paste",
+    body: "A prompt written for your stack, next to every finding.",
   },
 ];
 
@@ -52,21 +53,11 @@ const GUARDRAILS = [
   "no debug endpoints in prod",
 ];
 
-const TRANSCRIPT = [
-  { ts: "14:02:11", tag: "SCANNER", msg: "unpacked vuln-app.zip — 214 files" },
-  { ts: "14:02:14", tag: "SCANNER", msg: "gitleaks → 3 hardcoded secrets" },
-  { ts: "14:02:19", tag: "RT-01", msg: "staged SSRF payload → /api/scan?url=" },
-  { ts: "14:02:24", tag: "RT-02", msg: "auth bypass confirmed on /dashboard" },
-  { ts: "14:02:38", tag: "JUDGE", msg: "panel merged → 9 findings · risk 78" },
-];
-
 const FOOTER_COLS = [
   {
     title: "Product",
     links: [
-      { label: "Features", href: "#features" },
       { label: "The report", href: "#product" },
-      { label: "Pricing", href: "#pricing" },
       { label: "FAQs", href: "#faqs" },
     ],
   },
@@ -85,15 +76,6 @@ const FOOTER_COLS = [
       { label: "Report an issue", href: "https://github.com/ABHISHEK-COLLABWE/loopguard/issues" },
     ],
   },
-];
-
-/* Severity dots for the orbit cell — AgenForce status colours. */
-const ORBIT_DOTS = [
-  { angle: "0deg", radius: "95px", dot: "#FB2C36", duration: "13s" },
-  { angle: "120deg", radius: "95px", dot: "#EDB200", duration: "13s" },
-  { angle: "240deg", radius: "95px", dot: "#00C758", duration: "13s" },
-  { angle: "40deg", radius: "150px", dot: "#0A0A0A", duration: "21s" },
-  { angle: "180deg", radius: "150px", dot: "#A1A1AA", duration: "21s" },
 ];
 
 function SectionHead({
@@ -124,55 +106,61 @@ export default function Landing() {
       <SiteHeader
         overlay
         nav={[
-          { label: "Features", href: "#features" },
           { label: "Product", href: "#product" },
           { label: "FAQs", href: "#faqs" },
-          { label: "Pricing", href: "#pricing" },
         ]}
       />
 
       {/* ---------------------------------------------------------- */}
-      {/* Hero — claim centred, then the dashboard panel scaled wide,   */}
-      {/* blurred out on the far side and dissolving into the page.     */}
+      {/* Hero — left-aligned claim and CTAs on the reference's grid,  */}
+      {/* then the slanted dashboard shifted toward the right edge.    */}
       {/* ---------------------------------------------------------- */}
-      <section className="relative overflow-hidden px-6 pb-4 pt-32 text-center md:pt-36">
+      <section className="relative overflow-hidden px-6 pb-10 pt-32 md:pt-36">
         <div className="lf-grid-bg" aria-hidden="true" />
 
-        <Reveal delay={90}>
-          <h1 className="mx-auto mt-2 max-w-[1100px] font-display text-[clamp(40px,5.2vw,64px)] font-extrabold leading-[1.06] tracking-[-0.035em] text-[#0A0A0A]">
-            Security review built{" "}
-            <br className="hidden md:block" />
-            for the way you vibe-code.
-          </h1>
-        </Reveal>
+        <div className="mx-auto max-w-6xl">
+          <Reveal delay={90}>
+            <h1 className="max-w-[900px] font-display text-[clamp(40px,5.2vw,64px)] font-extrabold leading-[1.06] tracking-[-0.035em] text-[#0A0A0A]">
+              Security review built{" "}
+              <br className="hidden md:block" />
+              for the way you vibe-code.
+            </h1>
+          </Reveal>
 
-        <Reveal delay={180}>
-          <p className="mx-auto mt-6 max-w-[620px] text-[17px] leading-relaxed text-[#6B7280]">
-            Point Secura at your repo and a panel of AI agents — scanners, a
-            red team, a blue team and a judge — returns a prioritized report
-            with a fix for every finding. In minutes, not sprints.
-          </p>
-        </Reveal>
+          <Reveal delay={180}>
+            <p className="mt-6 max-w-[560px] text-[17px] leading-relaxed text-[#6B7280]">
+              Point Secura at your repo and a panel of AI agents — scanners, a
+              red team, a blue team and a judge — returns a prioritized report
+              with a fix for every finding. In minutes, not sprints.
+            </p>
+          </Reveal>
 
-        <Reveal delay={260}>
-          <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
-            <Link href="/dashboard" className="lf-btn lf-btn-dark">
-              Start your free scan
-              <Icon name="arrow-right" size={16} />
-            </Link>
-            <Link href="/scan/demo" className="lf-btn lf-btn-outline">
-              View a live report
-            </Link>
-          </div>
-        </Reveal>
+          {/* The reference's CTA row: one filled primary, one borderless
+              text button, both left-aligned under the copy. */}
+          <Reveal delay={260}>
+            <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-3">
+              <Link href="/dashboard" className="lf-btn lf-btn-dark">
+                Start your free scan
+                <Icon name="arrow-right" size={16} />
+              </Link>
+              <Link href="/scan/demo" className="lf-btn lf-btn-ghost">
+                <span className="lf-live-dot" aria-hidden="true" />
+                View a live report
+              </Link>
+            </div>
+          </Reveal>
 
-        {/* The proof: one dashboard panel tilted over a perspective stage,
-            scaled wide and dissolving into the page at the bottom edge. */}
-        <div className="relative mx-auto mt-2 max-w-6xl">
-          <div className="lf-stage">
-            <div className="lf-shot lf-shot-a">
+          {/* The proof, laid out exactly like the reference: the same
+              dashboard twice on the tilted stage, the second stepped up and
+              to the right of the first. */}
+          <div className="lf-stage translate-x-10 md:translate-x-28">
+            <div className="lf-shot-back" aria-hidden="true">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/dashboard-live.png" alt="Secura dashboard with live scan" />
+              <img src="/dashboard-live.png?v=light2" alt="" />
+            </div>
+            <div className="lf-shot-front">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/dashboard-live.png?v=light2" alt="Secura dashboard with live scan" />
             </div>
             <div className="lf-stage-fade" aria-hidden="true" />
           </div>
@@ -180,224 +168,128 @@ export default function Landing() {
       </section>
 
       {/* ---------------------------------------------------------- */}
-      {/* Logo cloud — the real pipeline, muted until hovered.         */}
+      {/* Security stack — the services this app itself runs on.       */}
       {/* ---------------------------------------------------------- */}
-      <section className="px-6 pb-10 pt-14">
+      <section className="px-6 pb-6 pt-12">
         <Reveal>
-          <div className="lf-logos">
-            {PIPELINE.map((name) => (
-              <span key={name} className="lf-logo">
-                {name}
-              </span>
-            ))}
+          <div className="mx-auto w-full max-w-4xl">
+            <p className="text-center font-mono text-[10.5px] uppercase tracking-[0.16em] text-[#A1A1AA]">
+              Secured by
+            </p>
+            <p className="sr-only">
+              Secured by Clerk, Supabase, Arcjet and Vercel.
+            </p>
+            <div className="lf-marquee mt-7" aria-hidden="true">
+              <div className="lf-marquee-track">
+                {[0, 1, 2, 3].map((copy) => (
+                  <div className="lf-marquee-group" key={copy}>
+                    {STACK.map((tool) => (
+                      <span key={`${copy}-${tool.name}`} className="lf-logo">
+                        <span className="lf-logo-mark">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={tool.logo} alt="" />
+                        </span>
+                        <span className="lf-logo-text">
+                          {tool.name}
+                          <i>{tool.role}</i>
+                        </span>
+                      </span>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
         </Reveal>
       </section>
 
       {/* ---------------------------------------------------------- */}
-      {/* Features — three cards.                                      */}
+      {/* The report — the demo running on the right, the claims on    */}
+      {/* the left.                                                    */}
       {/* ---------------------------------------------------------- */}
-      <section id="features" className="scroll-mt-24 px-6 pt-24">
-        <SectionHead
-          kicker="What runs"
-          title="Three instruments. One verdict."
-          sub="Deterministic scanners do the sweeping; the agents do the thinking. Every scan runs all three — no add-ons, no upsells."
-        />
-        <div className="mx-auto mt-12 grid max-w-6xl gap-4 md:grid-cols-3">
-          {FEATURES.map((f, i) => (
-            <Reveal key={f.title} delay={i * 90}>
-              <div className="lf-card flex h-full flex-col p-7 text-left">
-                <div className="lf-iconbox">
-                  <Icon name={f.icon} size={20} />
-                </div>
-                <h3 className="mt-5 font-display text-[17px] font-bold tracking-[-0.01em] text-[#0A0A0A]">
-                  {f.title}
-                </h3>
-                <p className="mt-2 flex-1 text-[14px] leading-relaxed text-[#6B7280]">{f.body}</p>
-                <p className="mt-5 font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#A1A1AA]">
-                  {f.anno}
-                </p>
-              </div>
+      <section id="product" className="scroll-mt-24 px-6 pb-2 pt-14 md:pt-16">
+        <div className="mx-auto grid max-w-6xl items-center gap-10 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+          <div>
+            <Reveal>
+              <p className="text-[13px] font-semibold uppercase tracking-[0.14em] text-[#71717A]">
+                The report
+              </p>
+              <h2 className="mt-3 font-display text-[clamp(30px,3.6vw,42px)] font-extrabold leading-[1.1] tracking-[-0.03em] text-[#0A0A0A]">
+                Everything the agents did, on one page.
+              </h2>
+              <p className="mt-4 max-w-[46ch] text-[16px] leading-relaxed text-[#6B7280]">
+                Not a list of warnings — a verdict. Risk score, severity mix, the
+                full transcript, and a fix prompt waiting next to every finding.
+              </p>
             </Reveal>
-          ))}
-        </div>
-      </section>
 
-      {/* ---------------------------------------------------------- */}
-      {/* The report — 2x2 grid, one cell orbits.                      */}
-      {/* ---------------------------------------------------------- */}
-      <section id="product" className="scroll-mt-24 px-6 pt-28">
-        <SectionHead
-          kicker="The report"
-          title="Everything the agents did, on one page."
-          sub="Not a list of warnings — a verdict. Risk score, severity mix, the full transcript, and a fix prompt waiting next to every finding."
-        />
-        <div className="mx-auto mt-12 grid max-w-6xl gap-4 lg:grid-cols-2">
-          {/* Orbit cell */}
-          <Reveal>
-            <div className="lf-cell flex min-h-[340px] flex-col text-left">
-              <div className="relative z-10">
-                <h3 className="font-display text-[17px] font-bold text-[#0A0A0A]">
-                  The red team, drawn
-                </h3>
-                <p className="mt-1.5 max-w-[38ch] text-[14px] leading-relaxed text-[#6B7280]">
-                  Severity dots ride orbits while the shield holds — the sweep,
-                  rendered once so you never open the log to understand it.
-                </p>
-              </div>
-              <div className="lf-orbit" aria-hidden="true">
-                <div className="lf-orbit-ring" style={{ width: 190 }} />
-                <div className="lf-orbit-ring" style={{ width: 300 }} />
-                {ORBIT_DOTS.map((d, i) => (
-                  <span
-                    key={i}
-                    className="lf-orbit-dot"
-                    style={
-                      {
-                        "--orbit-angle": d.angle,
-                        "--orbit-radius": d.radius,
-                        "--dot": d.dot,
-                        "--orbit-duration": d.duration,
-                      } as CSSProperties
-                    }
-                  />
+            <Reveal delay={120}>
+              <ul className="mt-9 grid gap-x-8 gap-y-5 sm:grid-cols-2">
+                {REPORT_POINTS.map((p) => (
+                  <li key={p.title}>
+                    <p className="text-[13.5px] font-semibold text-[#0A0A0A]">{p.title}</p>
+                    <p className="mt-1 text-[13.5px] leading-relaxed text-[#6B7280]">
+                      {p.body}
+                    </p>
+                  </li>
                 ))}
-              </div>
-              <div
-                className="absolute left-1/2 top-1/2 z-10 -translate-x-1/2 -translate-y-1/2"
-                aria-hidden="true"
-              >
-                <div className="lf-iconbox !h-14 !w-14 rounded-2xl">
-                  <Icon name="shield" size={26} />
-                </div>
-              </div>
-            </div>
-          </Reveal>
+              </ul>
+            </Reveal>
+          </div>
 
-          {/* Transcript cell */}
           <Reveal delay={90}>
-            <div className="lf-cell flex min-h-[340px] flex-col text-left">
-              <h3 className="font-display text-[17px] font-bold text-[#0A0A0A]">
-                A transcript, not a black box
-              </h3>
-              <p className="mt-1.5 max-w-[38ch] text-[14px] leading-relaxed text-[#6B7280]">
-                What ran, when, and what it said — the same stream the live
-                demo shows, frozen into the report.
-              </p>
-              <div className="lf-log mt-6 flex-1 rounded-xl border border-[#E5E5E5] bg-white p-4">
-                {TRANSCRIPT.map((l) => (
-                  <div key={l.ts} className="grid grid-cols-[64px_66px_minmax(0,1fr)] gap-3">
-                    <span className="ts">{l.ts}</span>
-                    <span className="tag">{l.tag}</span>
-                    <span className="msg">{l.msg}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </Reveal>
-
-          {/* Risk dial cell */}
-          <Reveal>
-            <div className="lf-cell flex min-h-[340px] flex-col text-left">
-              <h3 className="font-display text-[17px] font-bold text-[#0A0A0A]">
-                Risk, quantified
-              </h3>
-              <p className="mt-1.5 max-w-[38ch] text-[14px] leading-relaxed text-[#6B7280]">
-                One number to triage by, backed by the severity mix that
-                produced it — so 78 means something.
-              </p>
-              <div className="flex flex-1 flex-wrap items-center justify-center gap-5 py-4">
-                <div
-                  className="ring-gauge"
-                  style={
-                    {
-                      "--ring-pct": 78,
-                      "--ring-color": "#171717",
-                      "--ring-size": "190px",
-                    } as CSSProperties
-                  }
+            {/* Cut from the source's 5.3 s of picture, then the last frame is
+                held ~1.6 s so the loop rests on the finished map instead of
+                snapping or running into the export's black tail. */}
+            <figure className="lf-monitor">
+              {/* The clip sits behind the cutout, so the bezel shapes it —
+                  no rectangle, no frame of our own. */}
+              <div className="lf-monitor-screen">
+                <video
+                  autoPlay
+                  muted
+                  loop
+                  playsInline
+                  preload="auto"
+                  poster="/secura-demo-poster-wide.jpg?v=1"
+                  aria-label="A Secura scan, from the zip drop to the finished report"
                 >
-                  <div className="ring-hole">
-                    <span className="num text-[44px] text-[#0A0A0A]">78</span>
-                    <span className="mt-1 text-[12px] text-[#71717A]">risk / 100</span>
-                  </div>
-                </div>
-                <div className="flex flex-col gap-2.5">
-                  <span className="chip chip-critical">critical · 2</span>
-                  <span className="chip chip-high">high · 5</span>
-                  <span className="chip chip-medium">medium · 7</span>
-                  <span className="chip chip-low">low · 9</span>
-                </div>
+                  <source src="/secura-demo-wide.mp4?v=1" type="video/mp4" />
+                </video>
               </div>
-            </div>
-          </Reveal>
-
-          {/* Fix prompt cell */}
-          <Reveal delay={90}>
-            <div className="lf-cell flex min-h-[340px] flex-col text-left">
-              <h3 className="font-display text-[17px] font-bold text-[#0A0A0A]">
-                Fixes, ready to paste
-              </h3>
-              <p className="mt-1.5 max-w-[38ch] text-[14px] leading-relaxed text-[#6B7280]">
-                Every finding ships with a prompt written for your stack —
-                hand it to the same AI that wrote the bug.
-              </p>
-              <div className="mt-6 flex-1 rounded-xl bg-[#171717] p-4 text-left font-mono text-[12px] leading-[1.75]">
-                <div className="flex items-center justify-between text-[10.5px] uppercase tracking-[0.12em] text-[#71717A]">
-                  <span>fix-prompt.md</span>
-                  <Icon name="copy" size={13} />
-                </div>
-                <div className="mt-3 text-[#8A8A93]">
-                  <span className="text-[#F87171]">- const API_KEY = &quot;sk-live-9f3…&quot;</span>
-                  <br />
-                  <span className="text-[#4ADE80]">+ const API_KEY = process.env.API_KEY;</span>
-                  <br />
-                  <span className="text-[#4ADE80]">+ // then rotate the leaked key now</span>
-                </div>
-              </div>
-            </div>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img className="lf-monitor-frame" src="/monitor-flat.png?v=1" alt="" aria-hidden="true" />
+            </figure>
           </Reveal>
         </div>
       </section>
 
       {/* ---------------------------------------------------------- */}
-      {/* Audit trail — typewriter + guardrail tag cloud.              */}
+      {/* Audit trail — the claims, with the guardrails behind them.   */}
       {/* ---------------------------------------------------------- */}
       <section className="px-6 pt-28">
-        <div className="mx-auto grid max-w-6xl items-center gap-12 lg:grid-cols-2">
-          <Reveal>
-            <div className="text-left">
-              <p className="text-[13px] font-semibold uppercase tracking-[0.14em] text-[#71717A]">
-                Audit trail
-              </p>
-              <h2 className="mt-3 font-display text-[clamp(30px,3.8vw,44px)] font-extrabold leading-[1.1] tracking-[-0.03em] text-[#0A0A0A]">
-                Every claim leaves a paper trail.
-              </h2>
-              <p className="mt-4 max-w-[52ch] text-[16px] leading-relaxed text-[#6B7280]">
-                The agents show their work: what ran, what it found, what was
-                refuted and why. Nothing is asserted that wasn&apos;t observed —
-                the log is the receipt.
-              </p>
-              <div className="mt-8 flex flex-wrap gap-2.5">
-                {GUARDRAILS.map((t) => (
-                  <span key={t} className="lf-tag">
-                    <i aria-hidden="true" />
-                    {t}
-                  </span>
-                ))}
-              </div>
+        <Reveal>
+          <div className="mx-auto max-w-3xl text-center">
+            <p className="text-[13px] font-semibold uppercase tracking-[0.14em] text-[#71717A]">
+              Audit trail
+            </p>
+            <h2 className="mt-3 font-display text-[clamp(30px,3.8vw,44px)] font-extrabold leading-[1.1] tracking-[-0.03em] text-[#0A0A0A]">
+              Every claim leaves a paper trail.
+            </h2>
+            <p className="mx-auto mt-4 max-w-[58ch] text-[16px] leading-relaxed text-[#6B7280]">
+              The agents show their work: what ran, what it found, what was
+              refuted and why. Nothing is asserted that wasn&apos;t observed —
+              the log is the receipt.
+            </p>
+            <div className="mx-auto mt-8 flex max-w-[600px] flex-wrap justify-center gap-2.5">
+              {GUARDRAILS.map((t) => (
+                <span key={t} className="lf-tag">
+                  {t}
+                </span>
+              ))}
             </div>
-          </Reveal>
-          <Reveal delay={120}>
-            <div className="lf-card p-5 text-left">
-              <div className="mb-3 flex items-center justify-between font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#A1A1AA]">
-                <span>audit.log — run #4127</span>
-                <span>streaming</span>
-              </div>
-              <ActivityLog />
-            </div>
-          </Reveal>
-        </div>
+          </div>
+        </Reveal>
       </section>
 
       {/* ---------------------------------------------------------- */}
@@ -495,84 +387,6 @@ export default function Landing() {
       </section>
 
       {/* ---------------------------------------------------------- */}
-      {/* Pricing — Free + Pro (dark), the AgenForce card treatment.   */}
-      {/* ---------------------------------------------------------- */}
-      <section id="pricing" className="scroll-mt-24 px-6 pt-28">
-        <SectionHead
-          kicker="Pricing"
-          title="Simple while we're in beta."
-          sub="Start free, forever if you want. Pro is the same engine with the throttle off."
-        />
-        <div className="mx-auto mt-12 grid max-w-3xl gap-4 md:grid-cols-2">
-          <Reveal>
-            <div className="lf-card flex h-full flex-col p-8 text-left">
-              <p className="text-[13px] font-semibold uppercase tracking-[0.12em] text-[#71717A]">
-                Free
-              </p>
-              <div className="mt-3 flex items-baseline gap-1.5">
-                <span className="num text-[44px] text-[#0A0A0A]">$0</span>
-                <span className="text-[14px] text-[#71717A]">/month</span>
-              </div>
-              <ul className="mt-6 flex flex-1 flex-col gap-2.5 text-[14px] text-[#52525B]">
-                {[
-                  "3 full scans a month",
-                  "Secrets + SAST + dependency audit",
-                  "Full interactive report",
-                  "Fix prompts for every finding",
-                ].map((f) => (
-                  <li key={f} className="flex gap-2.5">
-                    <Icon name="check" size={16} className="mt-0.5 shrink-0 text-[#00C758]" />
-                    {f}
-                  </li>
-                ))}
-              </ul>
-              <Link href="/dashboard" className="lf-btn lf-btn-outline mt-8 w-full">
-                Start free
-              </Link>
-            </div>
-          </Reveal>
-          <Reveal delay={90}>
-            <div className="flex h-full flex-col rounded-[18px] border border-[#171717] bg-[#171717] p-8 text-left shadow-[0_24px_60px_-30px_rgba(10,10,10,0.5)]">
-              <p className="text-[13px] font-semibold uppercase tracking-[0.12em] text-white/60">
-                Pro
-              </p>
-              <div className="mt-3 flex items-baseline gap-1.5">
-                <span className="num text-[44px] text-white">$19</span>
-                <span className="text-[14px] text-white/60">/month</span>
-              </div>
-              <ul className="mt-6 flex flex-1 flex-col gap-2.5 text-[14px] text-white/75">
-                {[
-                  "Unlimited scans",
-                  "AI red team + blue team panel",
-                  "PDF + markdown export",
-                  "Deeper dynamic testing",
-                ].map((f) => (
-                  <li key={f} className="flex gap-2.5">
-                    <Icon name="check" size={16} className="mt-0.5 shrink-0 text-[#00C758]" />
-                    {f}
-                  </li>
-                ))}
-              </ul>
-              <Link
-                href="/pricing"
-                className="mt-8 inline-flex w-full items-center justify-center rounded-[10px] bg-white px-6 py-3 font-display text-[15px] font-semibold text-[#171717] transition-colors hover:bg-[#F5F5F5]"
-              >
-                Join the waitlist
-              </Link>
-            </div>
-          </Reveal>
-        </div>
-        <Reveal delay={160}>
-          <p className="mt-6 text-center text-[13.5px] text-[#71717A]">
-            Pro is invite-only while we scale the red-team fleet.{" "}
-            <Link href="/pricing" className="font-semibold text-[#0A0A0A] underline-offset-4 hover:underline">
-              Full plan details →
-            </Link>
-          </p>
-        </Reveal>
-      </section>
-
-      {/* ---------------------------------------------------------- */}
       {/* FAQ.                                                         */}
       {/* ---------------------------------------------------------- */}
       <section id="faqs" className="scroll-mt-24 px-6 pt-28">
@@ -590,9 +404,6 @@ export default function Landing() {
           <h2 className="mx-auto max-w-3xl font-display text-[clamp(34px,4.6vw,54px)] font-extrabold leading-[1.06] tracking-[-0.03em] text-[#0A0A0A]">
             Find what your vibe-coded app leaks.
           </h2>
-          <p className="mx-auto mt-4 max-w-xl text-[16px] leading-relaxed text-[#6B7280]">
-            Free, three scans a month, no card. Your first report in minutes.
-          </p>
           <Link href="/dashboard" className="lf-btn lf-btn-dark mt-8">
             Run your first scan
             <Icon name="arrow-right" size={16} />
@@ -654,9 +465,6 @@ export default function Landing() {
         </div>
         <div className="relative mx-auto mt-14 flex max-w-6xl flex-wrap items-center justify-between gap-4 border-t border-[#E5E5E5] pt-6">
           <span className="text-[13px] text-[#71717A]">© 2026 Secura. Built for the vibe-coding era.</span>
-          <span className="font-mono text-[10.5px] uppercase tracking-[0.14em] text-[#A1A1AA]">
-            secrets / sast / deps / dast — one pass
-          </span>
         </div>
       </footer>
     </main>
