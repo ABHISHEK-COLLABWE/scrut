@@ -10,6 +10,7 @@ import {
 } from "@/lib/trials";
 import { getOwnerId, ensureUser, hasUnlimitedScans, hasLiveUrlScans } from "@/lib/auth";
 import { buildZip, shouldSkipPath, safeEntryPath, topFolderName, ZipError } from "@/lib/zip";
+import { preflightZip, UnsafeArchiveError } from "@/lib/pipeline/extract";
 import { clientIp, rateLimit, tooMany } from "@/lib/rate-limit";
 import { arcjetGuard } from "@/lib/arcjet";
 import { effectiveUploadMb } from "@/lib/upload-limit";
@@ -208,6 +209,17 @@ export async function POST(req: Request) {
       archive = Buffer.from(await single.arrayBuffer());
       const magic = [archive[0], archive[1]];
       if (magic[0] !== ZIP_MAGIC[0] || magic[1] !== ZIP_MAGIC[1]) {
+        return badRequest("That file is not a valid .zip archive.");
+      }
+      // Read the central directory before anything is stored or extracted: a
+      // bomb is refused here for the price of a header parse, instead of after
+      // a gigabyte of /tmp, a database write, and a burned daily scan. The
+      // extractor re-runs the same checks — this is the early exit, not the
+      // only gate.
+      try {
+        await preflightZip(archive);
+      } catch (err) {
+        if (err instanceof UnsafeArchiveError) return badRequest(err.message);
         return badRequest("That file is not a valid .zip archive.");
       }
       sourceName = single.name.replace(/\.zip$/i, "").slice(0, 80) || "upload";

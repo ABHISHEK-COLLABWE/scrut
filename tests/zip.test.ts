@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -119,10 +120,21 @@ describe("buildZip", () => {
 
   it("packs a file the old 10 MB per-file ceiling used to reject", () => {
     // A 116 MB project upload was accepted by the route and then refused here,
-    // which is what surfaced as a scan that "cannot extract".
-    const chunk = Buffer.alloc(12 * 1024 * 1024, 7);
+    // which is what surfaced as a scan that "cannot extract". Random bytes so
+    // the file is incompressible: a block of zeros this size would (correctly)
+    // trip the decompression-bomb ratio instead.
+    const chunk = randomBytes(12 * 1024 * 1024);
     const { fileCount } = buildZip([{ path: "app/assets/blob.bin", data: chunk }]);
     expect(fileCount).toBe(1);
+  });
+
+  it("refuses to pack a file whose expansion looks like a bomb", () => {
+    // Our own extractor rejects this ratio, so packing it would hand the
+    // scanner an archive it must then refuse.
+    const zeros = Buffer.alloc(12 * 1024 * 1024);
+    expect(() => buildZip([{ path: "app/assets/zeros.bin", data: zeros }])).toThrow(
+      /decompression bomb/
+    );
   });
 });
 

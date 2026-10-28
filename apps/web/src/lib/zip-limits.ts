@@ -16,10 +16,12 @@
  *   MAX_ZIP_FILE_MB          one entry                default 250
  *   MAX_ZIP_UNCOMPRESSED_MB  every entry, on disk     default 2 x MAX_UPLOAD_MB
  *   MAX_ZIP_ENTRIES          entry count              default 8000
+ *   MAX_ZIP_RATIO            expansion per byte       default 50
  *
  * Two times the upload ceiling is the honest headroom for source: a zip of
  * text and images expands well past 1:1, so a 1:1 guard would just move the
- * same rejection downstream, to the disk.
+ * same rejection downstream, to the disk. The ratio guard below is what keeps
+ * that headroom honest when the archive is a bomb rather than a project.
  */
 
 function positiveNumber(name: string, fallback: number): number {
@@ -52,4 +54,44 @@ export const MAX_ENTRIES = Math.floor(positiveNumber("MAX_ZIP_ENTRIES", 8_000));
 export function formatMb(bytes: number): string {
   const mb = bytes / (1024 * 1024);
   return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`;
+}
+
+/**
+ * Expansion ceiling — bytes out per byte in.
+ *
+ * The absolute total above is a poor bomb guard on its own: on Vercel the
+ * request body dies at ~4.5 MB, but MAX_TOTAL_UNCOMPRESSED still defaults to
+ * 2 x MAX_UPLOAD_MB (1 GB when the env var is unset). A 4 MB archive of zeros
+ * therefore passes every size check and writes up to a gigabyte — more than
+ * the 512 MB /tmp the function gets — before anything notices. The ratio is
+ * what ties the bytes written to the bytes actually uploaded.
+ *
+ * 50:1 clears real source comfortably (minified bundles land around 4-6:1,
+ * repetitive generated code around 20-30:1) and leaves a 4.5 MB upload at
+ * ~225 MB on disk instead of 1 GB.
+ */
+export const MAX_COMPRESSION_RATIO = Math.floor(positiveNumber("MAX_ZIP_RATIO", 50));
+
+/** Ratio checks only bite once an archive is big enough to be worth expanding. */
+export const RATIO_CHECK_FLOOR = 32 * 1024 * 1024;
+
+/** A single entry is never worth more than this out of a ratio-limited budget. */
+export const PER_FILE_RATIO_FLOOR = 8 * 1024 * 1024;
+
+/** Longest path we will create. Well under every OS limit, still absurdly deep. */
+export const MAX_PATH_LENGTH = 512;
+
+/** Deepest nesting we will create; traversal depth, not bytes. */
+export const MAX_PATH_DEPTH = 32;
+
+/**
+ * How many uncompressed bytes this archive may produce in total.
+ *
+ * Whichever binds first: the configured absolute ceiling, or 50x what was
+ * actually uploaded (never below the floor, so tiny archives are not rejected
+ * for being efficient).
+ */
+export function uncompressedBudget(compressedBytes: number): number {
+  const ratioBudget = Math.max(RATIO_CHECK_FLOOR, compressedBytes * MAX_COMPRESSION_RATIO);
+  return Math.min(MAX_TOTAL_UNCOMPRESSED, ratioBudget);
 }

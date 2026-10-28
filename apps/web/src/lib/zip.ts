@@ -1,5 +1,12 @@
 import { deflateRawSync } from "node:zlib";
-import { formatMb, MAX_ENTRIES, MAX_FILE_SIZE, MAX_TOTAL_UNCOMPRESSED } from "./zip-limits";
+import {
+  formatMb,
+  MAX_COMPRESSION_RATIO,
+  MAX_ENTRIES,
+  MAX_FILE_SIZE,
+  MAX_TOTAL_UNCOMPRESSED,
+  PER_FILE_RATIO_FLOOR,
+} from "./zip-limits";
 
 /**
  * Minimal ZIP writer.
@@ -135,6 +142,20 @@ export function buildZip(entries: ZipEntryInput[]): BuildZipResult {
     const useDeflate = deflated.byteLength < entry.data.byteLength;
     const payload = useDeflate ? deflated : Buffer.from(entry.data);
     const method = useDeflate ? 8 : 0;
+
+    // The extractor refuses entries that expand past a ratio, so packing one
+    // here would produce an archive our own scanner rejects — a folder upload
+    // that fails with "suspicious compression ratio" on content the user
+    // merely selected. Refuse it at the source, with the same rule.
+    const perFileCeiling = Math.max(
+      PER_FILE_RATIO_FLOOR,
+      payload.byteLength * MAX_COMPRESSION_RATIO
+    );
+    if (entry.data.byteLength > perFileCeiling) {
+      throw new ZipError(
+        `${entry.path} compresses far more than any real source file and looks like a decompression bomb`
+      );
+    }
 
     const local = Buffer.alloc(30 + nameBytes.length);
     local.writeUInt32LE(0x04034b50, 0); // local file header

@@ -23,6 +23,12 @@ declare module "yauzl" {
     fileName: string;
     /** Size after decompression, used for bomb guards. */
     uncompressedSize: number;
+    /** Size as stored in the archive, the denominator of the bomb ratio. */
+    compressedSize: number;
+    /** Zip-host version: high byte 3 means Unix, where mode bits are meaningful. */
+    versionMadeBy: number;
+    /** Unix mode in the high 16 bits when the archive was made on Unix. */
+    externalFileAttributes: number;
   }
 
   export interface ZipFile {
@@ -40,6 +46,12 @@ declare module "yauzl" {
 
   export function open(
     path: string,
+    options: { lazyEntries?: boolean; autoClose?: boolean },
+    cb: (err: Error | null, zipfile?: ZipFile) => void
+  ): void;
+
+  export function fromBuffer(
+    buffer: Buffer,
     options: { lazyEntries?: boolean; autoClose?: boolean },
     cb: (err: Error | null, zipfile?: ZipFile) => void
   ): void;

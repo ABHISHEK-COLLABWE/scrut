@@ -275,6 +275,11 @@ async function runTool(
           log.push(`read_file: blocked or unknown path ${rel}`);
           break;
         }
+        const size = ctx.repoMap.files.find((f) => f.path === rel)?.bytes ?? 0;
+        if (size > MAX_READ_BYTES) {
+          log.push(`read_file: ${rel} is ${Math.round(size / 1024)} KB — too large to read`);
+          break;
+        }
         const content = await readFile(join(ctx.repoPath, rel), "utf8");
         const trimmed = content.slice(0, 4000);
         log.push(`read_file(${rel}):\n${trimmed}`);
@@ -287,6 +292,7 @@ async function runTool(
         let hits = 0;
         for (const f of ctx.repoMap.files.slice(0, 300)) {
           if (!/\.(ts|tsx|js|jsx|mjs|cjs|py|rb|go|php|env|ya?ml|json|toml)$/i.test(f.path)) continue;
+          if (f.bytes > MAX_READ_BYTES) continue;
           let content: string;
           try { content = await readFile(join(ctx.repoPath, f.path), "utf8"); } catch { continue; }
           const lines = content.split("\n");
@@ -305,6 +311,7 @@ async function runTool(
         let found = 0;
         for (const f of ctx.repoMap.files.slice(0, 300)) {
           if (!/\.(ts|tsx|js|jsx|mjs|cjs|py|rb|go|php|env|ya?ml|json)$/i.test(f.path)) continue;
+          if (f.bytes > MAX_READ_BYTES) continue;
           let content: string;
           try { content = await readFile(join(ctx.repoPath, f.path), "utf8"); } catch { continue; }
           const lines = content.split("\n");
@@ -325,6 +332,7 @@ async function runTool(
         const routes: string[] = [];
         for (const f of ctx.repoMap.files.slice(0, 300)) {
           if (!/\.(ts|tsx|js|jsx|mjs|cjs|py)$/i.test(f.path)) continue;
+          if (f.bytes > MAX_READ_BYTES) continue;
           let content: string;
           try { content = await readFile(join(ctx.repoPath, f.path), "utf8"); } catch { continue; }
           const lines = content.split("\n");
@@ -343,27 +351,37 @@ async function runTool(
         const path = args.path ?? "/";
         const method = (args.method ?? "GET").toUpperCase();
         const safe = path.startsWith("/") ? path : `/${path}`;
-        // Follow redirects: most real sites 307/302 to a canonical host, and
-        // with "manual" every probe returns the same opaque 307 and the agent
-        // learns nothing. Guard the destination — a public URL that redirects
-        // to a private address would turn the probe into an SSRF pivot, so the
-        // body is withheld when the final host is internal.
-        const res = await fetch(`${ctx.targetUrl}${safe}`, {
-          method,
-          redirect: "follow",
-          signal: AbortSignal.timeout(4000),
-          headers: { "user-agent": "vibesec-buddy-agent/0.1" },
-        });
-        const finalHost = new URL(res.url).hostname.toLowerCase();
-        const internal =
-          finalHost === "localhost" ||
-          /^127\.|^10\.|^192\.168\.|^169\.254\.|^172\.(1[6-9]|2\d|3[01])\./.test(finalHost) ||
-          finalHost.endsWith(".local") ||
-          finalHost.endsWith(".internal") ||
-          finalHost.startsWith("[") ||
-          /^::1$|^f[cd]/.test(finalHost);
-        const body = internal ? "(redirected to an internal address — body withheld)" : (await res.text()).slice(0, 300);
-        log.push(`http_probe: ${method} ${safe} → ${res.status} ${res.headers.get("content-type") ?? ""} | ${body.replace(/\s+/g, " ").slice(0, 140)}`);
+        // Follow redirects by hand: most real sites 307/302 to a canonical
+        // host, and with "manual" every probe would return the same opaque
+        // 307. `redirect: "follow"` is not an option — it issues the request
+        // to whatever the Location names, so a target answering
+        // `Location: http://169.254.169.254/` would be probed from inside our
+        // network. Validate every hop before it is fetched.
+        let current = new URL(`${ctx.targetUrl}${safe}`);
+        let res: Response | null = null;
+        let blockedAt: string | null = null;
+        for (let hop = 0; hop <= MAX_PROBE_REDIRECTS; hop++) {
+          res = await fetch(current, {
+            method,
+            redirect: "manual",
+            signal: AbortSignal.timeout(4000),
+            headers: { "user-agent": "vibesec-buddy-agent/0.1" },
+          });
+          if (res.status < 300 || res.status >= 400) break;
+          const location = res.headers.get("location");
+          if (!location) break;
+          const next = new URL(location, current);
+          if (isInternalTarget(next.hostname)) { blockedAt = next.hostname; break; }
+          current = next;
+        }
+        if (blockedAt) {
+          log.push(`http_probe: ${method} ${safe} → redirect to ${blockedAt} refused (internal address)`);
+          break;
+        }
+        const body = isInternalTarget(current.hostname)
+          ? "(internal address — body withheld)"
+          : (await readSnippet(res!, MAX_PROBE_BODY_BYTES)).replace(/\s+/g, " ").slice(0, 140);
+        log.push(`http_probe: ${method} ${safe} → ${res!.status} ${res!.headers.get("content-type") ?? ""} | ${body}`);
         break;
       }
       case "finish":
@@ -378,6 +396,53 @@ async function runTool(
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+/** Redirect hops a probe will follow, each re-validated before it is fetched. */
+const MAX_PROBE_REDIRECTS = 3;
+
+/** Bytes of a probe response the agent is shown. A 2 GB body must not be read. */
+const MAX_PROBE_BODY_BYTES = 4 * 1024;
+
+/**
+ * Largest repo file the agent's read tools will load.
+ *
+ * `readFile(..., "utf8")` on a 250 MB entry allocates half a gigabyte of
+ * string, so a hostile archive could OOM the function through an ordinary
+ * grep. Source files of interest are orders of magnitude smaller.
+ */
+const MAX_READ_BYTES = 1024 * 1024;
+
+function isInternalTarget(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  return (
+    host === "localhost" ||
+    /^127\.|^10\.|^192\.168\.|^169\.254\.|^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    host.startsWith("[") ||
+    /^::1$|^f[cd]/.test(host)
+  );
+}
+
+/** Reads at most `limit` bytes of a response body, then hangs up. */
+async function readSnippet(res: Response, limit: number): Promise<string> {
+  if (!res.body) return "";
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let seen = 0;
+  try {
+    while (seen < limit) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const part = seen + value.byteLength > limit ? value.subarray(0, limit - seen) : value;
+      chunks.push(part);
+      seen += part.byteLength;
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  return Buffer.concat(chunks.map((c) => Buffer.from(c))).toString("utf8");
+}
 
 function isSafePath(rel: string): boolean {
   if (!rel || rel.includes("..") || rel.startsWith("/") || rel.includes("\\")) return false;

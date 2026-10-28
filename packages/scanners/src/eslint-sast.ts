@@ -29,7 +29,7 @@
  *    mean running code from the archive on our infrastructure. `overrideConfigFile: true`
  *    means the config we pass in is the only one used.
  */
-import { readdir } from "node:fs/promises";
+import { readdir, stat } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import type { RawFinding, Severity } from "@vibesec/core";
 import type { Scanner } from "./types.js";
@@ -49,14 +49,19 @@ const SKIP_DIRS = new Set([
   "__pycache__",
 ]);
 
-const LINT_GLOBS = [
-  "**/*.{js,jsx,mjs,cjs,ts,tsx}",
-  "**/!(*.min).{js,jsx,mjs,cjs,ts,tsx}",
-];
-
 /** Hard ceilings so a huge or hostile repo cannot hang the scan. */
 const MAX_FILES = 400;
 const MAX_FINDINGS = 150;
+
+/**
+ * Largest file the parser is handed.
+ *
+ * ESLint reads and parses whatever it is given, so a single huge file is a
+ * memory bomb: the extractor allows 250 MB per entry, and parsing a 250 MB
+ * JavaScript file inflates the AST well past the function's heap. Four
+ * megabytes is already far beyond a hand-written source file.
+ */
+const MAX_LINT_BYTES = 4 * 1024 * 1024;
 
 /**
  * Curated rule set → how each finding should read in the report.
@@ -185,24 +190,40 @@ interface LintResult {
   fatalErrorCount?: number;
 }
 
-/** Counts source files so a runaway tree is bounded before ESLint sees it. */
-async function countSourceFiles(root: string, budget: number): Promise<number> {
-  let seen = 0;
+/**
+ * Collects source files so a runaway tree is bounded before ESLint sees it.
+ *
+ * Returns explicit paths rather than globs: the size check has to happen
+ * before ESLint opens the file, and a glob gives no opportunity to look.
+ */
+async function collectSourceFiles(
+  root: string,
+  budget: number
+): Promise<{ files: string[]; skippedLarge: number }> {
+  const files: string[] = [];
+  let skippedLarge = 0;
   const walk = async (dir: string): Promise<void> => {
-    if (seen >= budget) return;
+    if (files.length >= budget) return;
     const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
     for (const e of entries) {
-      if (seen >= budget) return;
+      if (files.length >= budget) return;
+      const full = join(dir, e.name);
       if (e.isDirectory()) {
         if (SKIP_DIRS.has(e.name)) continue;
-        await walk(join(dir, e.name));
+        await walk(full);
       } else if (/\.(js|jsx|mjs|cjs|ts|tsx)$/.test(e.name) && !e.name.endsWith(".min.js")) {
-        seen++;
+        const st = await stat(full).catch(() => null);
+        if (!st) continue;
+        if (st.size > MAX_LINT_BYTES) {
+          skippedLarge++;
+          continue;
+        }
+        files.push(full);
       }
     }
   };
   await walk(root);
-  return seen;
+  return { files, skippedLarge };
 }
 
 /**
@@ -280,12 +301,17 @@ export class EslintSastScanner implements Scanner {
     const warnings: string[] = [];
     const { ESLint, security, noUnsanitized, tsParser } = await this.load();
 
-    const sourceCount = await countSourceFiles(repoPath, MAX_FILES);
-    if (sourceCount === 0) {
+    const { files: sources, skippedLarge } = await collectSourceFiles(repoPath, MAX_FILES);
+    if (sources.length === 0) {
       return { raw: [], warnings: ["eslint-security: no JavaScript/TypeScript source found"] };
     }
-    if (sourceCount >= MAX_FILES) {
+    if (sources.length >= MAX_FILES) {
       warnings.push(`eslint-security: repo exceeds ${MAX_FILES} source files — linting the largest subset only`);
+    }
+    if (skippedLarge > 0) {
+      warnings.push(
+        `eslint-security: ${skippedLarge} source file(s) over ${MAX_LINT_BYTES / (1024 * 1024)} MB were not linted`
+      );
     }
 
     const flatRules = Object.fromEntries(
@@ -323,7 +349,7 @@ export class EslintSastScanner implements Scanner {
       ],
     });
 
-    const results = (await eslint.lintFiles(LINT_GLOBS)) as LintResult[];
+    const results = (await eslint.lintFiles(sources)) as LintResult[];
     if (signal?.aborted) return { raw: [], warnings };
 
     const raw: RawFinding[] = [];

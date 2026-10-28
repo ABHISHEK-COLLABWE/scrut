@@ -47,20 +47,64 @@ export function validateTargetUrl(raw: string): URL {
 /**
  * Cheap liveness check on the public target before spending scan budget.
  * Returns true when the host answers with any HTTP status.
+ *
+ * Redirects are followed by hand, not by fetch: `redirect: "follow"` would
+ * send the request to whatever the Location header names, which is how a
+ * public URL turns into an SSRF pivot at a private address. Every hop is
+ * re-validated, and the body is drained under a byte cap — a target that
+ * streams gigabytes must not take the function's heap with it.
  */
+const MAX_REDIRECTS = 3;
+const MAX_PROBE_BYTES = 256 * 1024;
+
 export async function probePublicTarget(url: URL, timeoutMs = 8000): Promise<boolean> {
-  try {
-    const res = await fetch(url, {
-      method: "GET",
-      redirect: "follow",
-      signal: AbortSignal.timeout(timeoutMs),
-      headers: { "user-agent": "secura-recon/0.1", accept: "*/*" },
-    });
-    // Drain the body so the socket is released; status alone is all we need.
-    await res.arrayBuffer();
+  const deadline = AbortSignal.timeout(timeoutMs);
+  let current = url;
+
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    let res: Response;
+    try {
+      res = await fetch(current, {
+        method: "GET",
+        redirect: "manual",
+        signal: deadline,
+        headers: { "user-agent": "secura-recon/0.1", accept: "*/*" },
+      });
+    } catch {
+      return false;
+    }
+
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers.get("location");
+      if (!location) return false;
+      try {
+        current = validateTargetUrl(new URL(location, current).toString());
+      } catch {
+        // Redirect into a private address or a non-http scheme: refuse.
+        return false;
+      }
+      continue;
+    }
+
+    await drainCapped(res, MAX_PROBE_BYTES);
     return true;
-  } catch {
-    return false;
+  }
+  return false;
+}
+
+/** Read at most `limit` bytes, then hang up. */
+async function drainCapped(res: Response, limit: number): Promise<void> {
+  if (!res.body) return;
+  const reader = res.body.getReader();
+  let seen = 0;
+  try {
+    while (seen < limit) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      seen += value.byteLength;
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
   }
 }
 
