@@ -12,7 +12,7 @@ import { getOwnerId, ensureUser, hasUnlimitedScans, hasLiveUrlScans } from "@/li
 import { buildZip, shouldSkipPath, safeEntryPath, topFolderName, ZipError } from "@/lib/zip";
 import { preflightZip, UnsafeArchiveError } from "@/lib/pipeline/extract";
 import { clientIp, rateLimit, tooMany } from "@/lib/rate-limit";
-import { arcjetGuard } from "@/lib/arcjet";
+import { arcjetGuard, arcjetUserGuard } from "@/lib/arcjet";
 import { effectiveUploadMb } from "@/lib/upload-limit";
 import { validateTargetUrl } from "@/lib/url-target";
 
@@ -88,6 +88,12 @@ export async function POST(req: Request) {
   if (!ownerId) {
     return badRequest("Sign in to start a scan.", 401);
   }
+
+  // The IP window above is shared by everyone behind a NAT or a proxy, so it
+  // cannot bound a single account. This one is keyed on the authenticated id
+  // and is the only limit that survives cold starts.
+  const overBudget = await arcjetUserGuard(req, ownerId);
+  if (overBudget) return overBudget;
 
   // The Scan row carries a foreign key to User, so the mirror must exist
   // before the insert. Upserting here keeps the table self-filling: no

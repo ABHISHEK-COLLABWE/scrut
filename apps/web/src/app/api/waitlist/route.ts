@@ -2,6 +2,7 @@ import { z } from "zod";
 import { NextResponse } from "next/server";
 import { prisma } from "@vibesec/db";
 import { clientIp, rateLimit, tooMany } from "@/lib/rate-limit";
+import { arcjetGuard } from "@/lib/arcjet";
 
 export const runtime = "nodejs";
 
@@ -11,6 +12,12 @@ const BodySchema = z.object({
 });
 
 export async function POST(req: Request) {
+  // Same edge rules as the scan endpoint: an unauthenticated public write is
+  // the cheapest thing on the site to hammer, and the in-memory limiter below
+  // resets on every cold start. Skipped (null) when ARCJET_KEY is unset.
+  const blocked = await arcjetGuard(req);
+  if (blocked) return blocked;
+
   // Unauthenticated write to the database — without a limit this is a free
   // table-flood, and each unique address burns a row.
   const rl = rateLimit(`waitlist:${clientIp(req)}`, 5, 60 * 60 * 1000);
