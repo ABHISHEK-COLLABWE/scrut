@@ -8,7 +8,7 @@ import { LEGAL_PROFILE } from "@/lib/legal/profile";
 export default function LegalShell({ children }: { children: React.ReactNode }) {
   return (
     <main className="landing min-h-screen bg-white">
-      <SiteHeader />
+      <SiteHeader minimal />
 
       <div className="mx-auto max-w-[1120px] px-6 pb-20 pt-12">
         <div className="grid gap-10 lg:grid-cols-[minmax(0,220px)_minmax(0,1fr)] lg:gap-14">
@@ -70,7 +70,7 @@ export default function LegalShell({ children }: { children: React.ReactNode }) 
         </div>
       </div>
 
-      <SiteFooter />
+      <SiteFooter minimal />
     </main>
   );
 }
