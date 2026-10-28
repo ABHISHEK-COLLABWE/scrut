@@ -1,6 +1,5 @@
 import { prisma, type Finding, type Scan, type ScanEvent } from "@vibesec/db";
 import { enrichFinding, type Finding as CoreFinding, type Severity, type Source } from "@vibesec/core";
-import { FREE_SCAN_LIMIT, PAYWALL_ENABLED } from "./trials";
 
 /**
  * Prisma-backed scan store — the replacement for the in-memory mock store.
@@ -243,27 +242,44 @@ export async function listScans(ownerId: string): Promise<ScanRecord[]> {
   return scans.map(toScan);
 }
 
-/** Completed scans that count against the free allowance. */
-export async function countCompletedScans(ownerId: string): Promise<number> {
-  return prisma.scan.count({ where: { ownerId, status: "done" } });
-}
-
-export async function trialsLeftInfo(ownerId: string): Promise<{
-  used: number;
-  limit: number;
-  left: number;
-  exhausted: boolean;
-  paywallEnabled: boolean;
-}> {
-  const used = await countCompletedScans(ownerId);
-  const left = Math.max(0, FREE_SCAN_LIMIT - used);
-  return { used, limit: FREE_SCAN_LIMIT, left, exhausted: left <= 0, paywallEnabled: PAYWALL_ENABLED };
+/**
+ * Completed scans that count against the free allowance. `since` scopes the
+ * count to the current day; without it the total is lifetime.
+ */
+export async function countCompletedScans(
+  ownerId: string,
+  since?: Date
+): Promise<number> {
+  return prisma.scan.count({
+    where: {
+      ownerId,
+      status: "done",
+      ...(since ? { createdAt: { gte: since } } : {}),
+    },
+  });
 }
 
 export interface DisputeInput {
   findingId: string;
   reason: string;
   ownerId: string;
+}
+
+/**
+ * Remove one finding from the owner's report.
+ *
+ * Ownership is part of the WHERE clause, so a finding belonging to someone
+ * else deletes zero rows instead of someone else's report. The scan row and
+ * its remaining findings are untouched; only this check goes away.
+ */
+export async function deleteFinding(input: {
+  findingId: string;
+  ownerId: string;
+}): Promise<boolean> {
+  const { count } = await prisma.finding.deleteMany({
+    where: { id: input.findingId, scan: { ownerId: input.ownerId } },
+  });
+  return count > 0;
 }
 
 /**

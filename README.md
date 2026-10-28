@@ -301,12 +301,38 @@ and runs unprotected — nothing crashes — `/api/protection` answers
 Rate-limit denials are 429 (retryable); shield and bot denials are 403 and the
 handler never explains which detector fired.
 
-## Trials & paywall
+## Trials, paywall & payments
 
-The 3-free-scan gate is enforced **server-side** in `apps/web/src/app/api/scans/route.ts`,
-counting completed scans for the visitor against `FREE_SCAN_LIMIT` in the
-database. The 4th upload gets a paywall modal with a waitlist capture. Checkout
-can be added later without touching the gate.
+Billing runs on **Dodo Payments**; Clerk stays the identity provider. The
+pricing section calls `POST /api/billing/checkout`, which creates (and links to
+the account) a Dodo customer, opens a checkout session for
+`DODO_PRO_PRODUCT_ID`, and returns Dodo's hosted checkout URL — the card form
+never runs in this app's origin. Because the customer id is stored before the
+redirect, `POST /api/billing/webhook` can match the first subscription to the
+row by customer id; the Clerk id in the subscription metadata is the fallback.
+The webhook verifies Dodo's Standard Webhooks signature before mirroring the
+subscription's status, period end and ids onto `User` (`plan`, `planStatus`,
+`planRenewsAt`). That row — not a client flag and not a Clerk claim — is what
+every gate reads.
+
+Active and past-due subscriptions are Pro; `cancelled` keeps Pro until
+`planRenewsAt`, so cancelling does not cut off the month already paid for.
+Everything else is free. `POST /api/billing/portal` opens Dodo's customer
+portal for the linked customer, and the dashboard's billing card exposes it.
+
+The free-plan allowance is enforced **server-side** in
+`apps/web/src/app/api/scans/route.ts`: completed scans since 00:00 UTC are
+counted per visitor against `FREE_SCANS_PER_DAY` (default 1) in the database, so
+the window refills every day with no cron. The next upload inside a spent day
+gets a 402 with `resetsAt`, and a Pro subscription skips the allowance. Set
+`PAYWALL_ENABLED=false` to open the flow while testing.
+
+Live URL scans are a separate Pro entitlement: `POST /api/scans` accepts a
+`url` field only when the account is Pro — otherwise the request gets a 403
+`pro_required` before the target is even validated, so a free account cannot
+use the endpoint as a probe. The dashboard reads the same database check
+server-side and renders the URL row locked with an upgrade link, which is
+presentation only; the API is the gate.
 
 ## Deploy (Vercel)
 

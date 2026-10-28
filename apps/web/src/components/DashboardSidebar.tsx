@@ -1,6 +1,8 @@
 import Link from "next/link";
 import Icon from "./Icon";
+import ManageBillingButton from "./ManageBillingButton";
 import { ApplicationsList } from "./ApplicationsList";
+import type { BillingSummary } from "@/lib/billing";
 
 /* The dashboard's left rail, after the shadcn dashboard mock — a light
    sidebar, one green brand row, nav groups separated by small muted headers,
@@ -12,6 +14,22 @@ import { ApplicationsList } from "./ApplicationsList";
 const GREEN = "#5EA83C";
 const GREEN_SOFT = "#ECF7DF";
 const INK = "#17181C";
+
+/** One honest line about the subscription, from the webhook's snapshot. */
+function renewalLine(billing: BillingSummary): string {
+  const date = billing.renewsAt
+    ? new Date(billing.renewsAt).toLocaleDateString("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+        timeZone: "UTC",
+      })
+    : null;
+  if (billing.cancelled) {
+    return date ? `Pro until ${date}, then back to Free.` : "Cancellation scheduled.";
+  }
+  return date ? `Renews ${date}.` : "Unlimited scans and live URL scans.";
+}
 
 /** Clerk accounts can carry no image; the fallback is a letter, not a blank. */
 function initialsOf(viewer: { firstName: string | null; email: string | null }): string {
@@ -40,8 +58,10 @@ export function DashboardSidebar(props: {
     imageUrl: string | null;
   } | null;
   paywallExhausted: boolean;
-  freeLimit: number;
-  finishedCount: number;
+  /** Free scans per calendar day, from the server's allowance config. */
+  freePerDay: number;
+  /** The account's Dodo subscription state; null on the fixture preview. */
+  billing: BillingSummary | null;
 }) {
   const item =
     "flex items-center gap-2.5 rounded-lg px-2.5 py-[7px] text-[13px] text-[#4B4B47] transition-colors hover:bg-[#ECECE8] hover:text-[#18181B]";
@@ -82,23 +102,46 @@ export function DashboardSidebar(props: {
         <ApplicationsList scans={props.scans} rowClass={item} />
       </nav>
 
-      {/* Waitlist capture lives here instead of a competing card on the
-          canvas — the mock keeps the rail quiet. */}
-      {props.paywallExhausted && (
+      {/* The subscriber's card: what they pay for, when it renews, and the
+          door to Dodo's portal. The portal is only offered once the webhook
+          has linked a Dodo customer — before the first checkout there is
+          nothing to manage. */}
+      {props.billing?.isPro && (
         <div className="mx-3 mb-3 rounded-xl border border-[#E3E3DE] bg-white p-3">
-          <p className="text-[12px] font-medium">Free scans used up</p>
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[12px] font-medium">Pro plan</p>
+            <span
+              className="rounded-full px-1.5 py-[1px] text-[10px] font-bold tracking-[0.08em]"
+              style={{ background: GREEN_SOFT, color: "#3E7D1F" }}
+            >
+              PRO
+            </span>
+          </div>
           <p className="mt-1 text-[11.5px] leading-relaxed text-[#6B6B66]">
-            All {props.freeLimit} of your scans are used ({props.finishedCount}{" "}
-            completed).
+            {renewalLine(props.billing)}
           </p>
-          <button
-            type="button"
-            title="Waitlist opens soon"
+          {props.billing.canManage && <ManageBillingButton />}
+        </div>
+      )}
+
+      {/* The daily allowance, when the free window is spent. Upgrade lands on
+          the landing's pricing section rather than a waitlist that no longer
+          exists. A Pro account never sees it: Pro has no daily cap. */}
+      {!props.billing?.isPro && props.paywallExhausted && (
+        <div className="mx-3 mb-3 rounded-xl border border-[#E3E3DE] bg-white p-3">
+          <p className="text-[12px] font-medium">Today&apos;s free scan is used</p>
+          <p className="mt-1 text-[11.5px] leading-relaxed text-[#6B6B66]">
+            Free accounts get {props.freePerDay} scan
+            {props.freePerDay === 1 ? "" : "s"} a day. The allowance resets at
+            midnight UTC.
+          </p>
+          <Link
+            href="/#pricing"
             className="mt-2 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12px] font-semibold text-white"
             style={{ background: GREEN }}
           >
-            Join the waitlist
-          </button>
+            Upgrade to Pro
+          </Link>
         </div>
       )}
 

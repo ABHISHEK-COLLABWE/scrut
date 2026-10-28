@@ -1,0 +1,222 @@
+import { LEGAL_PROFILE } from "@/lib/legal/profile";
+import { yearlyPlanAvailable } from "@/lib/billing";
+import {
+  PRO_MONTHLY_USD,
+  PRO_YEARLY_SAVINGS_USD,
+  PRO_YEARLY_USD,
+} from "@/lib/pricing";
+
+/**
+ * Canonical origin and the JSON-LD entity graph.
+ *
+ * Search engines and answer engines both need absolute URLs, one stable
+ * description of the product, and pages that reference the same entities
+ * instead of re-declaring them. The graph describes Secura once here; every
+ * crawlable page contributes its own WebPage and Breadcrumb and points back
+ * at the same Organization / WebSite / SoftwareApplication nodes.
+ */
+
+export const SITE_URL = "https://securoapp.vercel.app";
+export const SITE_NAME = "Secura";
+export const SITE_DESCRIPTION =
+  "Upload your AI-built project. Deterministic scanners and an AI red team find what the code generator left open — evidence and a fix for every finding.";
+export const GITHUB_URL =
+  "https://github.com/ABHISHEK-COLLABWE/loopguard";
+
+export const SUPPORT_EMAIL = LEGAL_PROFILE.supportEmail;
+export const SECURITY_EMAIL = LEGAL_PROFILE.securityEmail;
+export const PRIVACY_EMAIL = LEGAL_PROFILE.privacyEmail;
+
+export const absoluteUrl = (path = "/") =>
+  new URL(path, `${SITE_URL}/`).toString();
+
+/** The one social card the site uses, composed from the landing hero. */
+export const OG_IMAGE = {
+  url: "/og.webp",
+  width: 1200,
+  height: 630,
+  alt: "Secura — security review built for the way you vibe-code",
+};
+
+const ORGANIZATION_ID = `${SITE_URL}/#organization`;
+const WEBSITE_ID = `${SITE_URL}/#website`;
+const APPLICATION_ID = `${SITE_URL}/#app`;
+
+export const ORGANIZATION_REF = { "@id": ORGANIZATION_ID } as const;
+export const WEBSITE_REF = { "@id": WEBSITE_ID } as const;
+export const APPLICATION_REF = { "@id": APPLICATION_ID } as const;
+
+type Node = Record<string, unknown>;
+
+export function organizationNode(): Node {
+  return {
+    "@type": "Organization",
+    "@id": ORGANIZATION_ID,
+    name: SITE_NAME,
+    url: `${SITE_URL}/`,
+    logo: {
+      "@type": "ImageObject",
+      url: absoluteUrl("/favicon-monochrome.svg"),
+    },
+    description: SITE_DESCRIPTION,
+    sameAs: [GITHUB_URL],
+    contactPoint: [
+      {
+        "@type": "ContactPoint",
+        contactType: "customer support",
+        email: SUPPORT_EMAIL,
+        availableLanguage: "English",
+      },
+      {
+        "@type": "ContactPoint",
+        contactType: "security",
+        email: SECURITY_EMAIL,
+        availableLanguage: "English",
+      },
+    ],
+  };
+}
+
+export function websiteNode(): Node {
+  return {
+    "@type": "WebSite",
+    "@id": WEBSITE_ID,
+    url: `${SITE_URL}/`,
+    name: SITE_NAME,
+    description: SITE_DESCRIPTION,
+    inLanguage: "en",
+    publisher: ORGANIZATION_REF,
+  };
+}
+
+export function softwareApplicationNode(): Node {
+  return {
+    "@type": "SoftwareApplication",
+    "@id": APPLICATION_ID,
+    name: SITE_NAME,
+    url: `${SITE_URL}/`,
+    description: SITE_DESCRIPTION,
+    applicationCategory: "SecurityApplication",
+    applicationSubCategory: "Web application security scanner",
+    operatingSystem: "Web",
+    inLanguage: "en",
+    isAccessibleForFree: true,
+    screenshot: absoluteUrl("/dashboard-live.webp"),
+    featureList: [
+      "Secret scanning, static analysis and dependency audit in one pass",
+      "AI red team, blue team and judge over 220+ checks per scan",
+      "Evidence and a copyable fix prompt for every finding",
+      "Upload a project archive or scan a deployed URL",
+    ],
+    offers: [
+      {
+        "@type": "Offer",
+        name: "Free",
+        price: "0",
+        priceCurrency: "USD",
+        description:
+          "One full scan per day with the complete report and fix prompts.",
+      },
+      {
+        "@type": "Offer",
+        name: "Pro — monthly",
+        price: String(PRO_MONTHLY_USD),
+        priceCurrency: "USD",
+        description:
+          "Unlimited scans and live URL scans, billed monthly. Cancel any time.",
+        priceSpecification: {
+          "@type": "UnitPriceSpecification",
+          price: String(PRO_MONTHLY_USD),
+          priceCurrency: "USD",
+          billingDuration: "P1M",
+        },
+      },
+      // The annual product id is read at build time, like the pricing toggle:
+      // until it exists, an annual Offer here would advertise a plan checkout
+      // cannot start.
+      ...(yearlyPlanAvailable()
+        ? [
+            {
+              "@type": "Offer" as const,
+              name: "Pro — annual",
+              price: String(PRO_YEARLY_USD),
+              priceCurrency: "USD",
+              description: `Unlimited scans and live URL scans, billed yearly. Saves $${PRO_YEARLY_SAVINGS_USD} against monthly. Cancel any time.`,
+              priceSpecification: {
+                "@type": "UnitPriceSpecification" as const,
+                price: String(PRO_YEARLY_USD),
+                priceCurrency: "USD",
+                billingDuration: "P1Y",
+              },
+            },
+          ]
+        : []),
+    ],
+    publisher: ORGANIZATION_REF,
+  };
+}
+
+export function webPageNode({
+  path,
+  name,
+  description,
+  type = "WebPage",
+  aboutApplication = false,
+  dateModified,
+}: {
+  path: string;
+  name: string;
+  description: string;
+  type?: "WebPage" | "CollectionPage";
+  aboutApplication?: boolean;
+  dateModified?: string;
+}): Node {
+  return {
+    "@type": type,
+    "@id": `${absoluteUrl(path)}#webpage`,
+    url: absoluteUrl(path),
+    name,
+    description,
+    inLanguage: "en",
+    isPartOf: WEBSITE_REF,
+    ...(aboutApplication ? { about: APPLICATION_REF } : {}),
+    ...(dateModified ? { dateModified } : {}),
+  };
+}
+
+export function breadcrumbNode(
+  items: { name: string; path: string }[]
+): Node {
+  return {
+    "@type": "BreadcrumbList",
+    "@id": `${absoluteUrl(items[items.length - 1]?.path ?? "/")}#breadcrumb`,
+    itemListElement: items.map((item, index) => ({
+      "@type": "ListItem",
+      position: index + 1,
+      name: item.name,
+      item: absoluteUrl(item.path),
+    })),
+  };
+}
+
+export function faqPageNode(items: { q: string; a: string }[]): Node {
+  return {
+    "@type": "FAQPage",
+    "@id": `${SITE_URL}/#faq`,
+    mainEntity: items.map((item) => ({
+      "@type": "Question",
+      name: item.q,
+      acceptedAnswer: { "@type": "Answer", text: item.a },
+    })),
+  };
+}
+
+export function graph(...nodes: Node[]): Node {
+  return { "@context": "https://schema.org", "@graph": nodes };
+}
+
+/** The legal documents are all revised together; ISO form for schema.org. */
+export function legalModifiedIso(): string | undefined {
+  const date = new Date(LEGAL_PROFILE.updated);
+  return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
+}

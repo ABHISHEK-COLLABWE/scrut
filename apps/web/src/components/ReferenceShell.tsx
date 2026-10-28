@@ -58,24 +58,26 @@ export default function ReferenceShell({
         fill ? " h-[100dvh] min-h-0 overflow-hidden" : ""
       }`}
     >
-      <header className="sticky top-0 z-20 border-b border-white/10 bg-[#0a0a0a]/92 backdrop-blur">
-        <div className="mx-auto flex w-full max-w-[1200px] items-center gap-4 px-5 py-2.5">
+      <header className="sticky top-0 z-20">
+        <div className="flex w-full items-center gap-4 px-5 py-2.5">
           {/* One line, end to end: the wordmark leads, the project follows
               after a hairline, the state word rides the middle, and the two
-              actions close the bar at its right end. */}
+              actions close the bar at its right end. No backdrop and no
+              max-width — the bar is the page's own first row, edge to edge,
+              so the wordmark and the actions sit flush with the card below. */}
           <div className="flex items-center gap-3.5">
             <span
-              className="font-mono text-[15px] font-semibold uppercase tracking-[0.24em] text-[#fcfcfc]"
+              className="font-mono text-[15px] font-semibold uppercase tracking-[0.24em] text-fog"
               aria-label="Secura"
             >
               secura
             </span>
-            <span className="h-7 w-px bg-white/12" aria-hidden="true" />
+            <span className="h-7 w-px bg-line" aria-hidden="true" />
             <div className="flex flex-col leading-none">
-              <span className="max-w-[52ch] truncate text-[16px] font-semibold tracking-[-0.01em] text-[#fcfcfc]">
+              <span className="max-w-[52ch] truncate text-[16px] font-semibold tracking-[-0.01em] text-fog">
                 {title}
               </span>
-              <span className="mt-1 font-mono text-[11px] font-medium uppercase tracking-[0.2em] text-[#8a8a8a]">
+              <span className="mt-1 font-mono text-[11px] font-medium uppercase tracking-[0.2em] text-mist">
                 scan report
               </span>
             </div>

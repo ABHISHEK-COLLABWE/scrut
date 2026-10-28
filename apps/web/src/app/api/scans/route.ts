@@ -2,8 +2,13 @@ import { statfs } from "node:fs/promises";
 import { NextResponse, after } from "next/server";
 import { createScan, countCompletedScans } from "@/lib/scans";
 import { processScanJob } from "@/lib/pipeline";
-import { FREE_SCAN_LIMIT, PAYWALL_ENABLED } from "@/lib/trials";
-import { getOwnerId, ensureUser } from "@/lib/auth";
+import {
+  FREE_SCANS_PER_DAY,
+  PAYWALL_ENABLED,
+  nextUtcDayStart,
+  startOfUtcDay,
+} from "@/lib/trials";
+import { getOwnerId, ensureUser, hasUnlimitedScans, hasLiveUrlScans } from "@/lib/auth";
 import { buildZip, shouldSkipPath, safeEntryPath, topFolderName, ZipError } from "@/lib/zip";
 import { clientIp, rateLimit, tooMany } from "@/lib/rate-limit";
 import { arcjetGuard } from "@/lib/arcjet";
@@ -96,17 +101,24 @@ export async function POST(req: Request) {
     return tooMany(rl.retryAfterSec, "Too many scans started from this network. Try again later.");
   }
 
-  // Enforced server-side. The client shows the paywall, but a client-side check
-  // is decoration: a loop of POSTs would otherwise bypass it entirely.
-  // While PAYWALL_ENABLED is false this entire gate is skipped — the cap is a
-  // flag away, not a rewrite away.
-  const used = await countCompletedScans(ownerId);
-  const trialsLeft = Math.max(0, FREE_SCAN_LIMIT - used);
-  if (PAYWALL_ENABLED && trialsLeft <= 0) {
+  // Free accounts get one completed scan per UTC day; a Pro subscription
+  // (Dodo, mirrored onto the User row by the webhook) skips the window
+  // entirely. Enforced server-side: a client-side check is decoration, and a
+  // loop of POSTs would bypass it. While PAYWALL_ENABLED is false this gate is
+  // skipped — the cap is a flag away, not a rewrite away.
+  const dayStart = startOfUtcDay();
+  const usedToday = await countCompletedScans(ownerId, dayStart);
+  const unlimited = PAYWALL_ENABLED ? await hasUnlimitedScans() : true;
+  const trialsLeft = Math.max(0, FREE_SCANS_PER_DAY - usedToday);
+  if (PAYWALL_ENABLED && !unlimited && trialsLeft <= 0) {
     return NextResponse.json(
       {
         error: "free_limit_reached",
-        message: `You've used all ${FREE_SCAN_LIMIT} free scans.`,
+        message:
+          FREE_SCANS_PER_DAY === 1
+            ? "Free accounts get 1 scan a day. Your next scan unlocks at midnight UTC."
+            : `Free accounts get ${FREE_SCANS_PER_DAY} scans a day. Your next scan unlocks at midnight UTC.`,
+        resetsAt: nextUtcDayStart().toISOString(),
       },
       { status: 402 }
     );
@@ -136,6 +148,19 @@ export async function POST(req: Request) {
   // Validated here AND re-validated in the pipeline — a private address must
   // fail before a scan row is ever created, not only when the work starts.
   if (!(single instanceof File) && many.length === 0 && pastedUrl) {
+    // Live URL scans are a Pro entitlement. Enforced before the target is even
+    // validated so a free account cannot use the endpoint as a probe; the
+    // dashboard locks the row from the same database plan check.
+    const liveUrls = PAYWALL_ENABLED ? await hasLiveUrlScans() : true;
+    if (!liveUrls) {
+      return NextResponse.json(
+        {
+          error: "pro_required",
+          message: "Live URL scans are a Pro feature. Upgrade to attack a running app.",
+        },
+        { status: 403 }
+      );
+    }
     let target: URL;
     try {
       target = validateTargetUrl(String(pastedUrl));
@@ -161,7 +186,7 @@ export async function POST(req: Request) {
       scanId: scan.id,
       sourceName,
       sourceKind: "url",
-      trialsLeft: trialsLeft - 1,
+      trialsLeft: Math.max(0, trialsLeft - 1),
     });
   }
 
@@ -252,6 +277,6 @@ export async function POST(req: Request) {
     scanId: scan.id,
     sourceName,
     sourceKind,
-    trialsLeft: trialsLeft - 1,
+    trialsLeft: Math.max(0, trialsLeft - 1),
   });
 }

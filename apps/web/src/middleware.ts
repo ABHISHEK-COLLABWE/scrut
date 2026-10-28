@@ -16,16 +16,25 @@ const isProd = process.env.NODE_ENV === "production";
  * When a production instance is claimed with a custom Clerk domain, that
  * domain must be added to script-src, connect-src and frame-src too.
  *
+ * Payments stay outside this document: the upgrade action redirects to Dodo
+ * Payments' hosted checkout, so the card form, its scripts and its frames are
+ * Dodo's origin — nothing to allow here. Clerk's abuse-protection
+ * (protect.clerk.com, including nonstandard ports) and telemetry hosts are
+ * part of its documented CSP too.
+ *
  * Dev needs 'unsafe-eval' (Next's HMR/React refresh) and 'unsafe-inline';
  * production keeps 'unsafe-inline' for styles + Next's inline bootstrap but
  * drops 'unsafe-eval'.
  */
 const CLERK_SRC = "https://*.clerk.accounts.dev https://*.clerk.com https://api.clerk.dev https://api.clerk.com";
 
+const CLERK_PROTECT = "https://*.protect.clerk.com https://challenges.cloudflare.com";
+const CLERK_TELEMETRY = "https://clerk-telemetry.com https://*.clerk-telemetry.com";
+
 function csp(): string {
   const scriptSrc = isProd
-    ? `script-src 'self' 'unsafe-inline' ${CLERK_SRC}`
-    : `script-src 'self' 'unsafe-inline' 'unsafe-eval' ${CLERK_SRC}`;
+    ? `script-src 'self' 'unsafe-inline' ${CLERK_SRC} ${CLERK_PROTECT}`
+    : `script-src 'self' 'unsafe-inline' 'unsafe-eval' ${CLERK_SRC} ${CLERK_PROTECT}`;
 
   // OAuth avatars arrive on the user button straight from the identity
   // provider; img.clerk.com mirrors uploads.
@@ -37,8 +46,8 @@ function csp(): string {
     "style-src 'self' 'unsafe-inline'",
     imgSrc,
     "font-src 'self' data:",
-    `connect-src 'self' ${CLERK_SRC}`,
-    `frame-src 'self' ${CLERK_SRC}`,
+    `connect-src 'self' ${CLERK_SRC} ${CLERK_TELEMETRY} https://*.protect.clerk.com:*`,
+    `frame-src 'self' ${CLERK_SRC} ${CLERK_PROTECT}`,
     "worker-src 'self' blob:",
     "media-src 'self'",
     "object-src 'none'",

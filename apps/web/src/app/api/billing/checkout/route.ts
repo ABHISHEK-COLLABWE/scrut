@@ -1,0 +1,171 @@
+import { NextResponse } from "next/server";
+import { prisma } from "@vibesec/db";
+import { ensureUser, getOwnerId } from "@/lib/auth";
+import { appUrl, billingClient, isProRow, proProductId } from "@/lib/billing";
+import type { BillingInterval } from "@/lib/pricing";
+import { rateLimit, tooMany } from "@/lib/rate-limit";
+
+export const runtime = "nodejs";
+
+/**
+ * Start a Pro subscription.
+ *
+ * The browser is redirected to Dodo's hosted checkout — there is no card form
+ * in this document, which is the point: Dodo is the merchant of record and
+ * Stripe is not available to merchants in India.
+ *
+ * The body picks the interval only (`{ "interval": "month" | "year" }`): Dodo
+ * keeps the interval on the product, so each plan is its own product id and the
+ * price never comes from the client.
+ *
+ * The Dodo customer is created here and its id stored on the row BEFORE the
+ * redirect, so the first subscription webhook can be matched by customer id
+ * alone. Checkout metadata still carries the Clerk id as a second signal, but
+ * entitlement does not depend on metadata surviving onto the subscription.
+ *
+ * The response is the checkout URL, never a client-side plan flag: entitlement
+ * changes only when Dodo confirms the money moved.
+ */
+export async function POST(req: Request) {
+  const ownerId = await getOwnerId();
+  if (!ownerId) {
+    return NextResponse.json(
+      { error: "unauthorized", message: "Sign in to upgrade." },
+      { status: 401 }
+    );
+  }
+
+  const body = (await req.json().catch(() => null)) as { interval?: unknown } | null;
+  const interval: BillingInterval = body?.interval === "year" ? "year" : "month";
+
+  const client = billingClient();
+  const productId = proProductId(interval);
+  if (!client || !productId) {
+    return NextResponse.json(
+      {
+        error: "billing_unavailable",
+        message:
+          interval === "year"
+            ? "Annual billing is not available yet. Try monthly, or try again later."
+            : "Payments are not configured yet. Try again later.",
+      },
+      { status: 503 }
+    );
+  }
+
+  const rl = rateLimit(`billing:checkout:${ownerId}`, 5, 60_000);
+  if (!rl.ok) {
+    return tooMany(rl.retryAfterSec, "Too many checkout attempts. Try again in a minute.");
+  }
+
+  // The row may not exist yet — a visitor can upgrade before ever scanning.
+  await ensureUser();
+  const user = await prisma.user.findUnique({
+    where: { clerkId: ownerId },
+    select: {
+      clerkId: true,
+      email: true,
+      firstName: true,
+      lastName: true,
+      dodoCustomerId: true,
+      plan: true,
+      planStatus: true,
+      planRenewsAt: true,
+    },
+  });
+  if (!user) {
+    return NextResponse.json(
+      { error: "account_missing", message: "Could not load your account. Try again." },
+      { status: 500 }
+    );
+  }
+
+  // A second subscription would bill twice and leave two webhooks updating
+  // one row. Send the existing subscriber to the dashboard instead.
+  if (isProRow(user)) {
+    return NextResponse.json(
+      {
+        error: "already_pro",
+        message: "This account is already on Pro.",
+        url: "/dashboard",
+      },
+      { status: 409 }
+    );
+  }
+
+  const name = [user.firstName, user.lastName].filter(Boolean).join(" ").trim();
+
+  // Link the Dodo customer to this row before checkout so the webhook never has
+  // to guess. A failure here is not fatal: checkout still runs, and the
+  // metadata fallback in the webhook catches the subscription.
+  const linkCustomer = async (): Promise<string | null> => {
+    try {
+      const customer = await client.customers.create({
+        email: user.email,
+        name: name || user.email,
+        metadata: { clerk_user_id: user.clerkId, interval },
+      });
+      // First writer wins: a concurrent checkout may have linked already.
+      await prisma.user.updateMany({
+        where: { clerkId: user.clerkId, dodoCustomerId: null },
+        data: { dodoCustomerId: customer.customer_id },
+      });
+      const linked = await prisma.user.findUnique({
+        where: { clerkId: user.clerkId },
+        select: { dodoCustomerId: true },
+      });
+      return linked?.dodoCustomerId ?? customer.customer_id;
+    } catch (err) {
+      console.warn("[billing] could not pre-create Dodo customer", err);
+      return null;
+    }
+  };
+
+  const startCheckout = (customerId: string | null) =>
+    client.checkoutSessions.create({
+      product_cart: [{ product_id: productId, quantity: 1 }],
+      customer: customerId
+        ? { customer_id: customerId }
+        : { email: user.email, ...(name ? { name } : {}) },
+      metadata: { clerk_user_id: user.clerkId },
+      return_url: `${appUrl()}/dashboard?billing=success`,
+      cancel_url: `${appUrl()}/#pricing`,
+    });
+
+  let customerId = user.dodoCustomerId ?? (await linkCustomer());
+
+  try {
+    let session: Awaited<ReturnType<typeof startCheckout>>;
+    try {
+      session = await startCheckout(customerId);
+    } catch (err) {
+      // Customer ids are mode-scoped: one minted in live mode does not exist in
+      // test mode (and vice versa), so a pasted key toggle would otherwise pin
+      // this account to a permanent 404. Forget it, mint one in the mode this
+      // key belongs to, and retry once.
+      if (!customerId || !isUnknownCustomer(err)) throw err;
+      await prisma.user.updateMany({
+        where: { clerkId: user.clerkId, dodoCustomerId: customerId },
+        data: { dodoCustomerId: null },
+      });
+      customerId = await linkCustomer();
+      session = await startCheckout(customerId);
+    }
+    if (!session.checkout_url) {
+      throw new Error("Dodo returned no checkout URL");
+    }
+    return NextResponse.json({ url: session.checkout_url });
+  } catch (err) {
+    console.error("[billing] checkout failed", err);
+    return NextResponse.json(
+      { error: "checkout_failed", message: "Could not start checkout. Try again." },
+      { status: 502 }
+    );
+  }
+}
+
+/** A stored customer id from the other Dodo mode (or a deleted customer). */
+function isUnknownCustomer(err: unknown): boolean {
+  const e = err as { status?: number; message?: string };
+  return e?.status === 404 && /customer/i.test(e?.message ?? "");
+}

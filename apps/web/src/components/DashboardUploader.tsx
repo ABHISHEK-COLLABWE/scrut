@@ -1,23 +1,28 @@
 "use client";
 
-import { useRef, useState, type DragEvent } from "react";
+import { useState, type DragEvent, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import Icon from "./Icon";
+import { GREEN } from "./DashboardSidebar";
 
 const INK = "#17181C";
 const RED_TEXT = "#B3261E";
 
+type Busy = "file" | "url" | null;
+
 /**
- * The dashboard's own run starter: drop the project's .zip here (or click to
- * choose one), then Start scan — the product's one zip door. Everything else
- * is re-validated server-side — magic bytes, size, dedupe, the free-scan cap —
+ * The dashboard's run starters: drop the project's .zip here (or click to
+ * choose one), or point the attack loop at a deployed URL. Everything is
+ * re-validated server-side — magic bytes, size, URL scope, the free-scan cap —
  * and the run's id in the answer is the door to the live map.
  */
-export default function DashboardUploader() {
+export default function DashboardUploader({ liveUrlScans }: { liveUrlScans: boolean }) {
   const router = useRouter();
   const [file, setFile] = useState<File | null>(null);
+  const [url, setUrl] = useState("");
   const [dragging, setDragging] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<Busy>(null);
   const [error, setError] = useState<string | null>(null);
 
   function accept(candidate: File | null) {
@@ -37,28 +42,65 @@ export default function DashboardUploader() {
     accept(e.dataTransfer.files?.[0] ?? null);
   }
 
-  async function start() {
-    if (!file || busy) return;
-    setBusy(true);
+  async function launch(kind: Exclude<Busy, null>, body: FormData) {
+    setBusy(kind);
     setError(null);
-    const body = new FormData();
-    body.append("file", file);
     try {
       const res = await fetch("/api/scans", { method: "POST", body });
       const data = (await res.json().catch(() => null)) as
         | { ok?: boolean; scanId?: string; error?: string; message?: string }
         | null;
       if (!res.ok || !data?.ok || !data.scanId) {
-        setBusy(false);
+        setBusy(null);
         setError(data?.message ?? data?.error ?? "The scan could not start — try again.");
         return;
       }
       // Accepted: the mind map takes it from here and streams this run live.
       router.push(`/scan/${data.scanId}`);
     } catch {
-      setBusy(false);
-      setError("Network error — the upload never landed. Try again.");
+      setBusy(null);
+      setError("Network error — the scan never started. Try again.");
     }
+  }
+
+  function start() {
+    if (!file || busy) return;
+    const body = new FormData();
+    body.append("file", file);
+    void launch("file", body);
+  }
+
+  function startUrl(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (busy || !liveUrlScans) return;
+    const raw = url.trim();
+    if (!raw) {
+      setError("Paste the public URL you want scanned.");
+      return;
+    }
+    // The URL parser percent-encodes spaces instead of failing, so "not a url"
+    // would otherwise become a request to a host that cannot exist.
+    if (/\s/.test(raw)) {
+      setError("That is not a valid URL.");
+      return;
+    }
+    // Accept "myapp.com" as https://myapp.com; the server still owns the
+    // authoritative check (scheme, private hosts, DNS corner cases).
+    const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `https://${raw}`;
+    let target: URL;
+    try {
+      target = new URL(withScheme);
+    } catch {
+      setError("That is not a valid URL.");
+      return;
+    }
+    if (target.protocol !== "http:" && target.protocol !== "https:") {
+      setError("Only http(s) URLs can be scanned.");
+      return;
+    }
+    const body = new FormData();
+    body.append("url", target.toString());
+    void launch("url", body);
   }
 
   return (
@@ -100,13 +142,73 @@ export default function DashboardUploader() {
         <button
           type="button"
           onClick={start}
-          disabled={!file || busy}
+          disabled={!file || busy !== null}
           className="shrink-0 rounded-lg px-4 py-2 text-[13px] font-semibold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
           style={{ background: INK }}
         >
-          {busy ? "Starting…" : "Start scan"}
+          {busy === "file" ? "Starting…" : "Start scan"}
         </button>
       </div>
+
+      {/* The second door: attack the deployed app instead of the archive. */}
+      <form
+        onSubmit={startUrl}
+        className="mt-3 flex flex-col gap-3 border-t border-[#EFEFEB] pt-3 sm:flex-row sm:items-center"
+      >
+        <label className="flex min-w-0 flex-1 cursor-text items-center gap-3 rounded-lg border border-[#E7E7E3] px-4 py-3 transition-colors hover:border-[#B9B9B2] focus-within:border-[#B9B9B2]">
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-[#E7E7E3] text-[#4B4B47]">
+            <Icon name="target" size={14} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <input
+              type="text"
+              inputMode="url"
+              value={url}
+              onChange={(e) => {
+                setUrl(e.target.value);
+                if (error) setError(null);
+              }}
+              placeholder="https://your-app.com"
+              aria-label="Live URL to scan"
+              spellCheck={false}
+              autoComplete="url"
+              disabled={!liveUrlScans}
+              className="block w-full bg-transparent font-mono text-[13px] font-medium text-[#18181B] outline-none placeholder:text-[#A8A8A1] disabled:cursor-not-allowed disabled:text-[#8A8A83]"
+            />
+            <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[12px] text-[#8A8A83]">
+              {!liveUrlScans && (
+                <span
+                  className="rounded-full px-1.5 py-[1px] text-[10px] font-bold tracking-[0.08em]"
+                  style={{ background: "#ECF7DF", color: "#3E7D1F" }}
+                >
+                  PRO
+                </span>
+              )}
+              {liveUrlScans
+                ? "Attack a deployed app — public http(s) hosts only"
+                : "Live URL scans are part of Pro"}
+            </span>
+          </span>
+        </label>
+        {liveUrlScans ? (
+          <button
+            type="submit"
+            disabled={!url.trim() || busy !== null}
+            className="shrink-0 rounded-lg border border-[#DCDCD6] px-4 py-2 text-[13px] font-semibold text-[#18181B] transition-colors hover:border-[#B9B9B2] disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {busy === "url" ? "Attacking…" : "Attack URL"}
+          </button>
+        ) : (
+          <Link
+            href="/#pricing"
+            className="inline-flex shrink-0 items-center justify-center rounded-lg px-4 py-2 text-[13px] font-semibold text-white transition-opacity hover:opacity-90"
+            style={{ background: GREEN }}
+          >
+            Upgrade to Pro
+          </Link>
+        )}
+      </form>
+
       {error && (
         <p className="mt-3 text-[12.5px] font-medium" style={{ color: RED_TEXT }} role="alert">
           {error}

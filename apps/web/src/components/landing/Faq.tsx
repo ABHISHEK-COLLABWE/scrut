@@ -1,31 +1,18 @@
 "use client";
 
 import { useState } from "react";
+import { FAQ_ITEMS } from "@/lib/faq";
 
 /**
  * The landing FAQ — an accordion of hairline cards. One row open at a time;
  * the answer expands with the grid-rows 0fr→1fr trick (animatable height
  * without measuring), and the plus glyph rotates 45° into a close mark.
+ *
+ * The copy lives in lib/faq.ts so the FAQPage structured data is the same text
+ * a reader sees, not a second paraphrase of it.
  */
 
-const ITEMS = [
-  {
-    q: "What does Secura actually check?",
-    a: "Every scan runs deterministic scanners — secrets (gitleaks), static analysis (ESLint security rules, Semgrep), and dependency audit (npm audit) — then an AI red team probes the running app while a blue team tries to refute each finding and a judge merges what survived. Over 220 checks in one pass.",
-  },
-  {
-    q: "Is my code stored anywhere?",
-    a: "Uploads travel encrypted and live only for the length of the retention window, after which they are deleted automatically. You can delete a scan and its artefacts at any time from the dashboard — deletion is immediate and cascades to the report.",
-  },
-  {
-    q: "How is this different from a linter or GitHub Advanced Security?",
-    a: "Linters pattern-match source; Secura attacks the app. The red team stages real exploits against your running routes, the blue team kills false positives, and the judge keeps only findings with a working exploit path — so what you get is evidence, not noise.",
-  },
-  {
-    q: "What do I get in the free plan?",
-    a: "Three full scans a month with the complete instrument stack and the full report in the browser — no credit card, no time limit. The report is interactive: filter by severity, read the evidence, copy the fix prompts.",
-  },
-];
+const ITEMS = FAQ_ITEMS;
 
 export default function Faq() {
   const [open, setOpen] = useState(0);

@@ -1,6 +1,7 @@
 import Icon from "@/components/Icon";
 import type { ScanRecord } from "@/lib/scans";
-import { FREE_SCAN_LIMIT, PAYWALL_ENABLED } from "@/lib/trials";
+import type { BillingSummary } from "@/lib/billing";
+import { FREE_SCANS_PER_DAY, PAYWALL_ENABLED, startOfUtcDay } from "@/lib/trials";
 import FindingsExplorer from "@/components/FindingsExplorer";
 import LiveScanGraph from "@/components/LiveScanGraph";
 import { DashboardSidebar, GREEN_SOFT } from "@/components/DashboardSidebar";
@@ -105,11 +106,40 @@ export default function DashboardView(props: {
   viewer: DashboardViewer | null;
   /** Server-owned instant, so the chart window and hydration agree. */
   nowMs: number;
+  /**
+   * Free scans already spent today. Omitted in the product, where the view
+   * derives it from the history; the fixture preview pins it to 0 so the
+   * capture never shows a paywall notice.
+   */
+  scansToday?: number;
+  /**
+   * Whether the account's Dodo subscription includes live URL scans. Passed
+   * down to lock the URL row before the request is even attempted; the API
+   * enforces the same database check.
+   */
+  liveUrlScans: boolean;
+  /**
+   * Plan state for the rail's billing card. Omitted by the fixture preview,
+   * which has no account.
+   */
+  billing?: BillingSummary | null;
+  /**
+   * Whether findings can be deleted. Off in the auth-free fixture preview,
+   * whose rows do not exist in the database.
+   */
+  canDelete?: boolean;
 }) {
   const { scans, viewer, nowMs } = props;
   const completed = scans.filter((s) => s.status === "done");
   const allFindings = completed.flatMap((s) => s.findings);
   const sevCounts = countBySeverity(allFindings);
+
+  // The free allowance is a per-day window: only scans completed since 00:00
+  // UTC count, so the rail's notice clears itself when the day turns over.
+  const dayStart = startOfUtcDay(nowMs).getTime();
+  const scansToday =
+    props.scansToday ??
+    completed.filter((s) => s.createdAt.getTime() >= dayStart).length;
 
   // A scan that is still going: the live mind map takes the hero slot above
   // the metrics while it runs, then the route refresh swaps in its findings.
@@ -167,9 +197,9 @@ export default function DashboardView(props: {
           riskScore: s.riskScore,
         }))}
         viewer={viewer}
-        paywallExhausted={PAYWALL_ENABLED && completed.length >= FREE_SCAN_LIMIT}
-        freeLimit={FREE_SCAN_LIMIT}
-        finishedCount={completed.length}
+        paywallExhausted={PAYWALL_ENABLED && scansToday >= FREE_SCANS_PER_DAY}
+        freePerDay={FREE_SCANS_PER_DAY}
+        billing={props.billing ?? null}
       />
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -184,8 +214,8 @@ export default function DashboardView(props: {
             <h1 className="text-[20px] font-semibold tracking-[-0.02em]">Security Posture</h1>
           </div>
 
-          {/* The run starter lives on the page itself: one .zip, one button. */}
-          <DashboardUploader />
+          {/* The run starters live on the page itself: a .zip upload and a live URL. */}
+          <DashboardUploader liveUrlScans={props.liveUrlScans} />
 
           {/* The live scan holds the hero slot while a run is in flight. */}
           {active && (
@@ -261,6 +291,7 @@ export default function DashboardView(props: {
             className="ref-card flex min-w-0 flex-col rounded-xl px-5 py-4"
           >
             <FindingsExplorer
+              deletable={props.canDelete ?? false}
               findings={allFindings.map((f) => ({
                 id: f.id,
                 severity: f.severity,

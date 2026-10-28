@@ -39,8 +39,8 @@
   --color-low: #15803D;
   --color-ok: #15803D;
 
-  --font-display: var(--font-geist), var(--font-poppins), system-ui, sans-serif;
-  --font-body: var(--font-geist), var(--font-poppins), system-ui, sans-serif;
+  --font-display: var(--font-geist), system-ui, sans-serif;
+  --font-body: var(--font-geist), system-ui, sans-serif;
   --font-mono: var(--font-jetbrains), ui-monospace, monospace;
 }
 
@@ -609,8 +609,7 @@ body {
 
 /* App pages keep the Oxanium display voice; the landing no longer shares it. */
 main:not(.landing) .font-display {
-  --font-display: var(--font-oxanium), var(--font-poppins), system-ui,
-    sans-serif;
+  --font-display: var(--font-oxanium), system-ui, sans-serif;
 }
 
 /* ------------------------------------------------------------------ */
@@ -952,9 +951,10 @@ main:not(.landing) .font-display {
   overflow: hidden;
   background: #FFFFFF;
 }
-/* The clip is padded to the panel's 2.34:1: the 16:9 recording sits at 90% of
-   the panel height, pinned to the top, and the margins are filled with each
-   row's median edge colour so there are no bars and no dot-grid streaks.
+/* The clip is padded to the panel's 2.34:1: the recording is cropped to the
+   graph and the report cards and scaled to fill the panel height, so the
+   content reads at the largest size the panel allows. The side margins are
+   filled with each row's median edge colour — no bars, no dot-grid streaks.
    Cover is kept only to absorb the sub-pixel ratio difference at the seam. */
 .lf-monitor video {
   display: block;
@@ -1079,9 +1079,10 @@ main:not(.landing) .font-display {
 }
 
 /* The top bar's riders on scan pages: the state word — a dot and a word,
-   blinking only while the run streams — and the two closing actions. They
-   moved up from the map's old overhead strip, so their colors are tuned for
-   the dark bar they now live in. Reduced-motion gets a steady dot. */
+   blinking only while the run streams — and the closing action. The bar is
+   transparent now, so both are tuned for the paper ground: the severity ramp
+   for state, a hairline ghost for the way back. Reduced-motion gets a steady
+   dot. */
 .ref-liveline {
   display: inline-flex;
   align-items: center;
@@ -1092,7 +1093,7 @@ main:not(.landing) .font-display {
   font-weight: 600;
   letter-spacing: 0.16em;
   text-transform: uppercase;
-  color: #f97066;
+  color: var(--color-crit);
 }
 .ref-liveline-dot {
   width: 7px;
@@ -1110,8 +1111,8 @@ main:not(.landing) .font-display {
 @media (prefers-reduced-motion: reduce) {
   .ref-liveline-live .ref-liveline-dot { animation: none; }
 }
-.ref-liveline-done { color: #3ecf8e; }
-.ref-liveline-failed { color: #f97066; }
+.ref-liveline-done { color: var(--color-low); }
+.ref-liveline-failed { color: var(--color-crit); }
 
 .ref-navbtn {
   display: inline-flex;
@@ -1127,14 +1128,14 @@ main:not(.landing) .font-display {
   transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 .ref-navbtn-ghost {
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(255, 255, 255, 0.04);
-  color: #d4d4d4;
+  border: 1px solid var(--color-line);
+  background: var(--color-panel);
+  color: var(--color-fog);
 }
 .ref-navbtn-ghost:hover {
-  border-color: rgba(255, 255, 255, 0.34);
-  background: rgba(255, 255, 255, 0.09);
-  color: #fcfcfc;
+  border-color: #d4d4d8;
+  background: var(--color-panel-2);
+  color: var(--color-fog);
 }
 
 /* ------------------------------------------------------------------ */

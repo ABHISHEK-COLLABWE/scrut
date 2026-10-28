@@ -1,6 +1,13 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { SignUp } from "@clerk/nextjs";
 import BrandMark from "@/components/BrandMark";
+
+// Account creation is a flow, not a landing page.
+export const metadata: Metadata = {
+  title: "Create an account — Secura",
+  robots: { index: false, follow: false },
+};
 
 /**
  * The sign-up catch-all. Frames Clerk's card exactly like sign-in does —

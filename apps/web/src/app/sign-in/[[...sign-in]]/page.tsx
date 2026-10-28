@@ -1,6 +1,13 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { SignIn } from "@clerk/nextjs";
 import BrandMark from "@/components/BrandMark";
+
+// Sign-in is a flow, not a landing page.
+export const metadata: Metadata = {
+  title: "Sign in — Secura",
+  robots: { index: false, follow: false },
+};
 
 /**
  * The sign-in catch-all. Clerk owns the markup inside the card; the page only

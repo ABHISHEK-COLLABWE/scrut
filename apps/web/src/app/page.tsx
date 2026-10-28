@@ -1,8 +1,22 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import Icon from "@/components/Icon";
+import JsonLd from "@/components/JsonLd";
 import SiteHeader from "@/components/SiteHeader";
 import Reveal from "@/components/landing/Reveal";
 import Faq from "@/components/landing/Faq";
+import ProPlanCard from "@/components/landing/ProPlanCard";
+import { yearlyPlanAvailable } from "@/lib/billing";
+import { FAQ_ITEMS } from "@/lib/faq";
+import {
+  SITE_DESCRIPTION,
+  faqPageNode,
+  graph,
+  organizationNode,
+  softwareApplicationNode,
+  webPageNode,
+  websiteNode,
+} from "@/lib/seo";
 
 /**
  * The landing — rebuilt on the AgenForce pattern (ui.aceternity.com/templates/
@@ -58,6 +72,7 @@ const FOOTER_COLS = [
     title: "Product",
     links: [
       { label: "The report", href: "#product" },
+      { label: "Pricing", href: "#pricing" },
       { label: "FAQs", href: "#faqs" },
     ],
   },
@@ -76,6 +91,38 @@ const FOOTER_COLS = [
       { label: "Report an issue", href: "https://github.com/ABHISHEK-COLLABWE/loopguard/issues" },
     ],
   },
+];
+
+export const metadata: Metadata = {
+  alternates: { canonical: "/" },
+};
+
+// One entity graph for the whole product: Organization, site, application,
+// this page, and the FAQ in the words the accordion actually renders.
+const HOME_GRAPH = graph(
+  organizationNode(),
+  websiteNode(),
+  softwareApplicationNode(),
+  webPageNode({
+    path: "/",
+    name: "Secura — security review for vibe-coded apps",
+    description: SITE_DESCRIPTION,
+    aboutApplication: true,
+  }),
+  faqPageNode(FAQ_ITEMS)
+);
+
+const FREE_FEATURES = [
+  "1 scan per day, refills at midnight UTC",
+  "Full report: secrets, SAST, dependencies",
+  "AI-written fix prompts for every finding",
+  "Private reports on your account",
+];
+
+const PRO_FEATURES = [
+  "Unlimited scans",
+  "Live URL scans of a deployed app",
+  "Everything in Free",
 ];
 
 function SectionHead({
@@ -100,13 +147,44 @@ function SectionHead({
   );
 }
 
+/** A hairline check, so the plan lists read as one system. */
+function Feature({ children }: { children: React.ReactNode }) {
+  return (
+    <li className="flex items-start gap-2.5 text-[13.5px] leading-relaxed text-[#3F3F46]">
+      <svg
+        viewBox="0 0 16 16"
+        width={14}
+        height={14}
+        aria-hidden="true"
+        className="mt-[3px] shrink-0"
+      >
+        <path
+          d="M3.5 8.5l3 3 6-7"
+          fill="none"
+          stroke="#A1A1AA"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+      {children}
+    </li>
+  );
+}
+
 export default function Landing() {
+  // Build-time: with no annual Dodo product there is nothing to sell, so the
+  // card shows one price instead of a toggle that cannot check out.
+  const yearlyAvailable = yearlyPlanAvailable();
+
   return (
     <main className="landing relative min-h-screen bg-white text-[#0A0A0A]">
+      <JsonLd data={HOME_GRAPH} />
       <SiteHeader
         overlay
         nav={[
           { label: "Product", href: "#product" },
+          { label: "Pricing", href: "#pricing" },
           { label: "FAQs", href: "#faqs" },
         ]}
       />
@@ -156,11 +234,11 @@ export default function Landing() {
           <div className="lf-stage translate-x-10 md:translate-x-28">
             <div className="lf-shot-back" aria-hidden="true">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/dashboard-live.png?v=light2" alt="" />
+              <img src="/dashboard-live.webp?v=light3" alt="" />
             </div>
             <div className="lf-shot-front">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/dashboard-live.png?v=light2" alt="Secura dashboard with live scan" />
+              <img src="/dashboard-live.webp?v=light3" alt="Secura dashboard with live scan" />
             </div>
             <div className="lf-stage-fade" aria-hidden="true" />
           </div>
@@ -251,14 +329,14 @@ export default function Landing() {
                   loop
                   playsInline
                   preload="auto"
-                  poster="/secura-demo-poster-wide.jpg?v=1"
+                  poster="/secura-demo-poster-wide.jpg?v=3"
                   aria-label="A Secura scan, from the zip drop to the finished report"
                 >
-                  <source src="/secura-demo-wide.mp4?v=1" type="video/mp4" />
+                  <source src="/secura-demo-wide.mp4?v=3" type="video/mp4" />
                 </video>
               </div>
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img className="lf-monitor-frame" src="/monitor-flat.png?v=1" alt="" aria-hidden="true" />
+              <img className="lf-monitor-frame" src="/monitor-flat.webp?v=1" alt="" aria-hidden="true" />
             </figure>
           </Reveal>
         </div>
@@ -387,6 +465,55 @@ export default function Landing() {
       </section>
 
       {/* ---------------------------------------------------------- */}
+      {/* Pricing — Clerk signs you in; Dodo takes the money. The      */}
+      {/* subscription comes back as a webhook, never as a client flag. */}
+      {/* ---------------------------------------------------------- */}
+      <section id="pricing" className="scroll-mt-24 px-6 pt-28">
+        <SectionHead
+          kicker="Pricing"
+          title="Start free. Pro when you ship."
+          sub="Free gets one scan a day; Pro lifts the cap and adds live URL scans — cancel any time."
+        />
+        <div className="mx-auto mt-12 grid max-w-4xl gap-5 md:grid-cols-2">
+          <Reveal className="h-full">
+            <div className="flex h-full flex-col rounded-2xl border border-[#E5E5E5] bg-white p-7 text-left">
+              <p className="font-display text-[15px] font-bold text-[#0A0A0A]">Free</p>
+              <p className="mt-4 flex items-baseline gap-1.5">
+                <span className="font-display text-[38px] font-extrabold leading-none tracking-[-0.03em] text-[#0A0A0A]">
+                  $0
+                </span>
+                <span className="text-[13px] font-medium text-[#71717A]">forever</span>
+              </p>
+              <p className="mt-2.5 text-[13.5px] leading-relaxed text-[#6B7280]">
+                The whole report, once a day.
+              </p>
+              <ul className="mt-6 flex flex-1 flex-col gap-3">
+                {FREE_FEATURES.map((feature) => (
+                  <Feature key={feature}>{feature}</Feature>
+                ))}
+              </ul>
+              <Link href="/dashboard" className="lf-btn lf-btn-outline mt-7 w-full">
+                Start scanning free
+              </Link>
+            </div>
+          </Reveal>
+
+          <Reveal delay={100} className="h-full">
+            <div className="relative h-full rounded-2xl border border-[#0A0A0A] bg-white shadow-[0_24px_60px_-40px_rgba(10,10,10,0.45)]">
+              <ProPlanCard
+                yearlyAvailable={yearlyAvailable}
+                features={PRO_FEATURES}
+              />
+            </div>
+          </Reveal>
+        </div>
+        <p className="mx-auto mt-6 max-w-4xl text-center text-[12.5px] leading-relaxed text-[#71717A]">
+          Payments handled by Dodo Payments — cards and wallets, invoices,
+          cancel any time.
+        </p>
+      </section>
+
+      {/* ---------------------------------------------------------- */}
       {/* FAQ.                                                         */}
       {/* ---------------------------------------------------------- */}
       <section id="faqs" className="scroll-mt-24 px-6 pt-28">
@@ -463,8 +590,12 @@ export default function Landing() {
             </div>
           ))}
         </div>
-        <div className="relative mx-auto mt-14 flex max-w-6xl flex-wrap items-center justify-between gap-4 border-t border-[#E5E5E5] pt-6">
+
+        <div className="relative mx-auto mt-12 flex max-w-6xl flex-wrap items-center justify-between gap-4 border-t border-[#E5E5E5] pt-6">
           <span className="text-[13px] text-[#71717A]">© 2026 Secura. Built for the vibe-coding era.</span>
+          <Link href="/legal" className="text-[13px] text-[#71717A] underline underline-offset-2 transition-colors hover:text-[#0A0A0A]">
+            All legal documents
+          </Link>
         </div>
       </footer>
     </main>

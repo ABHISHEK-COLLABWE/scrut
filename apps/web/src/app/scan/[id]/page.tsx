@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getScan } from "@/lib/scans";
 import { getOwnerId, ownsResource } from "@/lib/auth";
@@ -5,6 +6,12 @@ import ReportView from "@/components/ReportView";
 import type { PresenceRecommendation } from "@/lib/presence";
 
 export const dynamic = "force-dynamic";
+
+// Someone's private report: never indexable, whichever owner it belongs to.
+export const metadata: Metadata = {
+  title: "Scan report — Secura",
+  robots: { index: false, follow: false },
+};
 
 function formatDuration(from: Date | null, to: Date | null): string | undefined {
   if (!from || !to) return undefined;

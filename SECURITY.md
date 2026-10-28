@@ -41,7 +41,7 @@ There was **no rate limiting anywhere** — not in middleware, not in a route.
 | Rate-limit the endpoint that costs money per call | ✅ fixed | `/api/scans` spends OpenRouter tokens per run. Now 10 per user+IP / hour. |
 | Rate-limit unauthenticated DB writes | ✅ fixed | `/api/waitlist` was a free table-flood; now 5 per IP / hour. |
 | Rate-limit disputes | ✅ fixed | 30 per user+IP / hour. |
-| Billing caps + alerts on paid services | ❌ | No spend cap on the OpenRouter key and no Stripe yet. Set a hard credit limit on the OpenRouter account and an Anthropic/OpenAI-style budget alert **before** the URL is public. An attacker who finds `/api/scans` can otherwise run the bill up. |
+| Billing caps + alerts on paid services | ❌ | No spend cap on the OpenRouter key. Set a hard credit limit on the OpenRouter account and an Anthropic/OpenAI-style budget alert **before** the URL is public. An attacker who finds `/api/scans` can otherwise run the bill up. Payments themselves run through Dodo (`/api/billing/*`), which rate-limits checkout and verifies every webhook signature. |
 
 Implementation: `apps/web/src/lib/rate-limit.ts` — dependency-free sliding
 window, per-process. If the web app is ever scaled past one instance, move the
@@ -85,7 +85,7 @@ was the single most dangerous thing in the codebase.
 
 | Item | Status | Notes |
 |---|---|---|
-| Security headers | ✅ improved | `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `Permissions-Policy` were already set. **Added `Content-Security-Policy`** (`default-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'`, `base-uri 'self'`, `form-action 'self'`) and `Strict-Transport-Security` in production. CORS is same-origin only. |
+| Security headers | ✅ improved | `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `Permissions-Policy` were already set. **Added `Content-Security-Policy`** (`default-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'`, `base-uri 'self'`, `form-action 'self'`) and `Strict-Transport-Security` in production. The allowlist includes Clerk's FAPI/protection/telemetry hosts only. Payments are a top-level redirect to Dodo's hosted checkout, so no payment-provider script, frame or API host is allowed in our document. CORS is same-origin only. |
 | Don't advertise the stack | ✅ fixed | Next was sending `X-Powered-By` — the exact "server version exposed" finding this product reports on other people's apps. `poweredByHeader: false` plus a header delete in middleware. |
 | PWA config | n/a | The app is **not** a PWA: no manifest, no service worker, no `next-pwa`. Nothing is cached client-side, so there is no cache-poisoning or stale-auth surface. If a PWA is added later: never cache authenticated responses or API routes, version every cache, and don't call `skipWaiting()` blindly. |
 
@@ -107,7 +107,8 @@ was the single most dangerous thing in the codebase.
 1. **Container-per-scan isolation** with no secrets mounted and no internal
    network access (item 5) — do this before enabling `ENABLE_LIVE_DAST` on a
    public URL.
-2. **Spend cap on the OpenRouter key** + Stripe (item 3).
+2. **Spend cap on the OpenRouter key**, and keep Dodo in `test_mode` until a
+   test purchase → webhook → plan flip has been verified end to end (item 3).
 3. **Postgres RLS** with a non-owner role (item 2).
 4. Move ownership filters into the Prisma queries once the DB path is live
    (item 8).

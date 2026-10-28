@@ -24,5 +24,13 @@ export const dynamic = "force-dynamic";
 
 export default function DashboardPreviewPage() {
   const nowMs = Date.now();
-  return <DashboardView scans={previewScans(nowMs)} viewer={PREVIEW_VIEWER} nowMs={nowMs} />;
+  return (
+    <DashboardView
+      scans={previewScans(nowMs)}
+      viewer={PREVIEW_VIEWER}
+      nowMs={nowMs}
+      scansToday={0}
+      liveUrlScans
+    />
+  );
 }

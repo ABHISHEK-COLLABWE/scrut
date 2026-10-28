@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import Icon, { ATTACK_ICON } from "./Icon";
 import { SEV_COLOR, SEV_LABEL, SEV_ORDER, SEV_TEXT, attackLabel } from "./chart-theme";
 import { buildFixAllPrompt, buildFixPrompt, type FixPromptFinding } from "@/lib/fix-prompt";
@@ -51,6 +52,7 @@ export default function FindingsExplorer({
   panelSize = 0,
   projectName,
   hideHead = false,
+  deletable = false,
 }: {
   findings: ExplorerFinding[];
   lockSeverity?: string | null;
@@ -60,27 +62,41 @@ export default function FindingsExplorer({
   projectName?: string;
   /** When a wrapping dropdown already titles the section. */
   hideHead?: boolean;
+  /**
+   * Offer a per-finding delete. Off for read-only surfaces (the preview
+   * fixture) — the API enforces ownership either way.
+   */
+  deletable?: boolean;
 }) {
+  const router = useRouter();
   const [sev, setSev] = useState<string | null>(lockSeverity);
   const [sort, setSort] = useState<SortKey>("severity");
   const [agreedOnly, setAgreedOnly] = useState(false);
   const [open, setOpen] = useState<Set<string>>(new Set());
+  // Rows deleted this session. `router.refresh()` replaces `findings` with the
+  // server's new list; this set only bridges the instant until that lands.
+  const [removed, setRemoved] = useState<Set<string>>(new Set());
+
+  const items = useMemo(
+    () => findings.filter((f) => !removed.has(f.id)),
+    [findings, removed]
+  );
 
   const agreedCount = useMemo(
-    () => findings.filter((f) => (f.corroboration ?? 0) >= AGREED).length,
-    [findings]
+    () => items.filter((f) => (f.corroboration ?? 0) >= AGREED).length,
+    [items]
   );
   /** Whether any finding carries panel data at all — hides the control when none do. */
-  const hasPanel = useMemo(() => findings.some((f) => f.corroboration != null), [findings]);
+  const hasPanel = useMemo(() => items.some((f) => f.corroboration != null), [items]);
 
   const counts = useMemo(() => {
     const c: Record<string, number> = {};
-    for (const f of findings) c[f.severity] = (c[f.severity] ?? 0) + 1;
+    for (const f of items) c[f.severity] = (c[f.severity] ?? 0) + 1;
     return c;
-  }, [findings]);
+  }, [items]);
 
   const rows = useMemo(() => {
-    const bySev = sev ? findings.filter((f) => f.severity === sev) : findings.slice();
+    const bySev = sev ? items.filter((f) => f.severity === sev) : items.slice();
     const filtered = agreedOnly
       ? bySev.filter((f) => (f.corroboration ?? 0) >= AGREED)
       : bySev;
@@ -99,7 +115,7 @@ export default function FindingsExplorer({
       }
       return attackLabel(a.attackType).localeCompare(attackLabel(b.attackType));
     });
-  }, [findings, sev, sort, agreedOnly]);
+  }, [items, sev, sort, agreedOnly]);
 
   function toggle(id: string) {
     setOpen((prev) => {
@@ -159,7 +175,7 @@ export default function FindingsExplorer({
 
   async function copyAll() {
     const name = projectName ?? "this project";
-    await copyText("__all__", buildFixAllPrompt(findings.map(toPromptFinding), name));
+    await copyText("__all__", buildFixAllPrompt(items.map(toPromptFinding), name));
   }
   // -----------------------------------------------------------------------
 
@@ -172,7 +188,7 @@ export default function FindingsExplorer({
           <h2 className="panel-label">Findings</h2>
           <span className="panel-meta">
             {rows.length}
-            {rows.length !== findings.length && ` of ${findings.length}`} shown
+            {rows.length !== items.length && ` of ${items.length}`} shown
           </span>
         </header>
       )}
@@ -187,7 +203,7 @@ export default function FindingsExplorer({
           title="Copy one prompt that fixes every finding below, most severe first"
         >
           <Icon name="copy" size={12} aria-hidden="true" />
-          {copied === "__all__" ? "copied — paste into your AI" : `Fix all ${findings.length} with AI`}
+          {copied === "__all__" ? "copied — paste into your AI" : `Fix all ${items.length} with AI`}
         </button>
         <span className="hidden font-mono text-[10.5px] text-mist sm:inline">
           paste into Cursor / Lovable / v0 / Claude
@@ -200,7 +216,7 @@ export default function FindingsExplorer({
           onClick={() => setSev(null)}
         >
           All
-          <span className="opacity-70">{findings.length}</span>
+          <span className="opacity-70">{items.length}</span>
         </button>
         {SEV_ORDER.filter((s) => filt(s) > 0).map((s) => (
           <button
@@ -461,6 +477,18 @@ export default function FindingsExplorer({
                               <div className="mt-2 border-t border-line pt-2">
                                 <Dispute findingId={f.id} disputed={f.disputed} />
                               </div>
+                              {deletable && (
+                                <div className="mt-2 border-t border-line pt-2">
+                                  <DeleteFinding
+                                    findingId={f.id}
+                                    title={f.title}
+                                    onDeleted={() => {
+                                      setRemoved((prev) => new Set(prev).add(f.id));
+                                      router.refresh();
+                                    }}
+                                  />
+                                </div>
+                              )}
                             </dl>
                           </div>
                         </td>
@@ -558,5 +586,92 @@ function Dispute({ findingId, disputed }: { findingId: string; disputed: boolean
         </button>
       </div>
     </form>
+  );
+}
+
+/**
+ * Remove one finding from the report.
+ *
+ * Two steps on purpose: this is destructive and lives one click away from
+ * "copy fix prompt". The delete only removes this check — the scan and its
+ * other findings stay.
+ */
+function DeleteFinding({
+  findingId,
+  title,
+  onDeleted,
+}: {
+  findingId: string;
+  title: string;
+  onDeleted: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function remove() {
+    setBusy(true);
+    setError(null);
+    const res = await fetch(`/api/findings/${findingId}`, { method: "DELETE" }).catch(
+      () => null
+    );
+    setBusy(false);
+    if (!res?.ok) {
+      setError(
+        res?.status === 404
+          ? "Already gone."
+          : res?.status === 401
+            ? "Sign in again to delete."
+            : "Could not delete. Try again."
+      );
+      return;
+    }
+    onDeleted();
+  }
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        className="font-mono text-[11px] text-crit underline underline-offset-2 hover:opacity-80"
+        onClick={() => setOpen(true)}
+      >
+        delete this finding
+      </button>
+    );
+  }
+
+  return (
+    <div className="space-y-2">
+      <p className="font-mono text-[11px] text-mist">
+        Delete “{title}” from this report? The scan and its other findings stay.
+      </p>
+      <div className="flex gap-2">
+        <button
+          type="button"
+          className="btn btn-ghost px-2.5 py-1 text-[11px] text-crit"
+          onClick={remove}
+          disabled={busy}
+        >
+          {busy ? "Deleting…" : "Delete finding"}
+        </button>
+        <button
+          type="button"
+          className="btn btn-ghost px-2.5 py-1 text-[11px]"
+          onClick={() => {
+            setOpen(false);
+            setError(null);
+          }}
+          disabled={busy}
+        >
+          Cancel
+        </button>
+      </div>
+      {error && (
+        <p className="font-mono text-[11px] text-crit" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
   );
 }

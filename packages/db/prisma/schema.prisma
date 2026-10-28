@@ -38,8 +38,25 @@ model User {
   imageUrl        String?
   /// user | admin
   role            String    @default("user")
-  /// free | pro — the paywall reads this (server-enforced, like FREE_SCAN_LIMIT)
+  /// free | pro — derived from the Dodo subscription, never from client input.
+  /// The scan gates read this column (with `planStatus`/`planRenewsAt`) so a
+  /// lapsed or refunded subscription drops Pro even if no webhook arrives.
   plan            String    @default("free")
+  /// Latest subscription status Dodo reported: active | past_due | cancelled |
+  /// expired | failed | on_hold | paused | pending. "inactive" until the first
+  /// purchase. `cancelled` still counts as Pro until `planRenewsAt`.
+  planStatus      String    @default("inactive")
+  /// End of the paid period (Dodo's next_billing_date). A cancelled
+  /// subscription keeps Pro until this instant.
+  planRenewsAt    DateTime?
+  /// Dodo customer id (cus_...). Written by the webhook once checkout
+  /// completes; used to attach later checkouts and to open the billing portal.
+  dodoCustomerId  String?   @unique
+  /// Dodo subscription id (sub_...). One Pro subscription per account.
+  dodoSubscriptionId String? @unique
+  /// Timestamp of the newest subscription event applied. Older retries are
+  /// ignored so a delayed `active` cannot resurrect a canceled plan.
+  planEventAt     DateTime?
   /// When Clerk first confirmed the address. Null until then.
   emailVerifiedAt DateTime?
   createdAt       DateTime  @default(now())

@@ -1,7 +1,15 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import Image from "next/image";
+import JsonLd from "@/components/JsonLd";
 import SiteHeader from "@/components/SiteHeader";
 import SiteFooter from "@/components/SiteFooter";
+import {
+  OG_IMAGE,
+  breadcrumbNode,
+  graph,
+  webPageNode,
+} from "@/lib/seo";
 
 /**
  * /product — what the scanner actually does, in the order a visitor uses it
@@ -11,8 +19,29 @@ import SiteFooter from "@/components/SiteFooter";
  * red team, and the prioritized report with a fix per finding.
  */
 
-export const metadata = {
-  title: "Product — Secura",
+const TITLE = "Security scanning for AI-built apps — Secura";
+const DESCRIPTION =
+  "Upload a project up to 500 MB or scan a live URL. Secura runs secret, static-analysis and dependency scanners plus an AI red team, and returns a ranked report with a fix for every finding.";
+
+export const metadata: Metadata = {
+  title: TITLE,
+  description: DESCRIPTION,
+  alternates: { canonical: "/product" },
+  openGraph: {
+    type: "website",
+    siteName: "Secura",
+    locale: "en_US",
+    title: TITLE,
+    description: DESCRIPTION,
+    url: "/product",
+    images: [OG_IMAGE],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: TITLE,
+    description: DESCRIPTION,
+    images: [OG_IMAGE.url],
+  },
 };
 
 const STEPS = [
@@ -33,12 +62,38 @@ const STEPS = [
   },
 ];
 
+const PRODUCT_GRAPH = graph(
+  webPageNode({
+    path: "/product",
+    name: TITLE,
+    description: DESCRIPTION,
+    aboutApplication: true,
+  }),
+  breadcrumbNode([
+    { name: "Home", path: "/" },
+    { name: "Product", path: "/product" },
+  ]),
+  {
+    "@type": "HowTo",
+    name: "Scan an AI-built app with Secura",
+    description:
+      "Upload the project, let the deterministic scanners and AI red team probe it, then fix what the report ranks highest.",
+    step: STEPS.map((step, index) => ({
+      "@type": "HowToStep",
+      position: index + 1,
+      name: step.title,
+      text: step.body,
+    })),
+  }
+);
+
 const CTA =
   "inline-flex items-center justify-center gap-2 rounded-lg px-5 py-3 text-[14px] font-semibold transition-colors";
 
 export default function ProductPage() {
   return (
     <main className="landing min-h-screen">
+      <JsonLd data={PRODUCT_GRAPH} />
       <SiteHeader />
 
       <section className="bg-white">
@@ -46,9 +101,9 @@ export default function ProductPage() {
           <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-[#8A8A83]">
             Product
           </p>
-          <h2 className="mt-4 max-w-[24ch] font-display text-[clamp(30px,4vw,44px)] font-semibold leading-[1.08] tracking-[-0.02em] text-[#0A0A0A]">
+          <h1 className="mt-4 max-w-[24ch] font-display text-[clamp(30px,4vw,44px)] font-semibold leading-[1.08] tracking-[-0.02em] text-[#0A0A0A]">
             Security review for the app you just built.
-          </h2>
+          </h1>
           <p className="mt-5 max-w-[62ch] text-[16px] leading-relaxed text-[#4B5563]">
             Upload your AI-built project. Deterministic scanners and an AI red
             team find what the code generator left open — with evidence and a
@@ -105,9 +160,9 @@ export default function ProductPage() {
             </div>
             {/* Bump ?v= whenever public/dashboard-live.png is re-captured —
                 the dev image optimizer caches by URL and would
-                otherwise serve a stale capture. Last: light2. */}
+                otherwise serve a stale capture. Last: light3. */}
             <Image
-              src="/dashboard-live.png?v=light2"
+              src="/dashboard-live.png?v=light3"
               alt="The Secura dashboard — a drop-your-project starter, four metric cards, the Threat Anomalies wave, and the findings table"
               width={1280}
               height={1333}

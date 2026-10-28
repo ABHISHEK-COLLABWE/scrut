@@ -27,14 +27,21 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Enter a valid email." }, { status: 400 });
   }
   // Wrap the write: a DB blip must not surface a raw 500 stack to the visitor.
+  let position: number | null = null;
   try {
-    await prisma.waitlistEntry.upsert({
+    const entry = await prisma.waitlistEntry.upsert({
       where: { email: parsed.data.email.toLowerCase() },
       update: {},
       create: { email: parsed.data.email.toLowerCase(), source: parsed.data.source ?? "paywall" },
     });
+    // Their place in line: how many entries signed up at or before this one.
+    // Returns the count, not the email, so the page can say "You're #N" without
+    // exposing anyone else's address.
+    position = await prisma.waitlistEntry.count({
+      where: { createdAt: { lte: entry.createdAt } },
+    });
   } catch {
     return NextResponse.json({ error: "Could not save that right now. Try again." }, { status: 503 });
   }
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, ...(position ? { position } : {}) });
 }
