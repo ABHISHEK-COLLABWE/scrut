@@ -283,6 +283,40 @@ export async function deleteFinding(input: {
 }
 
 /**
+ * Delete one scan and everything hanging off it.
+ *
+ * Findings, events and the stored archive all go with the row — they cascade
+ * from the scan. A queued or running scan is refused: the worker is still
+ * writing events against that id, and removing the row under it turns a live
+ * run into a stream of foreign-key failures. Ownership is in the WHERE clause,
+ * so someone else's scan deletes zero rows.
+ */
+export type DeleteScanResult = "deleted" | "running" | "missing";
+
+export async function deleteScan(input: {
+  scanId: string;
+  ownerId: string;
+}): Promise<DeleteScanResult> {
+  const scan = await prisma.scan.findFirst({
+    where: { id: input.scanId, ownerId: input.ownerId },
+    select: { status: true },
+  });
+  if (!scan) return "missing";
+  if (scan.status === "queued" || scan.status === "running") return "running";
+
+  // The status is repeated in the delete so a scan that started in between the
+  // read and the write is not removed mid-run.
+  const { count } = await prisma.scan.deleteMany({
+    where: {
+      id: input.scanId,
+      ownerId: input.ownerId,
+      status: { in: ["done", "failed"] },
+    },
+  });
+  return count > 0 ? "deleted" : "missing";
+}
+
+/**
  * Remove every finding the owner has, across every scan.
  *
  * Same ownership rule as `deleteFinding`, one level up: `ownerId` is in the
