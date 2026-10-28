@@ -53,6 +53,7 @@ export default function FindingsExplorer({
   projectName,
   hideHead = false,
   deletable = false,
+  deleteAll = false,
 }: {
   findings: ExplorerFinding[];
   lockSeverity?: string | null;
@@ -67,6 +68,12 @@ export default function FindingsExplorer({
    * fixture) — the API enforces ownership either way.
    */
   deletable?: boolean;
+  /**
+   * Offer "delete all". Only the dashboard opts in: its table merges every
+   * scan on the account, so this is the surface where "all" is meaningful.
+   * On a single report the button would claim a scope the reader cannot see.
+   */
+  deleteAll?: boolean;
 }) {
   const router = useRouter();
   const [sev, setSev] = useState<string | null>(lockSeverity);
@@ -76,10 +83,13 @@ export default function FindingsExplorer({
   // Rows deleted this session. `router.refresh()` replaces `findings` with the
   // server's new list; this set only bridges the instant until that lands.
   const [removed, setRemoved] = useState<Set<string>>(new Set());
+  // Same bridge for the bulk delete, which removes rows the `removed` set has
+  // not seen yet (rows off-screen under the current filter included).
+  const [cleared, setCleared] = useState(false);
 
   const items = useMemo(
-    () => findings.filter((f) => !removed.has(f.id)),
-    [findings, removed]
+    () => (cleared ? [] : findings.filter((f) => !removed.has(f.id))),
+    [findings, removed, cleared]
   );
 
   const agreedCount = useMemo(
@@ -179,6 +189,36 @@ export default function FindingsExplorer({
   }
   // -----------------------------------------------------------------------
 
+  // ---- Bulk delete ------------------------------------------------------
+  // Deliberately not a second step of the per-row flow: "all" crosses filters
+  // and scans, so it is confirmed in a strip that states the count and what
+  // survives, never as a button that fires on a second click in the toolbar.
+  const [confirmingAll, setConfirmingAll] = useState(false);
+  const [deletingAll, setDeletingAll] = useState(false);
+  const [deleteAllError, setDeleteAllError] = useState<string | null>(null);
+
+  async function removeAll() {
+    setDeletingAll(true);
+    setDeleteAllError(null);
+    const res = await fetch("/api/findings", { method: "DELETE" }).catch(() => null);
+    setDeletingAll(false);
+    if (!res?.ok) {
+      setDeleteAllError(
+        res?.status === 401
+          ? "Sign in again to delete."
+          : res?.status === 429
+            ? "Too many deletions. Try again later."
+            : "Could not delete. Try again."
+      );
+      return;
+    }
+    setCleared(true);
+    setConfirmingAll(false);
+    setOpen(new Set());
+    router.refresh();
+  }
+  // -----------------------------------------------------------------------
+
   const filt = (key: string) => counts[key] ?? 0;
 
   return (
@@ -194,8 +234,16 @@ export default function FindingsExplorer({
       )}
 
       {/* Filters: severity is the axis people triage on, so it gets the
-          controls. Counts live on the chip, not in the label text. */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
+          controls. Counts live on the chip, not in the label text. Every
+          control here reads or narrows a list, so an empty list hides the row
+          rather than offering "Fix all 0" and a filter for nothing. */}
+      <div
+        className={
+          items.length === 0
+            ? "hidden"
+            : "flex flex-wrap items-center gap-2 border-b border-line px-3 py-2"
+        }
+      >
         <button
           type="button"
           className="btn btn-ghost h-7 px-2.5 py-0 font-mono text-[11px]"
@@ -264,11 +312,71 @@ export default function FindingsExplorer({
             {hasPanel && <option value="agreement">Model agreement</option>}
           </select>
         </label>
+
+        {/* Destructive, account-wide, and the last control in the row: it sits
+            where the hand does not travel while triaging. Colour is inline
+            because `.btn-ghost` sets its own, and an unlayered class beats a
+            utility — `text-crit` here would silently render fog. */}
+        {deleteAll && items.length > 0 && (
+          <button
+            type="button"
+            className="btn btn-ghost h-7 px-2.5 py-0 font-mono text-[11px]"
+            style={{ color: "var(--color-crit)" }}
+            onClick={() => {
+              setConfirmingAll(true);
+              setDeleteAllError(null);
+            }}
+            title="Delete every finding on this dashboard"
+          >
+            <Icon name="trash" size={12} />
+            Delete all
+          </button>
+        )}
       </div>
+
+      {confirmingAll && (
+        <div className="border-b border-line bg-crit/5 px-3 py-2.5">
+          <p className="font-mono text-[11.5px] leading-relaxed text-fog">
+            Delete all {items.length} {items.length === 1 ? "finding" : "findings"}? This
+            clears every finding on this dashboard, from every scan, including the ones the
+            current filter is hiding. The scans themselves stay. <strong>This cannot be undone.</strong>
+          </p>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              className="btn btn-ghost h-7 px-2.5 py-0 font-mono text-[11px]"
+              style={{ color: "var(--color-crit)" }}
+              onClick={removeAll}
+              disabled={deletingAll}
+            >
+              <Icon name="trash" size={12} />
+              {deletingAll ? "Deleting…" : `Delete all ${items.length}`}
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost h-7 px-2.5 py-0 font-mono text-[11px]"
+              onClick={() => {
+                setConfirmingAll(false);
+                setDeleteAllError(null);
+              }}
+              disabled={deletingAll}
+            >
+              Cancel
+            </button>
+          </div>
+          {deleteAllError && (
+            <p className="mt-2 font-mono text-[11px] text-crit" role="alert">
+              {deleteAllError}
+            </p>
+          )}
+        </div>
+      )}
 
       {rows.length === 0 ? (
         <p className="p-6 text-center font-mono text-[11.5px] text-mist">
-          No findings match this filter.
+          {items.length === 0
+            ? "No findings — this report is empty."
+            : "No findings match this filter."}
         </p>
       ) : (
         <div className="overflow-x-auto">

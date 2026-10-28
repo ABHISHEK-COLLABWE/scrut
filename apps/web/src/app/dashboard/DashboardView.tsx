@@ -292,6 +292,7 @@ export default function DashboardView(props: {
           >
             <FindingsExplorer
               deletable={props.canDelete ?? false}
+              deleteAll={props.canDelete ?? false}
               findings={allFindings.map((f) => ({
                 id: f.id,
                 severity: f.severity,

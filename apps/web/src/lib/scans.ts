@@ -283,6 +283,21 @@ export async function deleteFinding(input: {
 }
 
 /**
+ * Remove every finding the owner has, across every scan.
+ *
+ * Same ownership rule as `deleteFinding`, one level up: `ownerId` is in the
+ * WHERE clause, so a caller can only ever clear their own reports. Scans are
+ * left in place with empty finding lists — this clears noise from the
+ * dashboard, it does not delete the history that produced it.
+ */
+export async function deleteAllFindings(input: { ownerId: string }): Promise<number> {
+  const { count } = await prisma.finding.deleteMany({
+    where: { scan: { ownerId: input.ownerId } },
+  });
+  return count;
+}
+
+/**
  * Records a disagreement with a finding.
  *
  * Ownership is enforced in the WHERE clause, not checked afterwards, so a
