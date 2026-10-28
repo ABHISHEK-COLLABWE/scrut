@@ -62,6 +62,8 @@ export function DashboardSidebar(props: {
   freePerDay: number;
   /** The account's Dodo subscription state; null on the fixture preview. */
   billing: BillingSummary | null;
+  /** Off on the fixture preview: its scans are not real rows to delete. */
+  canDelete?: boolean;
 }) {
   const item =
     "flex items-center gap-2.5 rounded-lg px-2.5 py-[7px] text-[13px] text-[#4B4B47] transition-colors hover:bg-[#ECECE8] hover:text-[#18181B]";
@@ -99,7 +101,7 @@ export function DashboardSidebar(props: {
         {/* Applications: the visitor's own imports, newest first. The group
             header is the toggle — collapsed shows the newest handful, and one
             click expands the full list the server baked into the page. */}
-        <ApplicationsList scans={props.scans} rowClass={item} />
+        <ApplicationsList scans={props.scans} rowClass={item} canDelete={props.canDelete} />
       </nav>
 
       {/* The subscriber's card: what they pay for, when it renews, and the

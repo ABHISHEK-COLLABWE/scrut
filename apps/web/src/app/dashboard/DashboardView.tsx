@@ -200,6 +200,7 @@ export default function DashboardView(props: {
         paywallExhausted={PAYWALL_ENABLED && scansToday >= FREE_SCANS_PER_DAY}
         freePerDay={FREE_SCANS_PER_DAY}
         billing={props.billing ?? null}
+        canDelete={props.canDelete ?? false}
       />
 
       <div className="flex min-w-0 flex-1 flex-col">
