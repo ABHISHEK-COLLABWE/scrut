@@ -20,7 +20,11 @@ let cached: DodoPayments | null = null;
 
 export function billingClient(): DodoPayments | null {
   if (cached) return cached;
-  const bearerToken = process.env.DODO_PAYMENTS_API_KEY?.trim();
+  // DODO_LIVE_PAYMENT_KEY is an operator-saved alias for the same secret; the
+  // canonical name wins so a later rename needs no code change.
+  const bearerToken = (
+    process.env.DODO_PAYMENTS_API_KEY ?? process.env.DODO_LIVE_PAYMENT_KEY
+  )?.trim();
   if (!bearerToken) return null;
   cached = new DodoPayments({
     bearerToken,
