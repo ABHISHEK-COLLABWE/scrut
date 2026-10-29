@@ -1,46 +1,58 @@
 import type { Metadata } from "next";
 import { ClerkProvider } from "@clerk/nextjs";
-import { JetBrains_Mono, Oxanium, Geist, Manrope, Inter } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import { OG_IMAGE, SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL } from "@/lib/seo";
 
-// The app's faces, read off the reference dashboard rather than guessed: Geist
-// for UI and body, Oxanium for app display. Both are used only behind the app
-// shell, so they are not preloaded — the marketing pages would otherwise pull
-// them on every first visit for text they never render.
-const geist = Geist({
-  subsets: ["latin"],
+// The app's faces, read off the reference dashboard rather than guessed — and
+// SELF-HOSTED, not `next/font/google`: the Google loader fetches its catalogue
+// at build time, so one flaky CDN response in CI fails the whole build with a
+// cryptic null deref (seen here: the git pipeline's `next build` died while
+// identical local uploads passed). These are the latin variable subsets
+// vendored from Fontsource; the CSS variable names are unchanged, so no other
+// file moves. Geist is UI/body, Oxanium the app display face, JetBrains Mono
+// labels the landing kickers, and the Manrope/Inter pair carries the landing's
+// display + body voice.
+const geist = localFont({
+  src: "./fonts/geist.woff2",
+  weight: "100 900",
   variable: "--font-geist",
   preload: false,
+  display: "swap",
 });
 
-const oxanium = Oxanium({
-  subsets: ["latin"],
-  weight: ["500", "600", "700"],
+const oxanium = localFont({
+  src: "./fonts/oxanium.woff2",
+  weight: "200 800",
   variable: "--font-oxanium",
   preload: false,
+  display: "swap",
 });
 
 // Mono labels appear on the landing too (kickers, proof strip, the pass stub),
 // so this one stays preloaded.
-const jetbrains = JetBrains_Mono({
-  subsets: ["latin"],
-  weight: ["400", "500"],
+const jetbrains = localFont({
+  src: "./fonts/jetbrains-mono.woff2",
+  weight: "100 800",
   variable: "--font-jetbrains",
+  display: "swap",
 });
 
 // The AgenForce pair, landing only: Manrope carries the display voice
 // (700–800, tight tracking — the geometric grotesque the template is set in)
 // and Inter is the body face. Both land as CSS variables consumed by .landing.
-const manrope = Manrope({
-  subsets: ["latin"],
-  weight: ["500", "600", "700", "800"],
+const manrope = localFont({
+  src: "./fonts/manrope.woff2",
+  weight: "200 800",
   variable: "--font-manrope",
+  display: "swap",
 });
 
-const inter = Inter({
-  subsets: ["latin"],
+const inter = localFont({
+  src: "./fonts/inter.woff2",
+  weight: "100 900",
   variable: "--font-inter",
+  display: "swap",
 });
 
 export const metadata: Metadata = {
