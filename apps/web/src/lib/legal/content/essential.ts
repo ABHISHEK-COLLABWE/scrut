@@ -78,7 +78,7 @@ export const ESSENTIAL_DOCS: Record<
       {
         heading: "Retention",
         paragraphs: [
-          "Scans, findings and archives stay in your account until you delete them or close the account, except that superseded runs of the same project are removed automatically when you scan that project again. Logs and backups are kept for shorter, fixed periods. The Data Retention & Deletion Policy sets out the periods and the exceptions.",
+          "Scans, findings and reports stay in your account until you delete them or close the account, except that superseded runs of the same project are removed automatically when you scan that project again. Uploaded archives are deleted as soon as their scan finishes. Logs and backups are kept for shorter, fixed periods. The Data Retention & Deletion Policy sets out the periods and the exceptions.",
         ],
       },
       {
@@ -266,7 +266,7 @@ export const ESSENTIAL_DOCS: Record<
       {
         heading: "How it is processed",
         bullets: [
-          "The archive is stored in our database with the scan record so the scan can run and the report can be revisited.",
+          "The archive is held in private object storage, reachable only by the scan service, and is deleted automatically as soon as the scan finishes.",
           "The pipeline reads the archive in memory, inventories source files, and runs deterministic scanners.",
           "For the AI stage, a digest of relevant source files and scanner evidence is sent through our AI gateway to model providers. The full archive is not sent wholesale.",
           "Findings, explanations, events and a summary are written to the database and shown only to the account that owns the scan.",
@@ -288,10 +288,10 @@ export const ESSENTIAL_DOCS: Record<
       {
         heading: "Storage and deletion",
         bullets: [
-          "A scan, its archive, findings and events stay until you delete the scan or close your account.",
-          "Re-scanning the same project automatically removes older completed runs of that project, including their archives, findings and events.",
+          "A scan, its findings and its events stay until you delete the scan or close your account. The uploaded archive is not part of that history: it is deleted as soon as the scan finishes.",
+          "Re-scanning the same project automatically removes older completed runs of that project, including their findings and events.",
           "Individual findings can be deleted from the dashboard at any time.",
-          "Account deletion removes your scans, findings, archives and events from the primary database within 30 days, with backups aging out within 90 days.",
+          "Account deletion removes your scans, findings and events from the primary database within 30 days, with backups aging out within 90 days. An archive still held for a running scan is deleted when that scan ends.",
           "Billing records and security logs may be kept longer where law or fraud prevention requires it.",
         ],
       },

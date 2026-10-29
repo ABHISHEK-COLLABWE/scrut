@@ -146,9 +146,14 @@ export const HIGH_DOCS: Record<
               "Enough time to process the request and unwind backups.",
             ],
             [
-              "Scans, archives, findings and events",
+              "Scans, findings and events",
               "Until you delete the scan or close the account",
               "Your report history. Older runs of the same project are removed automatically when you re-scan that project.",
+            ],
+            [
+              "Uploaded archive",
+              "Deleted when the scan finishes",
+              "The scanners need it only while the scan runs; the report does not.",
             ],
             [
               "Waitlist email",
@@ -177,7 +182,7 @@ export const HIGH_DOCS: Record<
         heading: "How deletion works",
         bullets: [
           "Findings: delete an individual finding from the dashboard immediately.",
-          "Scans: deleting a scan removes its archive, findings and events by cascade.",
+          "Scans: deleting a scan removes its findings and events by cascade. The uploaded archive was already deleted when the scan finished.",
           "Account: email us to close the account. We delete the profile and associated scans from the primary database within 30 days. Backups containing the data age out within 90 days.",
           "Waitlist: reply to any email or use the removal address in it; we remove the entry promptly.",
         ],
@@ -194,7 +199,7 @@ export const HIGH_DOCS: Record<
       {
         heading: "Superseded scans",
         paragraphs: [
-          "Uploading a new scan of the same project replaces earlier completed runs of that project; their archives, findings and events are deleted at that point. This keeps the history useful instead of stacking duplicates. Renaming the project creates a separate history.",
+          "Uploading a new scan of the same project replaces earlier completed runs of that project; their findings and events are deleted at that point. This keeps the history useful instead of stacking duplicates. Renaming the project creates a separate history.",
         ],
       },
     ],

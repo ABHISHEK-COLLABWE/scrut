@@ -1,0 +1,120 @@
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { readFile } from "node:fs/promises";
+
+/**
+ * The archive moved off the scan row, and the failure mode of getting it wrong
+ * is silent: a scan that uploads to a bucket the pipeline never reads reports
+ * "no uploaded archive", and a cleanup path that forgets the object leaks the
+ * customer's source into storage forever. These pin both halves.
+ */
+
+async function src(rel: string) {
+  return readFile(new URL(rel, import.meta.url), "utf8");
+}
+
+const ENV_KEYS = [
+  "ARCHIVE_S3_BUCKET",
+  "ARCHIVE_S3_REGION",
+  "ARCHIVE_S3_ACCESS_KEY_ID",
+  "ARCHIVE_S3_SECRET_ACCESS_KEY",
+  "ARCHIVE_S3_ENDPOINT",
+];
+
+async function loadStore(env: Record<string, string> = {}) {
+  vi.resetModules();
+  for (const key of ENV_KEYS) vi.stubEnv(key, env[key] ?? "");
+  return import("../apps/web/src/lib/archive-store.js");
+}
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.resetModules();
+});
+
+describe("archive store config", () => {
+  it("falls back to the scan row when no bucket is configured", async () => {
+    const store = await loadStore();
+    expect(store.archiveBackend()).toBe("db");
+    expect(store.archiveStoreConfigured()).toBe(false);
+  });
+
+  it("requires the bucket, the key id and the secret together", async () => {
+    expect((await loadStore({ ARCHIVE_S3_BUCKET: "b" })).archiveBackend()).toBe("db");
+    expect(
+      (
+        await loadStore({
+          ARCHIVE_S3_BUCKET: "b",
+          ARCHIVE_S3_ACCESS_KEY_ID: "id",
+        })
+      ).archiveBackend()
+    ).toBe("db");
+  });
+
+  it("switches to object storage on a complete config, with a default region", async () => {
+    const store = await loadStore({
+      ARCHIVE_S3_BUCKET: "b",
+      ARCHIVE_S3_ACCESS_KEY_ID: "id",
+      ARCHIVE_S3_SECRET_ACCESS_KEY: "secret",
+    });
+    expect(store.archiveBackend()).toBe("s3");
+    expect(store.archiveStoreConfigured()).toBe(true);
+  });
+
+  it("mints an unguessable key per upload", async () => {
+    const store = await loadStore();
+    const a = store.archiveKey();
+    const b = store.archiveKey();
+    expect(a).toMatch(/^scans\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.zip$/);
+    expect(a).not.toBe(b);
+  });
+
+  it("no-ops the delete when nothing is configured", async () => {
+    const store = await loadStore();
+    await expect(store.deleteArchive("scans/x.zip")).resolves.toBeUndefined();
+  });
+});
+
+describe("archive wiring", () => {
+  it("uploads before inserting, and stores only the key", async () => {
+    const lib = await src("../apps/web/src/lib/scans.ts");
+    const body = lib.slice(lib.indexOf("export async function createScan"));
+    expect(body.indexOf("putArchive(")).toBeGreaterThan(-1);
+    expect(body.indexOf("putArchive(")).toBeLessThan(body.indexOf("prisma.scan.create"));
+    expect(body).toContain("archiveKey: key");
+    expect(body).toMatch(/archive: key \? null : Buffer\.from/);
+    // A failed insert must not leave the object behind.
+    expect(body).toContain("deleteArchive(key)");
+  });
+
+  it("deletes the object from every path that removes a run", async () => {
+    const lib = await src("../apps/web/src/lib/scans.ts");
+    for (const fn of ["purgeSupersededRuns", "deleteScan"]) {
+      const body = lib.slice(lib.indexOf(`export async function ${fn}`)).split("\n}\n")[0] ?? "";
+      expect(body, `${fn} must delete stored objects`).toContain("deleteArchive(");
+    }
+  });
+
+  it("reads the archive back and clears both copies when the scan ends", async () => {
+    const pipeline = await src("../apps/web/src/lib/pipeline/index.ts");
+    expect(pipeline).toContain("archiveKey: true");
+    expect(pipeline).toContain("getArchive(scan.archiveKey)");
+    // The legacy/blob path must stay: rows written before the move have no key.
+    expect(pipeline).toMatch(/scan\.archive\s*\n?\s*\?/);
+    expect(pipeline).toContain("deleteArchive(storedArchiveKey)");
+    expect(pipeline).toContain("archive: null, archiveKey: null");
+  });
+
+  it("tells the visitor when storage rejected the upload", async () => {
+    const route = await src("../apps/web/src/app/api/scans/route.ts");
+    expect(route).toContain("err instanceof ArchiveStoreError");
+    expect(route).toMatch(/503/);
+  });
+
+  it("has the column the code writes", async () => {
+    const schema = await readFile(
+      new URL("../packages/db/prisma/schema.prisma", import.meta.url),
+      "utf8"
+    );
+    expect(schema).toMatch(/archiveKey\s+String\?/);
+  });
+});

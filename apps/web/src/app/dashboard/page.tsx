@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { auth } from "@clerk/nextjs/server";
-import { listScans } from "@/lib/scans";
+import { cachedListScans } from "@/lib/scans";
 import {
   getBillingSummary,
   getOwnerId,
@@ -24,7 +24,7 @@ export default async function Dashboard() {
 
   const ownerId = await getOwnerId();
   const [scans, viewer, liveUrlScans, billing] = await Promise.all([
-    ownerId ? listScans(ownerId) : Promise.resolve([]),
+    ownerId ? cachedListScans(ownerId) : Promise.resolve([]),
     getViewer(),
     hasLiveUrlScans(),
     getBillingSummary(),

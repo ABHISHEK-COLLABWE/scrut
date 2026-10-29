@@ -249,10 +249,12 @@ npm run db:push           # create tables (uses DIRECT_URL)
 npm run dev:web           # UI on :3000
 ```
 
-Prisma connects through a single string: `DIRECT_URL` — the direct connection
-(Supabase port `5432`, TLS). It is used by both the CLI (`db:push`, which needs
-DDL) and the app at runtime (session pooling keeps prepared statements alive),
-so no separate pooled `DATABASE_URL` is required.
+Two strings, two jobs. `DIRECT_URL` is the direct connection (Supabase port
+`5432`, TLS): the CLI needs it for DDL, and it is the runtime fallback.
+`DATABASE_URL` is the runtime connection when it points at a pooler — the app
+adds `pgbouncer=true&connection_limit=1` itself on any pooler host, so a hundred
+serverless instances do not become a hundred server backends. A direct URL in
+`DATABASE_URL` is ignored, so older setups keep the connection they had.
 
 ### Supabase
 
@@ -261,11 +263,12 @@ Supabase JS client — Prisma already owns the data layer.
 
 1. Create a project at <https://supabase.com/dashboard>. Save the database
    password it asks for; it is not shown again.
-2. **Project settings → Database → Connection string** and copy the
-   **direct connection** (port `5432`) → `DIRECT_URL`. It needs
-   `?sslmode=require` on the end — Supabase refuses connections without TLS.
-   (The transaction-pooler string on port `6543` is not used by this app.)
-3. Put it in `apps/web/.env.local` (runtime) and in the root `.env`
+2. **Project settings → Database → Connection string** and copy two strings.
+   The **direct connection** (port `5432`) → `DIRECT_URL`, used by `db:push`.
+   The **transaction pooler** (port `6543`) → `DATABASE_URL`, used by the
+   running app. Both need `?sslmode=require` on the end — Supabase refuses
+   connections without TLS.
+3. Put both in `apps/web/.env.local` (runtime) and in the root `.env`
    (CLI). `npm run db:push` then creates the tables.
 4. `npm run db:harden` — **do not skip this one** (it is a harmless no-op on a
    plain Postgres). Supabase serves the `public`
@@ -340,17 +343,21 @@ This is an npm-workspaces monorepo, so the Next app is **not** at the repository
 root. That single fact drives the whole setup:
 
 1. Create a Postgres database (Supabase, Neon, or the Vercel Marketplace) and
-   copy its connection string. For Supabase: `DIRECT_URL` is the direct
-   connection (5432, `?sslmode=require`) — see the Supabase section under
-   Local dev.
+   copy its connection strings. For Supabase: `DIRECT_URL` is the direct
+   connection (5432) and `DATABASE_URL` the transaction pooler (6543), both
+   with `?sslmode=require` — see the Supabase section under Local dev.
 2. Push this repository to GitHub, then import it in Vercel.
 3. **Set the project's Root Directory to `apps/web`.** Without this Vercel looks
    for a Next app at the root, finds none, and deploys something that cannot
    serve the app or its API routes. Vercel installs from the workspace root
 automatically, so the other packages build normally.
-4. Add the environment variables: `DIRECT_URL` (the direct connection string)
-   and `APP_URL` (your deployment URL). Optionally `ARCJET_KEY`
-   (below) — nothing else is required.
+4. Add the environment variables: `DIRECT_URL` (the direct connection string),
+   `DATABASE_URL` (the pooled one — see above) and `APP_URL` (your deployment
+   URL). Optionally `ARCJET_KEY` (below). Recommended in production:
+   `ARCHIVE_S3_BUCKET`, `ARCHIVE_S3_REGION`, `ARCHIVE_S3_ACCESS_KEY_ID`,
+   `ARCHIVE_S3_SECRET_ACCESS_KEY` (plus `ARCHIVE_S3_ENDPOINT` for R2/MinIO) so
+   uploaded archives go to object storage instead of Postgres — see
+   `.env.example`. Without them scans still work; the blobs just live on the row.
 5. Push the schema once against that database, then close the Data API off:
    ```bash
    npm run db:push && npm run db:harden   # db:harden is a no-op off Supabase

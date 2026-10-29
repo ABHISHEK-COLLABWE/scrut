@@ -87,8 +87,12 @@ model Scan {
   /// How the project arrived: "zip" (single archive) or "folder" (many files,
   /// zipped server-side so the worker only ever deals with one code path).
   sourceKind     String      @default("zip")
-  /// The uploaded archive itself. Held here rather than on a shared filesystem
-  /// because the web and worker services do not share a volume on Railway.
+  /// Where the uploaded archive lives while the scan runs. With object storage
+  /// configured only `archiveKey` is set; the blob column below stays for local
+  /// dev, for deployments without a bucket, and for rows written before the
+  /// move. Both are cleared when the pipeline finishes.
+  archiveKey     String?
+  /// Legacy / fallback copy of the archive itself, for installs with no bucket.
   archive        Bytes?
   archiveBytes   Int?
   riskScore      Int?

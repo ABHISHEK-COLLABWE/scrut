@@ -1,6 +1,8 @@
 import { statfs } from "node:fs/promises";
 import { NextResponse, after } from "next/server";
-import { createScan, countCompletedScans } from "@/lib/scans";
+import { revalidateTag } from "next/cache";
+import { createScan, countCompletedScans, scanListTag } from "@/lib/scans";
+import { ArchiveStoreError } from "@/lib/archive-store";
 import { processScanJob } from "@/lib/pipeline";
 import {
   FREE_SCANS_PER_DAY,
@@ -44,12 +46,14 @@ function badRequest(message: string, status = 400) {
 /**
  * Is there room on the volume the database writes to?
  *
- * The archive lives on the scan row, so Postgres TOASTs the blob *and* WALs the
+ * Applies to the row-stored fallback: Postgres TOASTs the blob *and* WALs the
  * change — demand real headroom, not the archive size. Under-filling is how a
  * single upload takes the whole instance down: Postgres starts answering every
  * query with 53100 "could not extend file ... No space left on device", and the
  * dev server dies with it. Measured, never guessed, and a failed measurement
  * means "assume there is room" — a missing statfs must not block real uploads.
+ * A configured bucket skips the concern, but the check is cheap and the check
+ * is skipped nowhere else, so it stays unconditional.
  */
 const STORAGE_HEADROOM = 64 * 1024 * 1024;
 
@@ -73,9 +77,10 @@ const NO_ROOM =
  *   - many files with relative paths (field `files`, plus `paths`) — a pasted
  *     folder, which we zip server-side so the worker only has one code path
  *
- * The archive is stored on the scan row rather than on disk: the web and worker
- * services do not share a filesystem in production, and a scan that lost its
- * input would fail silently the moment they were split.
+ * The archive goes to object storage when a bucket is configured, and onto the
+ * scan row otherwise — never on disk: the web and worker services do not share
+ * a filesystem in production, and a scan that lost its input would fail
+ * silently the moment they were split.
  */
 export async function POST(req: Request) {
   // Edge rules first — a bot or an attack request never reaches the upload
@@ -186,6 +191,9 @@ export async function POST(req: Request) {
         await processScanJob({ scanId: scan.id });
       } catch (err) {
         console.error(`[scan ${scan.id}] pipeline threw`, err);
+      } finally {
+        // The row the dashboard reads changed status and gained findings.
+        revalidateTag(scanListTag(ownerId));
       }
     });
     return NextResponse.json({
@@ -273,6 +281,10 @@ export async function POST(req: Request) {
   try {
     scan = await createScan({ ownerId, sourceName, sourceKind, archive });
   } catch (err) {
+    if (err instanceof ArchiveStoreError) {
+      console.error("[scans] archive store rejected the upload", err);
+      return badRequest("Could not store the uploaded archive. Try again shortly.", 503);
+    }
     console.error("[scans] could not store the uploaded archive", err);
     return badRequest(NO_ROOM, 507);
   }
@@ -287,6 +299,9 @@ export async function POST(req: Request) {
       // processScanJob records its own failures on the row; this is only for the
       // case where it could not even do that.
       console.error(`[scan ${scan.id}] pipeline threw`, err);
+    } finally {
+      // The row the dashboard reads changed status and gained findings.
+      revalidateTag(scanListTag(ownerId));
     }
   });
 

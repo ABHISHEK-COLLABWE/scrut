@@ -17,6 +17,7 @@ import {
   type AnalystResult,
 } from "@vibesec/analyst";
 import { prisma, type Prisma } from "@vibesec/db";
+import { deleteArchive, getArchive } from "../archive-store.js";
 import { runPresenceAudit } from "../presence-node.js";
 import { probePublicTarget, validateTargetUrl } from "../url-target.js";
 import { purgeSupersededRuns } from "../scans.js";
@@ -76,6 +77,9 @@ export async function processScanJob(
   const { scanId } = jobData;
   const workdir = join(WORK_DIR, scanId);
   let zipPath: string | null = null;
+  // Set once the row is read; the object outlives the try block, so its key has
+  // to as well or `finally` cannot remove it.
+  let storedArchiveKey: string | null = null;
 
   // Every event goes straight to Postgres — that single write is both the live
   // feed (the client polls for new rows) and the permanent transcript. There is
@@ -120,10 +124,18 @@ export async function processScanJob(
   try {
     const scan = await prisma.scan.findUnique({
       where: { id: scanId },
-      select: { id: true, sourceName: true, sourceKind: true, archive: true, status: true },
+      select: {
+        id: true,
+        sourceName: true,
+        sourceKind: true,
+        archive: true,
+        archiveKey: true,
+        status: true,
+      },
     });
     if (!scan) throw new Error("scan row not found");
-    if (scan.sourceKind !== "url" && !scan.archive) {
+    storedArchiveKey = scan.archiveKey;
+    if (scan.sourceKind !== "url" && !scan.archive && !scan.archiveKey) {
       throw new Error("scan has no uploaded archive to scan");
     }
 
@@ -153,10 +165,17 @@ export async function processScanJob(
       emit("RT-01", "success", `Remote target is up: ${target.host} — attack loop will probe it`);
     }
 
-    // 1. Materialise the archive the web service stored on the row.
+    // 1. Materialise the archive the web service stored — in object storage
+    // for new scans, on the row for legacy ones and installs without a bucket.
+    // Same bytes from this point on; only the source differs.
+    const archiveBytes = scan.archive
+      ? new Uint8Array(scan.archive)
+      : scan.archiveKey
+        ? await getArchive(scan.archiveKey)
+        : new Uint8Array(0);
     await mkdir(WORK_DIR, { recursive: true });
     zipPath = join(WORK_DIR, `${scanId}.zip`);
-    await writeFile(zipPath, Buffer.from(scan.archive ?? []));
+    await writeFile(zipPath, Buffer.from(archiveBytes));
 
     // 2. Extract (zip-slip and decompression-bomb hardened). Skipped for URL
     // scans: there is no code to unpack.
@@ -299,7 +318,11 @@ export async function processScanJob(
     if (process.env.ENABLE_LIVE_DAST === "1") {
       emit("RT-01", "info", "Live DAST: booting your app and attacking the running instance");
       try {
-        const dast = await runLiveDast(workdir, signal, scan.archive ? new Uint8Array(scan.archive) : undefined);
+        const dast = await runLiveDast(
+          workdir,
+          signal,
+          archiveBytes.byteLength > 0 ? archiveBytes : undefined
+        );
         if (dast) {
           for (const w of dast.warnings) emit("RT-01", "warn", w);
           if (dast.raw.length > 0) {
@@ -531,8 +554,15 @@ export async function processScanJob(
     // of someone's source (and its secrets) past that point is a liability.
     if (zipPath) await rm(zipPath, { force: true }).catch(() => {});
     await rm(workdir, { recursive: true, force: true }).catch(() => {});
+    // Same for the stored copy: object first, then the pointer to it, so a
+    // failed delete never leaves the row claiming an object that is gone.
+    if (storedArchiveKey) {
+      await deleteArchive(storedArchiveKey).catch((err) =>
+        console.error(`[scan ${scanId}] could not delete archive`, err)
+      );
+    }
     await prisma.scan
-      .updateMany({ where: { id: scanId }, data: { archive: null } })
+      .updateMany({ where: { id: scanId }, data: { archive: null, archiveKey: null } })
       .catch(() => {});
     // This run has reached a terminal state (the `.update` above already ran
     // inside try/catch). Any earlier *terminated* run of the same project is a

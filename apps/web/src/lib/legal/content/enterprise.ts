@@ -125,7 +125,7 @@ export const ENTERPRISE_DOCS: Record<
             [
               "Supabase",
               "Managed PostgreSQL database and automated backups.",
-              "Account profile, scans, archives, findings, events, billing identifiers.",
+              "Account profile, scans, findings, events, billing identifiers.",
               "The database region selected for the project (currently hosted on AWS).",
             ],
             [

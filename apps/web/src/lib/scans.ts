@@ -1,4 +1,12 @@
+import { revalidateTag, unstable_cache } from "next/cache";
 import { prisma, type Finding, type Scan, type ScanEvent } from "@vibesec/db";
+import { reviveScanDates } from "./scan-dates";
+import {
+  archiveKey,
+  archiveStoreConfigured,
+  deleteArchive,
+  putArchive,
+} from "./archive-store";
 import { enrichFinding, type Finding as CoreFinding, type Severity, type Source } from "@vibesec/core";
 
 /**
@@ -166,18 +174,32 @@ export async function purgeSupersededRuns(keep: {
   const target = normalizeProjectName(keep.sourceName);
   const rows = await prisma.scan.findMany({
     where: { ownerId: keep.ownerId, status: { in: ["done", "failed"] } },
-    select: { id: true, sourceName: true, createdAt: true },
+    select: { id: true, sourceName: true, createdAt: true, archiveKey: true },
   });
-  const ids = rows
-    .filter(
-      (r) =>
-        r.id !== keep.id &&
-        r.createdAt < keep.createdAt &&
-        normalizeProjectName(r.sourceName) === target
-    )
-    .map((r) => r.id);
+  const doomed = rows.filter(
+    (r) =>
+      r.id !== keep.id &&
+      r.createdAt < keep.createdAt &&
+      normalizeProjectName(r.sourceName) === target
+  );
+  const ids = doomed.map((r) => r.id);
   if (ids.length === 0) return 0;
-  return prisma.scan.deleteMany({ where: { id: { in: ids }, ownerId: keep.ownerId } }).then((r) => r.count);
+  const removed = await prisma.scan
+    .deleteMany({ where: { id: { in: ids }, ownerId: keep.ownerId } })
+    .then((r) => r.count);
+  // A terminal run normally cleared its object already; a key surviving here
+  // belongs to a run that died before its cleanup, so drop it with the row.
+  await Promise.all(
+    doomed
+      .map((r) => r.archiveKey)
+      .filter((key): key is string => Boolean(key))
+      .map((key) =>
+        deleteArchive(key).catch((err) =>
+          console.error("[scans] orphaned archive", key, err)
+        )
+      )
+  );
+  return removed;
 }
 
 export interface CreateScanInput {
@@ -188,17 +210,37 @@ export interface CreateScanInput {
 }
 
 export async function createScan(input: CreateScanInput): Promise<ScanRecord> {
-  const scan = await prisma.scan.create({
-    data: {
-      ownerId: input.ownerId,
-      sourceName: input.sourceName,
-      sourceKind: input.sourceKind,
-      status: "queued",
-      archive: Buffer.from(input.archive),
-      archiveBytes: input.archive.byteLength,
-    },
-    include: { findings: true, events: true },
-  });
+  // Object storage takes the archive out of the database's write path. The key
+  // is random and minted before the row exists, so a failed insert leaves at
+  // most an orphan object — never a row pointing at an object nobody wrote.
+  // URL scans carry an empty archive and stay on the row (and are null either
+  // way): there is nothing to store.
+  const key =
+    archiveStoreConfigured() && input.archive.byteLength > 0 ? archiveKey() : null;
+  if (key) await putArchive(key, input.archive);
+
+  let scan;
+  try {
+    scan = await prisma.scan.create({
+      data: {
+        ownerId: input.ownerId,
+        sourceName: input.sourceName,
+        sourceKind: input.sourceKind,
+        status: "queued",
+        archiveKey: key,
+        archive: key ? null : Buffer.from(input.archive),
+        archiveBytes: input.archive.byteLength,
+      },
+      include: { findings: true, events: true },
+    });
+  } catch (err) {
+    if (key) {
+      await deleteArchive(key).catch((cleanupErr) =>
+        console.error("[scans] orphaned archive", key, cleanupErr)
+      );
+    }
+    throw err;
+  }
   // The new row IS the project's current scan. Earlier terminal runs of the
   // same project are stacked duplicates of it — gone now, while the upload is
   // still the thing the visitor is waiting on.
@@ -208,6 +250,7 @@ export async function createScan(input: CreateScanInput): Promise<ScanRecord> {
     sourceName: scan.sourceName,
     createdAt: scan.createdAt,
   }).catch((err) => console.error("[scans] supersede sweep failed:", err));
+  dropScanList(scan.ownerId);
   return toScan(scan);
 }
 
@@ -240,6 +283,35 @@ export async function listScans(ownerId: string): Promise<ScanRecord[]> {
     },
   });
   return scans.map(toScan);
+}
+
+/** The cache tag one owner's dashboard list hangs off. */
+export function scanListTag(ownerId: string): string {
+  return `scan-list:${ownerId}`;
+}
+
+/**
+ * `listScans`, cached per owner for the dashboard.
+ *
+ * This is the most expensive read in the app — every scan with all of its
+ * findings and every event, up to a hundred rows — and the dashboard pays it on
+ * each load and on each client-side `router.refresh()`. The mutations below drop
+ * the tag, so the common paths are exact; the 15s window only bounds how long a
+ * path nobody remembered to invalidate can stay stale.
+ *
+ * Dates do not survive the cache's JSON round trip, and the dashboard calls
+ * `getTime()` on them, so they are revived here instead of trusted downstream.
+ */
+export function cachedListScans(ownerId: string): Promise<ScanRecord[]> {
+  return unstable_cache(async () => listScans(ownerId), ["scan-list", ownerId], {
+    tags: [scanListTag(ownerId)],
+    revalidate: 15,
+  })().then(reviveScanDates);
+}
+
+/** Drop one owner's cached list. Every write path that touches it calls this. */
+function dropScanList(ownerId: string): void {
+  revalidateTag(scanListTag(ownerId));
 }
 
 /**
@@ -279,6 +351,7 @@ export async function deleteFinding(input: {
   const { count } = await prisma.finding.deleteMany({
     where: { id: input.findingId, scan: { ownerId: input.ownerId } },
   });
+  if (count > 0) dropScanList(input.ownerId);
   return count > 0;
 }
 
@@ -299,7 +372,7 @@ export async function deleteScan(input: {
 }): Promise<DeleteScanResult> {
   const scan = await prisma.scan.findFirst({
     where: { id: input.scanId, ownerId: input.ownerId },
-    select: { status: true },
+    select: { status: true, archiveKey: true },
   });
   if (!scan) return "missing";
   if (scan.status === "queued" || scan.status === "running") return "running";
@@ -313,7 +386,15 @@ export async function deleteScan(input: {
       status: { in: ["done", "failed"] },
     },
   });
-  return count > 0 ? "deleted" : "missing";
+  if (count === 0) return "missing";
+  // The row cascaded its findings and events; the object has no foreign key.
+  if (scan.archiveKey) {
+    await deleteArchive(scan.archiveKey).catch((err) =>
+      console.error("[scans] orphaned archive", scan.archiveKey, err)
+    );
+  }
+  dropScanList(input.ownerId);
+  return "deleted";
 }
 
 /**
@@ -328,6 +409,7 @@ export async function deleteAllFindings(input: { ownerId: string }): Promise<num
   const { count } = await prisma.finding.deleteMany({
     where: { scan: { ownerId: input.ownerId } },
   });
+  if (count > 0) dropScanList(input.ownerId);
   return count;
 }
 
@@ -348,5 +430,6 @@ export async function disputeFinding(input: DisputeInput): Promise<boolean> {
     where: { id: input.findingId },
     data: { disputed: true, disputeReason: input.reason.slice(0, 500) },
   });
+  dropScanList(input.ownerId);
   return true;
 }
