@@ -18,10 +18,14 @@ export const dynamic = "force-dynamic";
  * stay free and fast.
  */
 export async function GET() {
+  const started = performance.now();
   const dbOk = await prisma.$queryRaw`SELECT 1`.then(() => true).catch(() => false);
+  const dbMs = Math.round(performance.now() - started);
   return NextResponse.json(
     {
       ok: dbOk,
+      dbMs,
+      totalMs: Math.round(performance.now() - started),
       service: "web",
       time: new Date().toISOString(),
       ai: describeAnalystConfig(),
