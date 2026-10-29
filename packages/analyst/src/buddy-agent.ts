@@ -44,7 +44,7 @@ const MAX_TURNS = Math.min(Math.max(Number(process.env.BUDDY_MAX_TURNS) || 8, 1)
 const AgentStepSchema = z.object({
   thought: z.string().max(400),
   tool: z.enum(["list_files", "read_file", "grep", "entropy_secrets", "enumerate_routes", "http_probe", "finish"]),
-  args: z.record(z.string()).default({}),
+  args: z.record(z.string(), z.string()).default({}),
 });
 type AgentStep = z.infer<typeof AgentStepSchema>;
 

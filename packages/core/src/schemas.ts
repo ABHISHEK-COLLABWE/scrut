@@ -52,7 +52,7 @@ export const RawFindingSchema = z.object({
   installedVersion: z.string().optional(),
   patchedVersion: z.string().optional(),
   confidence: z.number().min(0).max(100).optional(),
-  metadata: z.record(z.unknown()).optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
 });
 export type RawFinding = z.infer<typeof RawFindingSchema>;
 
