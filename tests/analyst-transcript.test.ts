@@ -102,6 +102,54 @@ describe("internal plumbing never reaches the user transcript", () => {
     }
   });
 
+  it("sits the whole model family out on a rate-limit storm", async () => {
+    // Free-tier 429s arrive in family-sized bursts (both gemma ids fell within
+    // a minute in a live storm). The walk must not retry a sibling id of a
+    // family that just 429'd: it is the same upstream bucket. The thrown
+    // error's detail lines are the observable: the sibling shows up only as
+    // "skipped (cooling down…)", never as a real attempt.
+    resetModelCooldowns();
+    let calls = 0;
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+      calls += 1;
+      const body = JSON.parse(String(init?.body ?? "{}"));
+      if (body?.model === "fam/x") {
+        return new Response(
+          JSON.stringify({ error: { message: "rate limited upstream" } }),
+          { status: 429 }
+        );
+      }
+      throw new DOMException("aborted", "AbortError");
+    });
+    try {
+      await chatJson({
+        apiKey: "test-key",
+        models: ["fam/x", "other/y", "fam/z"],
+        system: "Reply with JSON only.",
+        user: "hi",
+        schema: (await import("zod")).z.object({ ok: (await import("zod")).z.boolean() }),
+        maxTokens: 50,
+        label: "RT-01",
+        timeoutMs: 1_000,
+      });
+    } catch (err) {
+      // detail carries one line per attempted/skipped model; the headline
+      // message alone lists only the ids.
+      const detail = String(
+        (err as Error & { detail?: string[] }).detail?.join("\n") ?? err
+      );
+      // fam/x: attempted for real (three transient-style tries then failure).
+      expect(detail).toMatch(/fam\/x: openrouter 429/);
+      // fam/z: skipped on cooldown without a single fetch against it…
+      expect(detail).toMatch(/fam\/z: skipped \(cooling down after an earlier failure\)/);
+      // …and every real request the walk made belonged to fam/x or other/y,
+      // never fam/z: 3 tries against fam/x, 3 against other/y.
+      expect(calls).toBe(6);
+    } finally {
+      fetchMock.mockRestore();
+    }
+  });
+
   it("keeps attack-work events user-visible", async () => {
     // A successful call emits no events itself, so verify the classifier with
     // a representative mix instead of a live call.

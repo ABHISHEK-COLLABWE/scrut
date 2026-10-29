@@ -155,6 +155,17 @@ const COOLDOWN_NO_CREDIT = 10 * 60 * 1000;
 const COOLDOWN_RATE_LIMIT = 5 * 60 * 1000;
 const COOLDOWN_TRANSIENT = 15 * 1000;
 
+/**
+ * Models whose provider refuses a reasoning disable by contract — the request
+ * carries `reasoning: { enabled: false }` and the upstream answers with a 400
+ * like "Reasoning is mandatory for this endpoint and cannot be disabled".
+ * Discovered per process: the first call to such a model pays one wasted
+ * attempt, then every later call in this instance sends a bounded low-effort
+ * reasoning body the provider actually accepts. Cleared together with the
+ * cooldown map by the test hook below.
+ */
+const reasoningRequired = new Set<string>();
+
 const onCooldown = (model: string): boolean => (cooldownUntil.get(model) ?? 0) > Date.now();
 const setCooldown = (model: string, ms: number): void => {
   cooldownUntil.set(model, Date.now() + ms);
@@ -162,6 +173,7 @@ const setCooldown = (model: string, ms: number): void => {
 /** Test hook — lets a suite assert fallback behaviour deterministically. */
 export function resetModelCooldowns(): void {
   cooldownUntil.clear();
+  reasoningRequired.clear();
 }
 
 // ---------------------------------------------------------------------------
@@ -284,7 +296,16 @@ export async function chatJson<T>(opts: {
           // pipeline needs the structured answer, not the essay, so reasoning
           // is explicitly off; the provider ignores softer knobs like
           // reasoning.effort here, so a hard disable is the only reliable form.
-          reasoning: { enabled: false },
+          //
+          // One contract exception, learned live: some free endpoints REFUSE a
+          // reasoning disable outright (recursive/flint answers 400 "Reasoning
+          // is mandatory for this endpoint and cannot be disabled") and would
+          // burn every attempt at that shape forever. Once such a 400 is seen,
+          // later calls flip to a bounded low effort — enough control to keep
+          // the reasoning budget small while honouring the provider's rule.
+          ...(reasoningRequired.has(model)
+            ? { reasoning: { effort: "low" } }
+            : { reasoning: { enabled: false } }),
           messages: [
             { role: "system", content: system + (repair ? REPAIR_SUFFIX : "") },
             { role: "user", content: user },
@@ -298,8 +319,23 @@ export async function chatJson<T>(opts: {
           `openrouter ${res.status}: ${body.slice(0, 300) || res.statusText}`,
           res.status
         );
-        (err as OpenRouterError & { retryAfterMs?: number | null }).retryAfterMs =
-          parseRetryAfter(res.headers.get("retry-after"));
+        const tagged = err as OpenRouterError & {
+          retryAfterMs?: number | null;
+          reasoningMandatory?: boolean;
+        };
+        tagged.retryAfterMs = parseRetryAfter(res.headers.get("retry-after"));
+        // The provider-contract case is special-cased by the retry ladder: a
+        // reasoning disable the upstream refuses must flip the request shape,
+        // not replay identically or be treated as a dead model. Matching the
+        // observed wording (plus close variants) keeps this narrow — a generic
+        // 400 must not dwell here.
+        if (
+          res.status === 400 &&
+          /reasoning\s+(?:is mandatory|cannot be disabled|is required)/i.test(body)
+        ) {
+          reasoningRequired.add(model);
+          tagged.reasoningMandatory = true;
+        }
         throw err;
       }
 
@@ -329,6 +365,15 @@ export async function chatJson<T>(opts: {
         const status = err instanceof OpenRouterError ? err.status : undefined;
         const network = !(err instanceof OpenRouterError);
         const retryable = network || (status !== undefined && TRANSIENT.has(status));
+        // The reasoning-contract flip is deterministic and cheap: the shape is
+        // now known-bad, so retry this model immediately with the bounded
+        // effort body, without backoff. Bounded by the same per-model tries.
+        if (
+          attempt < MAX_TRIES_PER_MODEL &&
+          ((err as OpenRouterError & { reasoningMandatory?: boolean }).reasoningMandatory ?? false)
+        ) {
+          continue;
+        }
         if (!retryable || attempt === MAX_TRIES_PER_MODEL) throw err;
 
         let wait = 600 * 2 ** (attempt - 1) + Math.floor(Math.random() * 300);
@@ -399,9 +444,27 @@ export async function chatJson<T>(opts: {
       const message = String(err instanceof Error ? err.message : err).slice(0, 220);
       detail.push(`${chain.indexOf(model) === 0 ? "" : "fallback "}${model}: ${message}`);
 
+      // Cooldown taxonomy, cheapest assumption per status:
+      //
+      //   404 — the catalogue no longer knows this id. Day-long rest.
+      //   402 — the account is out of credits for it. Ten minutes.
+      //   429 — rate limits move over a provider's whole model FAMILY in one
+      //         burst (observed live: both gemma ids rate-limited within a
+      //         minute of each other), so sit every family member in this
+      //         chain out at once. The walk then jumps to a different
+      //         provider's weights immediately instead of burning correlated
+      //         attempts on ids that share the same upstream bucket.
+      //   400 — a request-shape contract failure is not a transient glitch:
+      //         nothing changes in 15 seconds. Rest it like a no-credit state.
+      //   other — gateways having a moment. Short rest only.
       if (status === 404) setCooldown(model, COOLDOWN_GONE);
       else if (status === 402) setCooldown(model, COOLDOWN_NO_CREDIT);
-      else if (status === 429) setCooldown(model, COOLDOWN_RATE_LIMIT);
+      else if (status === 429) {
+        const family = model.split("/")[0] ?? model;
+        for (const other of chain) {
+          if (other.split("/")[0] === family) setCooldown(other, COOLDOWN_RATE_LIMIT);
+        }
+      } else if (status === 400) setCooldown(model, COOLDOWN_NO_CREDIT);
       else setCooldown(model, COOLDOWN_TRANSIENT);
 
       const next = chain.slice(chain.indexOf(model) + 1).find((m) => !onCooldown(m));
