@@ -266,7 +266,7 @@ export const ESSENTIAL_DOCS: Record<
       {
         heading: "How it is processed",
         bullets: [
-          "The archive is held in private object storage, reachable only by the scan service, and is deleted automatically as soon as the scan finishes.",
+          "The archive is held in private storage that only the scan service can reach, and is deleted automatically as soon as the scan finishes.",
           "The pipeline reads the archive in memory, inventories source files, and runs deterministic scanners.",
           "For the AI stage, a digest of relevant source files and scanner evidence is sent through our AI gateway to model providers. The full archive is not sent wholesale.",
           "Findings, explanations, events and a summary are written to the database and shown only to the account that owns the scan.",
