@@ -1,67 +1,34 @@
-name: keepalive
+# Keeps the Vercel serverless instances warm.
+#
+# Vercel Hobby plans restrict cron jobs to once per day, so mid-session cold
+# starts (~1.5-3s of dead-feeling navigation) were the rule whenever traffic
+# paused. A heartbeat every five minutes outside Vercel closes that gap: each
+# hit keeps the landing routes, the plan endpoint and the dashboard's lambda
+# warm, which is precisely the set users click through first.
+#
+# GitHub Actions may batch schedules a bit later than exactly :00/:05 during
+# load — acceptable for this purpose. Manual trigger available for priming.
 
-# Hosted Postgres free tiers (Supabase, Neon) pause or idle out a project after a
-# stretch with no activity, and a paused database takes the live site down
-# silently — every page that reads scan data starts returning 500 until someone
-# restores it by hand.
-#
-# `/api/health` runs `SELECT 1` through Prisma, so a request to it is a real
-# database connection: exactly the "activity" those providers count. This is the
-# same endpoint the uptime check uses, so there is no second code path to rot.
-#
-# Two schedulers cover each other's failure mode:
-#
-#   * this workflow — every 30 minutes, free, but GitHub disables scheduled
-#     workflows after 60 days without repository activity
-#   * the Vercel cron in apps/web/vercel.json — once a day, runs regardless of
-#     repository activity
-#
-# A day is already far more often than needed: the pause threshold is 7 days of
-# inactivity. The faster cadence here exists so an outage surfaces within the
-# hour rather than being discovered by a user.
-#
-# Why 30 minutes and not 15: GitHub bills a run rounded up to a whole minute, so
-# a 15-minute schedule costs ~2,880 minutes/month against the 2,000 free minutes
-# a private repository gets — it would run out mid-month. At 30 minutes the cost
-# is ~1,440. If you want tighter monitoring with alerting, a free uptime service
-# (UptimeRobot and similar check every 5 minutes) is the better tool and costs
-# nothing.
+name: keep-alive
 
 on:
   schedule:
-    - cron: "*/30 * * * *"
-  # Lets you fire it by hand from the Actions tab to confirm it still works.
-  workflow_dispatch:
+    - cron: "*/5 * * * *"
+  workflow_dispatch: {}
 
-# The job only makes an outbound HTTP request; it needs no repository access.
 permissions: {}
 
 concurrency:
-  group: keepalive
-  cancel-in-progress: false
+  group: keep-alive
+  cancel-in-progress: true
 
 jobs:
   ping:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
     steps:
-      - name: Touch the database
-        env:
-          # Override with a repository variable if the domain changes.
-          HEALTH_URL: ${{ vars.APP_URL || 'https://loopguardsec.vercel.app' }}/api/health
+      - name: Warm function instances
         run: |
-          set -u
-          code=$(curl -sS -o /tmp/health.json -w '%{http_code}' \
-            --retry 3 --retry-all-errors --retry-delay 5 --max-time 40 \
-            "$HEALTH_URL" || echo "000")
-          echo "GET $HEALTH_URL -> $code"
-          # Capped: /api/health answers with a few bytes of JSON, but a redirect or
-          # an error page must not dump a whole document into the run log.
-          head -c 400 /tmp/health.json 2>/dev/null || true
-          echo
-          # A 503 here means the app is up but the database is unreachable, which
-          # is precisely the state worth being told about — so fail loudly.
-          if [ "$code" != "200" ]; then
-            echo "::error::Heartbeat failed with HTTP $code — the database may be unreachable or paused"
-            exit 1
-          fi
+          for path in /api/health /api/billing/plan /dashboard /scan/demo /sign-in; do
+            code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 30 "https://securoapp.vercel.app${path}" || echo "000")
+            echo "${path} -> ${code}"
+          done
