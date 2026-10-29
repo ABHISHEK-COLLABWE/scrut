@@ -33,18 +33,24 @@ export function isPooledUrl(raw: string): boolean {
 }
 
 /**
- * Add the two parameters Prisma needs behind a pooler, if they are missing.
+ * Add the parameters Prisma needs behind a pooler, if they are missing.
  *
- * `pgbouncer=true` switches Prisma to one statement per round trip, because a
- * transaction pooler cannot hold a prepared statement between queries.
- * `connection_limit=1` stops one instance from opening a pool larger than the
- * number of requests it can actually run at once. Both are no-ops on a direct
- * connection, and an explicit value in the URL always wins.
+ * Prisma must be explicitly told when the target bounces in transaction mode
+ * (Supabase 6543): prepared statements cannot survive there, so `pgbouncer=true`
+ * switches to one statement per round trip. Measured on this stack, that flag
+ * also stops Prisma from *reusing* pool connections — every query re-pays a
+ * full TCP+TLS+auth handshake (~0.4-2s) instead of riding a warm session. So it
+ * is applied ONLY on the true transaction pooler port; the session pooler (5432)
+ * keeps prepared statements and, with it, pool reuse — first query pays the
+ * handshake, every later query on a warm instance runs in tens of milliseconds.
+ * `connection_limit=1` applies to both: one instance, one slot.
  */
 export function normalizePoolerUrl(raw: string): string {
   if (!isPooledUrl(raw)) return raw;
   const url = new URL(raw);
-  if (!url.searchParams.has("pgbouncer")) url.searchParams.set("pgbouncer", "true");
+  if (url.port === "6543" && !url.searchParams.has("pgbouncer")) {
+    url.searchParams.set("pgbouncer", "true");
+  }
   if (!url.searchParams.has("connection_limit")) url.searchParams.set("connection_limit", "1");
   return url.toString();
 }
