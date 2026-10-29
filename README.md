@@ -412,6 +412,40 @@ to a whole minute: at 15 minutes that is ~2,880 minutes/month against the 2,000 
 private repository gets, while 30 minutes fits in ~1,440. For tighter monitoring
 with alerting, a free uptime service checking every 5 minutes is the better tool.
 
+## Backups
+
+Supabase's free tier has **no automated backups** — the dashboard says "No
+backups" and means it. A dropped table would therefore be unrecoverable, so
+`.github/workflows/db-backup.yml` provides the equivalent for free: every night it
+runs `pg_dump` (custom format), encrypts the stream with `age`, and uploads one
+file to a private Cloudflare R2 bucket. Retention is an R2 lifecycle rule that
+deletes copies after 30 days.
+
+The database is ~40 MB, so thirty encrypted copies fit inside R2's 10 GB free
+tier, and the job costs roughly 60 of the 2,000 free Actions minutes a private
+repository gets each month.
+
+Setup is six Actions secrets (`DIRECT_URL` — the 5432 direct string, not the
+pooler — plus the five R2/age values listed at the top of the workflow file) and
+a bucket lifecycle rule. The private age key never leaves your machine: the
+workflow only holds the public recipient key.
+
+Restore, into a scratch database rather than production:
+
+```bash
+aws s3 cp s3://securo-db-backups/db-backups/2026-10-29.sqlc.age . \
+  --endpoint-url https://<account>.r2.cloudflarestorage.com
+age -d -i securo-backup-key.txt 2026-10-29.sqlc.age > restore.sqlc
+pg_restore --no-owner --no-privileges -d postgresql://... restore.sqlc
+npm run db:harden        # RLS and grants, if the target is a fresh project
+```
+
+A backup nobody has restored is a hope, not a backup — run that drill once after
+setup, and again whenever the schema changes substantially. The workflow fails
+loudly on an implausibly small dump and GitHub emails the owner when a scheduled
+run fails. What this does not give you is point-in-time recovery or a provider
+SLA; if either becomes a requirement, that is what Supabase Pro's backups buy.
+
 ## Safety notes
 
 - Zip extraction is hardened (path traversal, entry count, uncompressed and
