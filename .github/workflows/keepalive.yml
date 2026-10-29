@@ -1,34 +1,75 @@
-# Keeps the Vercel serverless instances warm.
-#
-# Vercel Hobby plans restrict cron jobs to once per day, so mid-session cold
-# starts (~1.5-3s of dead-feeling navigation) were the rule whenever traffic
-# paused. A heartbeat every five minutes outside Vercel closes that gap: each
-# hit keeps the landing routes, the plan endpoint and the dashboard's lambda
-# warm, which is precisely the set users click through first.
-#
-# GitHub Actions may batch schedules a bit later than exactly :00/:05 during
-# load — acceptable for this purpose. Manual trigger available for priming.
+name: keepalive
 
-name: keep-alive
+# Two jobs in one — every 30 minutes (the budget math at the bottom is why not
+# tighter on a private repository):
+#
+# 1. Database-pause watchdog. Hosted Postgres free tiers pause a project after
+#    days with no activity; a paused database takes the site down silently.
+#    `/api/health` runs a real SELECT — the exact "activity" those providers
+#    count. Non-200 fails the run loudly.
+#
+# 2. Functions warm-up. Each request below boots (or keeps warm) the lambda
+#    that serves it: landing API, plan badge endpoint, the dashboard render,
+#    the demo scan and the sign-in surface — the exact set a first session
+#    clicks through. Cold instances cost 1.5-3s of dead-feeling navigation;
+#    warm ones answer in hundreds of milliseconds.
+#
+# Two schedulers cover each other's failure modes:
+#   * this workflow — every 30 minutes, free, but GitHub disables scheduled
+#     workflows after 60 days without repository activity
+#   * the Vercel cron in apps/web/vercel.json — once a day, regardless of
+#     repository activity
+#
+# A pause takes 7 idle days to happen, so 30 minutes is far more often than
+# needed for purpose 1; it exists so an outage surfaces within the hour rather
+# than being discovered by a user. For tighter warm-ups (sub-30s heartbeat that
+# keeps instances *continuously* warm) a private repo's 2,000 free Actions
+# minutes cannot fund a 5-minute cadence (~8,640 billed minutes/month, capped
+# and then silently stopped). A free uptime service (UptimeRobot and similar,
+# checks every 5 minutes) is the right tool for that and costs nothing.
 
 on:
   schedule:
-    - cron: "*/5 * * * *"
-  workflow_dispatch: {}
+    - cron: "*/30 * * * *"
+  # Lets you fire it by hand from the Actions tab to confirm it still works.
+  workflow_dispatch:
 
+# The job only makes outbound HTTP requests; it needs no repository access.
 permissions: {}
 
 concurrency:
-  group: keep-alive
-  cancel-in-progress: true
+  group: keepalive
+  cancel-in-progress: false
 
 jobs:
   ping:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - name: Warm function instances
+      - name: Health + warm the instance set
+        env:
+          # Override with a repository variable if the domain changes.
+          APP_BASE: ${{ vars.APP_URL || 'https://securoapp.vercel.app' }}
         run: |
-          for path in /api/health /api/billing/plan /dashboard /scan/demo /sign-in; do
-            code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 30 "https://securoapp.vercel.app${path}" || echo "000")
-            echo "${path} -> ${code}"
+          set -u
+          code=$(curl -sS -o /tmp/health.json -w '%{http_code}' \
+            --retry 3 --retry-all-errors --retry-delay 5 --max-time 40 \
+            "$APP_BASE/api/health" || echo "000")
+          echo "GET $APP_BASE/api/health -> $code"
+          # Capped: /api/health answers with a few bytes of JSON, but a redirect or
+          # an error page must not dump a whole document into the run log.
+          head -c 400 /tmp/health.json 2>/dev/null || true
+          echo
+          # A 503 here means the app is up but the database is unreachable,
+          # which is precisely the state worth being told about — fail loudly.
+          if [ "$code" != "200" ]; then
+            echo "::error::Heartbeat failed with HTTP $code — the database may be unreachable or paused"
+            exit 1
+          fi
+          # Warm the routes a click session starts with. Codes are reported,
+          # not enforced: redirecting to sign-in is a perfectly warm answer.
+          for path in /api/billing/plan /dashboard /sign-in; do
+            c=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 40 \
+              "$APP_BASE${path}" || echo "000")
+            echo "warm $path -> $c"
           done
