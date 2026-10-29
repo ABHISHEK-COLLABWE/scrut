@@ -59,8 +59,9 @@ export async function POST(req: Request) {
   }
 
   // The row may not exist yet — a visitor can upgrade before ever scanning.
-  await ensureUser();
-  const user = await prisma.user.findUnique({
+  // One DB round trip in the common case: most callers already have a row, so
+  // Clerk's profile mirror (a network call) only runs when one must be born.
+  let user = await prisma.user.findUnique({
     where: { clerkId: ownerId },
     select: {
       clerkId: true,
@@ -73,6 +74,22 @@ export async function POST(req: Request) {
       planRenewsAt: true,
     },
   });
+  if (!user) {
+    await ensureUser();
+    user = await prisma.user.findUnique({
+      where: { clerkId: ownerId },
+      select: {
+        clerkId: true,
+        email: true,
+        firstName: true,
+        lastName: true,
+        dodoCustomerId: true,
+        plan: true,
+        planStatus: true,
+        planRenewsAt: true,
+      },
+    });
+  }
   if (!user) {
     return NextResponse.json(
       { error: "account_missing", message: "Could not load your account. Try again." },
@@ -106,15 +123,20 @@ export async function POST(req: Request) {
         metadata: { clerk_user_id: user.clerkId, interval },
       });
       // First writer wins: a concurrent checkout may have linked already.
-      await prisma.user.updateMany({
+      // The conditional update returns whether it wrote — in the common case
+      // no second read is needed to know the id we just recorded.
+      const linked = await prisma.user.updateMany({
         where: { clerkId: user.clerkId, dodoCustomerId: null },
         data: { dodoCustomerId: customer.customer_id },
       });
-      const linked = await prisma.user.findUnique({
-        where: { clerkId: user.clerkId },
-        select: { dodoCustomerId: true },
-      });
-      return linked?.dodoCustomerId ?? customer.customer_id;
+      if (linked.count === 0) {
+        const row = await prisma.user.findUnique({
+          where: { clerkId: user.clerkId },
+          select: { dodoCustomerId: true },
+        });
+        return row?.dodoCustomerId ?? customer.customer_id;
+      }
+      return customer.customer_id;
     } catch (err) {
       console.warn("[billing] could not pre-create Dodo customer", err);
       return null;

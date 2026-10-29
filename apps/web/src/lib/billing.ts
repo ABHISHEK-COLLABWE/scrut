@@ -35,6 +35,12 @@ export function billingClient(): DodoPayments | null {
       process.env.DODO_PAYMENTS_ENVIRONMENT?.trim() === "live_mode"
         ? "live_mode"
         : "test_mode",
+    // Bound network behavior: the SDK's defaults (2 retries, effectively
+    // unbounded timeout) mean a hung Dodo call could pin a serverless request
+    // — and its caller waiting on 'Opening checkout…' — for minutes. One
+    // fast retry and a 20s ceiling fail the click into actionable UI instead.
+    maxRetries: 1,
+    timeout: 20_000,
   });
   return cached;
 }

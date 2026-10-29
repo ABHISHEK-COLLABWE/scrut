@@ -16,6 +16,14 @@ import type { BillingInterval } from "@/lib/pricing";
  *
  * The plan is read after mount rather than during the render: the landing is
  * prerendered, and asking the server about this visitor would make it dynamic.
+ *
+ * Speed rule: the button is never a dead placeholder while state resolves.
+ * The plan read (and Clerk's JS boot) can easily take a second on a cold day;
+ * a disabled button in that window reads as "broken — try clicking again".
+ * So the button is active from the first paint and corrects itself later:
+ * a subscriber who clicks before the plan read lands gets the route's 409
+ * "already Pro" redirect to the dashboard, and a signed-out click gets 401
+ * and is routed to sign-in with the page carried along.
  */
 export default function UpgradeButton({ interval }: { interval: BillingInterval }) {
   const { isLoaded, isSignedIn } = useAuth();
@@ -48,26 +56,6 @@ export default function UpgradeButton({ interval }: { interval: BillingInterval 
     );
   }
 
-  // Same label while the plan is unknown: a subscriber's card must not read
-  // "Upgrade" for the round-trip it takes to learn they already pay.
-  if (!isLoaded || (isSignedIn && isPro === null)) {
-    return (
-      <button type="button" className="lf-btn lf-btn-dark w-full" disabled>
-        {label}
-      </button>
-    );
-  }
-
-  if (!isSignedIn) {
-    return (
-      <SignInButton forceRedirectUrl="/#pricing">
-        <span className="lf-btn lf-btn-dark w-full cursor-pointer">
-          {label}
-        </span>
-      </SignInButton>
-    );
-  }
-
   async function startCheckout() {
     setPending(true);
     setError(null);
@@ -85,6 +73,14 @@ export default function UpgradeButton({ interval }: { interval: BillingInterval 
         window.location.assign(data.url ?? "/dashboard");
         return;
       }
+      // The endpoint owns account identity; an unauthenticated call means the
+      // visitor is actually signed out (Clerk state had not resolved yet).
+      // Route them to sign-in and bring them straight back here.
+      if (res.status === 401) {
+        const here = `${window.location.pathname}${window.location.hash}`;
+        window.location.assign(`/sign-in?redirect_url=${encodeURIComponent(here)}`);
+        return;
+      }
       if (!res.ok || !data.url) {
         setError(data.message ?? "Could not start checkout. Try again.");
         setPending(false);
@@ -99,11 +95,27 @@ export default function UpgradeButton({ interval }: { interval: BillingInterval 
     }
   }
 
+  if (isLoaded && !isSignedIn) {
+    return (
+      <SignInButton forceRedirectUrl="/#pricing">
+        <span className="lf-btn lf-btn-dark w-full cursor-pointer">
+          {label}
+        </span>
+      </SignInButton>
+    );
+  }
+
   return (
     <div>
       <button
         type="button"
-        onClick={startCheckout}
+        onClick={() => {
+          // Clerk has not finished booting — the click cannot be served yet,
+          // but this window is under a second in production. Never left
+          // disabled long enough to read as broken.
+          if (!isLoaded) return;
+          startCheckout();
+        }}
         disabled={pending}
         className="lf-btn lf-btn-dark w-full disabled:cursor-wait disabled:opacity-70"
       >
