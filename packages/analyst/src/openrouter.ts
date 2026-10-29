@@ -20,11 +20,20 @@ const API_URL = "https://openrouter.ai/api/v1/chat/completions";
  */
 export const DEFAULT_MODEL_CHAIN = [
   // Verified against the live catalogue and a real structured completion
-  // (json_schema, reasoning off): 200 in ~5s. deepseek-v4-flash:free was retired
-  // from the free tier (404: "unavailable for free") and is deliberately not
-  // listed — a dead first entry burns one attempt of every chain on every scan.
-  "nvidia/nemotron-3-super-120b-a12b:free", // 262k ctx, structured + json
+  // (json_schema, reasoning off): 200 in ~5s. Two former leads were retired out
+  // from under this chain — deepseek-v4-flash:free (404: "unavailable for free")
+  // and nvidia/nemotron-3-super-120b-a12b:free (gone from the catalogue entirely,
+  // Oct 2026, caught by the `npm run verify:ai` gate) — so neither is listed: a
+  // dead first entry burns one attempt of every chain on every scan. The lead is
+  // the id this chain already vouched for; the backstop is the structured sibling
+  // from the same release. Both advertise response_format, which is what the
+  // model survey requires, and carry no expiry in the catalogue. The
+  // higher-scored but unstructured 1M-ctx ids (inkling, nemotron-3-ultra) stay
+  // off: JSON discipline then rests on the prompt alone, which the survey calls
+  // "workable, but not a model we choose deliberately" — the discovered pool
+  // applies the same bar before they are ever picked.
   "google/gemma-4-31b-it:free", // 262k ctx, highest measured coding score in the pool
+  "google/gemma-4-26b-a4b-it:free", // 262k ctx, response_format; separate id, separate quota
   "openrouter/free", // router that picks a free model for us
 ];
 
