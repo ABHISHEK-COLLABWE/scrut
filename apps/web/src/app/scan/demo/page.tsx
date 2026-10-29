@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import JsonLd from "@/components/JsonLd";
 import DemoScan from "./DemoScan";
 import {
-  OG_IMAGE,
   breadcrumbNode,
   graph,
+  pageMetadata,
   webPageNode,
 } from "@/lib/seo";
 
@@ -12,26 +12,11 @@ const TITLE = "Live scan report — Secura";
 const DESCRIPTION =
   "See exactly what Secura returns: every finding, the evidence behind it, and a fix prompt you can paste into your codebase.";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
+  path: "/scan/demo",
   title: TITLE,
   description: DESCRIPTION,
-  alternates: { canonical: "/scan/demo" },
-  openGraph: {
-    type: "website",
-    siteName: "Secura",
-    locale: "en_US",
-    title: TITLE,
-    description: DESCRIPTION,
-    url: "/scan/demo",
-    images: [OG_IMAGE],
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: TITLE,
-    description: DESCRIPTION,
-    images: [OG_IMAGE.url],
-  },
-};
+});
 
 const DEMO_GRAPH = graph(
   webPageNode({

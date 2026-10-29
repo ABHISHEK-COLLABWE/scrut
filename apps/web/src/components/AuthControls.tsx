@@ -18,7 +18,7 @@ import { SignInButton, SignUpButton, UserButton, useAuth } from "@clerk/nextjs";
  * carries sign-out with it — there is no separate sign-out link to duplicate.
  */
 const BTN_SHAPE =
-  "inline-flex items-center justify-center rounded-[10px] px-5 py-2.5 font-display text-[14px] font-semibold";
+  "inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-[10px] px-4 py-2.5 font-display text-[14px] font-semibold sm:px-5";
 
 const BTN = `${BTN_SHAPE} cursor-pointer bg-[#171717] text-white transition-colors hover:bg-[#2A2A2A]`;
 

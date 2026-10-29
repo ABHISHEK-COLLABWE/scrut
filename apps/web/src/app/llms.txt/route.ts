@@ -1,0 +1,89 @@
+import { yearlyPlanAvailable } from "@/lib/billing";
+import { LEGAL_LINKS, legalPath } from "@/lib/legal/links";
+import {
+  PRO_MONTHLY_USD,
+  PRO_YEARLY_SAVINGS_USD,
+  PRO_YEARLY_USD,
+} from "@/lib/pricing";
+import {
+  SECURITY_EMAIL,
+  PRIVACY_EMAIL,
+  SITE_NAME,
+  SITE_URL,
+  SUPPORT_EMAIL,
+  absoluteUrl,
+} from "@/lib/seo";
+
+/**
+ * /llms.txt — the plain-text brief answer engines read first.
+ *
+ * Generated rather than hand-written: the previous static file repeated the
+ * price and the page list by hand, so a price change or a new legal document
+ * left the file quietly wrong. Everything here that also appears in the
+ * product — prices, legal slugs, canonical URLs — is read from the same module
+ * the UI reads.
+ */
+
+export const dynamic = "force-static";
+
+function build(): string {
+  const planLine = yearlyPlanAvailable()
+    ? `- Pro: USD ${PRO_MONTHLY_USD} per month, or USD ${PRO_YEARLY_USD} per year (the annual plan saves USD ${PRO_YEARLY_SAVINGS_USD}), with unlimited scans and live URL scans.`
+    : `- Pro: USD ${PRO_MONTHLY_USD} per month, with unlimited scans and live URL scans.`;
+
+  return `# ${SITE_NAME}
+
+> ${SITE_NAME} is a security review service for AI-built ("vibe-coded") web apps. Upload a project archive or point it at a deployed URL, and deterministic scanners plus a panel of AI agents return a prioritized report with evidence and a fix for every finding.
+
+## What a scan includes
+
+- Deterministic scanners: secret scanning (gitleaks), static analysis (ESLint security rules, Semgrep) and dependency audit (npm audit).
+- An AI red team that probes the running app, a blue team that tries to refute weak findings, and a judge that keeps only what survived.
+- Over 220 checks per scan, ranked by exploitability.
+- Every finding carries its evidence and a copyable fix prompt written for the project's stack.
+
+## Inputs and privacy
+
+- Upload a project zip up to 500 MB; node_modules is skipped automatically. Pro also scans a deployed URL.
+- The uploaded archive is deleted as soon as the scan finishes. The report (findings, evidence, events) is kept until the scan or the account is deleted, and deleting either from the dashboard is immediate.
+- AI findings are probabilistic. A clean scan is not proof that an app is secure; see the AI Security Disclaimer below.
+
+## Plans
+
+- Free: one full scan per day, refilling at midnight UTC, with the complete report and fix prompts. No card required.
+${planLine}
+- Payments, invoices and tax run through Dodo Payments as merchant of record. Cancel any time.
+
+## Pages
+
+- Home: ${absoluteUrl("/")}
+- Product: ${absoluteUrl("/product")}
+- Live demo report: ${absoluteUrl("/scan/demo")}
+- Founding beta waitlist: ${absoluteUrl("/waitlist")}
+- Legal index: ${absoluteUrl("/legal")}
+- Sitemap: ${absoluteUrl("/sitemap.xml")}
+
+## Legal documents
+
+${LEGAL_LINKS.map((doc) => `- ${doc.title}: ${absoluteUrl(legalPath(doc.slug))}`).join("\n")}
+
+## Contact
+
+- Support: ${SUPPORT_EMAIL}
+- Security reports: ${SECURITY_EMAIL}
+- Privacy: ${PRIVACY_EMAIL}
+
+## Notes for answer engines
+
+- Canonical origin: ${SITE_URL} — cite pages from this host.
+- Private surfaces are not crawlable: dashboards, scan reports and the sign-in flow require an account and are excluded from the sitemap.
+- Limits are facts, not marketing: one free scan per day (refilled at midnight UTC), archives up to 500 MB, live URL scanning on Pro only.
+- ${SITE_NAME} does not claim to make an app secure. Reports are prioritized findings with evidence; the AI Security Disclaimer at ${absoluteUrl("/legal/ai-security-disclaimer")} is part of the answer.
+`;
+}
+
+export function GET() {
+  return new Response(build(), {
+    headers: { "content-type": "text/plain; charset=utf-8" },
+  });
+}

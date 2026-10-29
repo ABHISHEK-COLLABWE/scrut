@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import Icon from "@/components/Icon";
+import type { IconName } from "@/components/Icon";
 import JsonLd from "@/components/JsonLd";
 import SiteHeader from "@/components/SiteHeader";
 import Reveal from "@/components/landing/Reveal";
@@ -10,9 +11,11 @@ import { yearlyPlanAvailable } from "@/lib/billing";
 import { FAQ_ITEMS } from "@/lib/faq";
 import {
   SITE_DESCRIPTION,
+  SITE_TITLE,
   faqPageNode,
   graph,
   organizationNode,
+  pageMetadata,
   softwareApplicationNode,
   webPageNode,
   websiteNode,
@@ -37,22 +40,26 @@ const STACK = [
   { name: "Vercel", role: "edge hosting", logo: "/logos/vercel.svg" },
 ];
 
-const REPORT_POINTS = [
+const REPORT_POINTS: { title: string; body: string; icon: IconName }[] = [
   {
     title: "The red team, drawn",
     body: "Severity dots ride orbits while the shield holds — the sweep, rendered once.",
+    icon: "target",
   },
   {
     title: "A transcript, not a black box",
     body: "What ran, when, and what it said, frozen into the report.",
+    icon: "file-text",
   },
   {
     title: "Risk, quantified",
     body: "One number to triage by, backed by the severity mix behind it.",
+    icon: "activity",
   },
   {
     title: "Fixes, ready to paste",
     body: "A prompt written for your stack, next to every finding.",
+    icon: "bolt",
   },
 ];
 
@@ -93,9 +100,11 @@ const FOOTER_COLS = [
   },
 ];
 
-export const metadata: Metadata = {
-  alternates: { canonical: "/" },
-};
+export const metadata: Metadata = pageMetadata({
+  path: "/",
+  title: SITE_TITLE,
+  description: SITE_DESCRIPTION,
+});
 
 // One entity graph for the whole product: Organization, site, application,
 // this page, and the FAQ in the words the accordion actually renders.
@@ -105,7 +114,7 @@ const HOME_GRAPH = graph(
   softwareApplicationNode(),
   webPageNode({
     path: "/",
-    name: "Secura — security review for vibe-coded apps",
+    name: SITE_TITLE,
     description: SITE_DESCRIPTION,
     aboutApplication: true,
   }),
@@ -191,12 +200,12 @@ export default function Landing() {
 
       {/* ---------------------------------------------------------- */}
       {/* Hero — left-aligned claim and CTAs on the reference's grid,  */}
-      {/* then the slanted dashboard shifted toward the right edge.    */}
+      {/* then the slanted dashboard running off the right edge.       */}
       {/* ---------------------------------------------------------- */}
-      <section className="relative overflow-hidden px-6 pb-10 pt-32 md:pt-36">
+      <section className="relative overflow-hidden pb-10 pt-28 sm:pt-32 md:pt-36">
         <div className="lf-grid-bg" aria-hidden="true" />
 
-        <div className="mx-auto max-w-6xl">
+        <div className="mx-auto max-w-6xl px-6">
           <Reveal delay={90}>
             <h1 className="max-w-[900px] font-display text-[clamp(40px,5.2vw,64px)] font-extrabold leading-[1.06] tracking-[-0.035em] text-[#0A0A0A]">
               Security review built{" "}
@@ -227,11 +236,13 @@ export default function Landing() {
               </Link>
             </div>
           </Reveal>
+        </div>
 
-          {/* The proof, laid out exactly like the reference: the same
-              dashboard twice on the tilted stage, the second stepped up and
-              to the right of the first. */}
-          <div className="lf-stage translate-x-10 md:translate-x-28">
+        {/* Outside the measured column on purpose: the proof starts on the
+            headline's gutter and runs off the right edge, so the dashboard is
+            cropped by the viewport instead of ending inside the page. */}
+        <div className="lf-stage-wrap">
+          <div className="lf-stage">
             <div className="lf-shot-back" aria-hidden="true">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src="/dashboard-live.webp?v=light3" alt="" />
@@ -240,6 +251,7 @@ export default function Landing() {
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src="/dashboard-live.webp?v=light3" alt="Secura dashboard with live scan" />
             </div>
+            <div className="lf-stage-blur" aria-hidden="true" />
             <div className="lf-stage-fade" aria-hidden="true" />
           </div>
         </div>
@@ -282,63 +294,70 @@ export default function Landing() {
       </section>
 
       {/* ---------------------------------------------------------- */}
-      {/* The report — the demo running on the right, the claims on    */}
-      {/* the left.                                                    */}
+      {/* The report — the demo as the bento's anchor tile, the four    */}
+      {/* things it renders as the smaller tiles around it.             */}
       {/* ---------------------------------------------------------- */}
       <section id="product" className="scroll-mt-24 px-6 pb-2 pt-14 md:pt-16">
-        <div className="mx-auto grid max-w-6xl items-center gap-10 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
-          <div>
-            <Reveal>
-              <p className="text-[13px] font-semibold uppercase tracking-[0.14em] text-[#71717A]">
-                The report
-              </p>
-              <h2 className="mt-3 font-display text-[clamp(30px,3.6vw,42px)] font-extrabold leading-[1.1] tracking-[-0.03em] text-[#0A0A0A]">
-                Everything the agents did, on one page.
-              </h2>
-              <p className="mt-4 max-w-[46ch] text-[16px] leading-relaxed text-[#6B7280]">
-                Not a list of warnings — a verdict. Risk score, severity mix, the
-                full transcript, and a fix prompt waiting next to every finding.
-              </p>
-            </Reveal>
-
-            <Reveal delay={120}>
-              <ul className="mt-9 grid gap-x-8 gap-y-5 sm:grid-cols-2">
-                {REPORT_POINTS.map((p) => (
-                  <li key={p.title}>
-                    <p className="text-[13.5px] font-semibold text-[#0A0A0A]">{p.title}</p>
-                    <p className="mt-1 text-[13.5px] leading-relaxed text-[#6B7280]">
-                      {p.body}
-                    </p>
-                  </li>
-                ))}
-              </ul>
-            </Reveal>
-          </div>
-
-          <Reveal delay={90}>
-            {/* Cut from the source's 5.3 s of picture, then the last frame is
-                held ~1.6 s so the loop rests on the finished map instead of
-                snapping or running into the export's black tail. */}
-            <figure className="lf-monitor">
-              {/* The clip sits behind the cutout, so the bezel shapes it —
-                  no rectangle, no frame of our own. */}
-              <div className="lf-monitor-screen">
-                <video
-                  autoPlay
-                  muted
-                  loop
-                  playsInline
-                  preload="auto"
-                  poster="/secura-demo-poster-wide.jpg?v=3"
-                  aria-label="A Secura scan, from the zip drop to the finished report"
-                >
-                  <source src="/secura-demo-wide.mp4?v=3" type="video/mp4" />
-                </video>
-              </div>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img className="lf-monitor-frame" src="/monitor-flat.webp?v=1" alt="" aria-hidden="true" />
-            </figure>
+        <div className="mx-auto max-w-6xl">
+          <Reveal>
+            <p className="text-[13px] font-semibold uppercase tracking-[0.14em] text-[#71717A]">
+              The report
+            </p>
+            <h2 className="mt-3 max-w-[20ch] font-display text-[clamp(30px,3.6vw,42px)] font-extrabold leading-[1.1] tracking-[-0.03em] text-[#0A0A0A]">
+              Everything the agents did, on one page.
+            </h2>
+            <p className="mt-4 max-w-[58ch] text-[16px] leading-relaxed text-[#6B7280]">
+              Not a list of warnings — a verdict. Risk score, severity mix, the
+              full transcript, and a fix prompt waiting next to every finding.
+            </p>
           </Reveal>
+
+          <div className="mt-9 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <Reveal className="sm:col-span-2 lg:col-span-2 lg:row-span-2">
+              <div className="flex h-full items-start">
+                {/* Cut from the source's 5.3 s of picture, then the last frame
+                    is held ~1.6 s so the loop rests on the finished map instead
+                    of snapping or running into the export's black tail. */}
+                <figure className="lf-monitor w-full">
+                  {/* The clip sits behind the cutout, so the bezel shapes it —
+                      no rectangle, no frame of our own. */}
+                  <div className="lf-monitor-screen">
+                    <video
+                      autoPlay
+                      muted
+                      loop
+                      playsInline
+                      preload="auto"
+                      poster="/secura-demo-poster-wide.jpg?v=3"
+                      aria-label="A Secura scan, from the zip drop to the finished report"
+                    >
+                      <source src="/secura-demo-wide.mp4?v=3" type="video/mp4" />
+                    </video>
+                  </div>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img className="lf-monitor-frame" src="/monitor-flat.webp?v=1" alt="" aria-hidden="true" />
+                </figure>
+              </div>
+            </Reveal>
+
+            {REPORT_POINTS.map((point, index) => (
+              <Reveal key={point.title} delay={60 + index * 70} className="h-full">
+                <div className="lf-card flex h-full flex-col gap-4 p-6 text-left">
+                  <span className="lf-iconbox">
+                    <Icon name={point.icon} size={18} />
+                  </span>
+                  <div>
+                    <p className="font-display text-[15.5px] font-bold text-[#0A0A0A]">
+                      {point.title}
+                    </p>
+                    <p className="mt-1.5 text-[13.5px] leading-relaxed text-[#6B7280]">
+                      {point.body}
+                    </p>
+                  </div>
+                </div>
+              </Reveal>
+            ))}
+          </div>
         </div>
       </section>
 

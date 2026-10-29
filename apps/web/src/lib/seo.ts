@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { LEGAL_PROFILE } from "@/lib/legal/profile";
 import { yearlyPlanAvailable } from "@/lib/billing";
 import {
@@ -18,6 +19,7 @@ import {
 
 export const SITE_URL = "https://securoapp.vercel.app";
 export const SITE_NAME = "Secura";
+export const SITE_TITLE = "Secura — security review for vibe-coded apps";
 export const SITE_DESCRIPTION =
   "Upload your AI-built project. Deterministic scanners and an AI red team find what the code generator left open — evidence and a fix for every finding.";
 export const GITHUB_URL =
@@ -30,13 +32,61 @@ export const PRIVACY_EMAIL = LEGAL_PROFILE.privacyEmail;
 export const absoluteUrl = (path = "/") =>
   new URL(path, `${SITE_URL}/`).toString();
 
-/** The one social card the site uses, composed from the landing hero. */
+/**
+ * The one social card the site uses, composed from the landing hero.
+ *
+ * JPEG, not the WebP the page itself would prefer: X, LinkedIn, Slack and
+ * iMessage all refuse WebP for unfurls, so a WebP card renders as a bare link
+ * everywhere it matters. The 98 KB JPEG is the price of the preview appearing.
+ */
 export const OG_IMAGE = {
-  url: "/og.webp",
+  url: "/og.jpg",
+  type: "image/jpeg",
   width: 1200,
   height: 630,
   alt: "Secura — security review built for the way you vibe-code",
 };
+
+/**
+ * The metadata every public page shares: one canonical, one social card, and
+ * the same OG/Twitter block everywhere.
+ *
+ * Written once because the pages had drifted — /waitlist was missing
+ * `og:locale` and hardcoded absolute URLs, which is what happens when six
+ * files each retype the same six fields.
+ */
+export function pageMetadata({
+  path,
+  title,
+  description,
+  openGraphType = "website",
+}: {
+  path: string;
+  title: string;
+  description: string;
+  openGraphType?: "website" | "article";
+}): Metadata {
+  return {
+    title,
+    description,
+    alternates: { canonical: path },
+    openGraph: {
+      type: openGraphType,
+      siteName: SITE_NAME,
+      locale: "en_US",
+      title,
+      description,
+      url: path,
+      images: [OG_IMAGE],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title,
+      description,
+      images: [OG_IMAGE.url],
+    },
+  };
+}
 
 const ORGANIZATION_ID = `${SITE_URL}/#organization`;
 const WEBSITE_ID = `${SITE_URL}/#website`;
@@ -112,7 +162,7 @@ export function softwareApplicationNode(): Node {
       {
         "@type": "Offer",
         name: "Free",
-        price: "0",
+        price: 0,
         priceCurrency: "USD",
         description:
           "One full scan per day with the complete report and fix prompts.",
@@ -120,13 +170,13 @@ export function softwareApplicationNode(): Node {
       {
         "@type": "Offer",
         name: "Pro — monthly",
-        price: String(PRO_MONTHLY_USD),
+        price: PRO_MONTHLY_USD,
         priceCurrency: "USD",
         description:
           "Unlimited scans and live URL scans, billed monthly. Cancel any time.",
         priceSpecification: {
           "@type": "UnitPriceSpecification",
-          price: String(PRO_MONTHLY_USD),
+          price: PRO_MONTHLY_USD,
           priceCurrency: "USD",
           billingDuration: "P1M",
         },
@@ -139,12 +189,12 @@ export function softwareApplicationNode(): Node {
             {
               "@type": "Offer" as const,
               name: "Pro — annual",
-              price: String(PRO_YEARLY_USD),
+              price: PRO_YEARLY_USD,
               priceCurrency: "USD",
               description: `Unlimited scans and live URL scans, billed yearly. Saves $${PRO_YEARLY_SAVINGS_USD} against monthly. Cancel any time.`,
               priceSpecification: {
                 "@type": "UnitPriceSpecification" as const,
-                price: String(PRO_YEARLY_USD),
+                price: PRO_YEARLY_USD,
                 priceCurrency: "USD",
                 billingDuration: "P1Y",
               },

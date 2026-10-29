@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { prisma } from "@vibesec/db";
 import BrandMark from "@/components/BrandMark";
+import JsonLd from "@/components/JsonLd";
 import WaitlistHero from "@/components/waitlist/WaitlistHero";
+import { breadcrumbNode, graph, pageMetadata, webPageNode } from "@/lib/seo";
 
 /**
  * A one-page waitlist, not a second landing page. The page is a single
@@ -18,35 +20,28 @@ import WaitlistHero from "@/components/waitlist/WaitlistHero";
 // and the POST response still hands back the exact place in line.
 export const revalidate = 60;
 
-export const metadata: Metadata = {
-  title: "Secura founding beta — Pro free for the whole beta",
-  description:
-    "Join the founding beta: Pro free while it runs. Secura attacks the app you just built and returns the leaked keys, auth holes and injection bugs an attacker would find first — each with a fix.",
-  alternates: { canonical: "https://securoapp.vercel.app/waitlist" },
-  openGraph: {
-    title: "Secura founding beta — Pro free for the whole beta",
-    description:
-      "Security review for the app you just built. Join the founding beta — Pro free while it runs.",
-    url: "https://securoapp.vercel.app/waitlist",
-    siteName: "Secura",
-    type: "website",
-    images: [
-      {
-        url: "https://securoapp.vercel.app/og.webp",
-        width: 1200,
-        height: 630,
-        alt: "Secura — security review built for the way you vibe-code",
-      },
-    ],
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: "Secura founding beta — Pro free for the whole beta",
-    description:
-      "Security review for the app you just built. Join the founding beta — Pro free while it runs.",
-    images: ["https://securoapp.vercel.app/og.webp"],
-  },
-};
+const TITLE = "Secura founding beta — Pro free for the whole beta";
+const DESCRIPTION =
+  "Join the founding beta: Pro free while it runs. Secura attacks the app you just built and returns the leaked keys, auth holes and injection bugs an attacker would find first — each with a fix.";
+
+export const metadata: Metadata = pageMetadata({
+  path: "/waitlist",
+  title: TITLE,
+  description: DESCRIPTION,
+});
+
+const WAITLIST_GRAPH = graph(
+  webPageNode({
+    path: "/waitlist",
+    name: TITLE,
+    description: DESCRIPTION,
+    aboutApplication: true,
+  }),
+  breadcrumbNode([
+    { name: "Home", path: "/" },
+    { name: "Founding beta", path: "/waitlist" },
+  ])
+);
 
 /** The real next place in line; a DB blip must not take the page down. */
 async function nextInLine(): Promise<number> {
@@ -62,6 +57,7 @@ export default async function WaitlistPage() {
 
   return (
     <div className="landing flex min-h-svh flex-col bg-white">
+      <JsonLd data={WAITLIST_GRAPH} />
       <header className="px-6">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between">
           <Link

@@ -5,9 +5,9 @@ import JsonLd from "@/components/JsonLd";
 import SiteHeader from "@/components/SiteHeader";
 import SiteFooter from "@/components/SiteFooter";
 import {
-  OG_IMAGE,
   breadcrumbNode,
   graph,
+  pageMetadata,
   webPageNode,
 } from "@/lib/seo";
 
@@ -23,26 +23,11 @@ const TITLE = "Security scanning for AI-built apps — Secura";
 const DESCRIPTION =
   "Upload a project up to 500 MB or scan a live URL. Secura runs secret, static-analysis and dependency scanners plus an AI red team, and returns a ranked report with a fix for every finding.";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
+  path: "/product",
   title: TITLE,
   description: DESCRIPTION,
-  alternates: { canonical: "/product" },
-  openGraph: {
-    type: "website",
-    siteName: "Secura",
-    locale: "en_US",
-    title: TITLE,
-    description: DESCRIPTION,
-    url: "/product",
-    images: [OG_IMAGE],
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: TITLE,
-    description: DESCRIPTION,
-    images: [OG_IMAGE.url],
-  },
-};
+});
 
 const STEPS = [
   {

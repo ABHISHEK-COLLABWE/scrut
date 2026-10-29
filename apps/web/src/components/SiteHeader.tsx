@@ -1,6 +1,7 @@
 import Link from "next/link";
 import BrandMark from "./BrandMark";
 import AuthControls from "./AuthControls";
+import MobileNav from "./MobileNav";
 
 /**
  * The site navbar, shared by the public pages. Never sticky: it scrolls away
@@ -35,15 +36,17 @@ export default function SiteHeader({
 }) {
   const items = minimal ? [] : (nav ?? NAV);
   return (
-    <header className={overlay ? "absolute inset-x-0 top-0 z-20" : "border-b border-[#E8EBF2] bg-white"}>
+    <header className={overlay ? "absolute inset-x-0 top-0 z-20" : "relative z-30 border-b border-[#E8EBF2] bg-white"}>
       {/* Full-bleed: the brand presses the left viewport edge and the scan
           button the right, so the row reads end to end at any width. */}
       <div
-        className={`flex h-16 items-center gap-8 px-6 ${items.length === 0 ? "justify-between" : ""}`}
+        className={`flex h-16 items-center gap-4 px-6 sm:gap-8 ${items.length === 0 ? "justify-between" : ""}`}
       >
         <Link href="/" className="flex items-center gap-2.5 text-[#0A0A0A]" aria-label="Secura home">
           <BrandMark size={20} />
-          <span className="font-display text-[15px] font-semibold tracking-[0.18em]">
+          {/* Below ~360px the wordmark and the two account buttons cannot
+              share the row; the mark alone still identifies the site. */}
+          <span className="hidden font-display text-[15px] font-semibold tracking-[0.18em] min-[360px]:inline">
             SECURA
           </span>
         </Link>
@@ -62,9 +65,13 @@ export default function SiteHeader({
           </nav>
         )}
 
-        {/* Sign-in/sign-up when signed out, the avatar's account menu when
-            signed in. With the CTA gone there is room for both at 390px. */}
-        <AuthControls />
+        {/* On phones the account controls keep to the right edge and the
+            burger opens the links the nav has no room for; from md up the
+            nav's ml-auto does the pushing instead. */}
+        <div className={`flex items-center gap-2 ${items.length === 0 ? "" : "ml-auto md:ml-0"}`}>
+          <AuthControls />
+          <MobileNav items={items} />
+        </div>
       </div>
     </header>
   );

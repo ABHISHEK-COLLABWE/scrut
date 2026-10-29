@@ -4,31 +4,16 @@ import JsonLd from "@/components/JsonLd";
 import LegalShell from "@/components/LegalShell";
 import { LEGAL_LINKS, legalPath } from "@/lib/legal/links";
 import { LEGAL_PROFILE } from "@/lib/legal/profile";
-import { OG_IMAGE, breadcrumbNode, graph, webPageNode } from "@/lib/seo";
+import { breadcrumbNode, graph, pageMetadata, webPageNode } from "@/lib/seo";
 
 const DESCRIPTION =
   "Privacy, terms, billing, AI processing, security and enterprise documents for Secura.";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
+  path: "/legal",
   title: "Legal — Secura",
   description: DESCRIPTION,
-  alternates: { canonical: "/legal" },
-  openGraph: {
-    type: "website",
-    siteName: "Secura",
-    locale: "en_US",
-    title: "Legal — Secura",
-    description: DESCRIPTION,
-    url: "/legal",
-    images: [OG_IMAGE],
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: "Legal — Secura",
-    description: DESCRIPTION,
-    images: [OG_IMAGE.url],
-  },
-};
+});
 
 const LEGAL_GRAPH = graph(
   webPageNode({

@@ -7,10 +7,10 @@ import { getLegalDocument } from "@/lib/legal/content";
 import { LEGAL_LINKS } from "@/lib/legal/links";
 import { LEGAL_PROFILE } from "@/lib/legal/profile";
 import {
-  OG_IMAGE,
   breadcrumbNode,
   graph,
   legalModifiedIso,
+  pageMetadata,
   webPageNode,
 } from "@/lib/seo";
 
@@ -27,26 +27,12 @@ export async function generateMetadata({
   const doc = getLegalDocument(slug);
   if (!doc) return { title: "Not found — Secura" };
   const title = `${doc.title} — Secura`;
-  return {
+  return pageMetadata({
+    path: `/legal/${doc.slug}`,
     title,
     description: doc.short,
-    alternates: { canonical: `/legal/${doc.slug}` },
-    openGraph: {
-      type: "article",
-      siteName: "Secura",
-      locale: "en_US",
-      title,
-      description: doc.short,
-      url: `/legal/${doc.slug}`,
-      images: [OG_IMAGE],
-    },
-    twitter: {
-      card: "summary_large_image",
-      title,
-      description: doc.short,
-      images: [OG_IMAGE.url],
-    },
-  };
+    openGraphType: "article",
+  });
 }
 
 export default async function LegalDocumentPage({

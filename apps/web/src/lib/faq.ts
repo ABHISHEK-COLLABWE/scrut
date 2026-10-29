@@ -11,7 +11,7 @@ export const FAQ_ITEMS = [
   },
   {
     q: "Is my code stored anywhere?",
-    a: "Uploads travel encrypted and live only for the length of the retention window, after which they are deleted automatically. You can delete a scan and its artefacts at any time from the dashboard — deletion is immediate and cascades to the report.",
+    a: "The archive is deleted as soon as the scan finishes — the report does not need it. What remains is the report itself: findings, evidence and events, which stay until you delete that scan or close your account. Deleting a scan or an individual finding from the dashboard is immediate.",
   },
   {
     q: "How is this different from a linter or GitHub Advanced Security?",

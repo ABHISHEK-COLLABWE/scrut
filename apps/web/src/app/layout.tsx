@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { ClerkProvider } from "@clerk/nextjs";
 import { JetBrains_Mono, Oxanium, Geist, Manrope, Inter } from "next/font/google";
 import "./globals.css";
-import { OG_IMAGE, SITE_DESCRIPTION, SITE_NAME, SITE_URL } from "@/lib/seo";
+import { OG_IMAGE, SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL } from "@/lib/seo";
 
 // The app's faces, read off the reference dashboard rather than guessed: Geist
 // for UI and body, Oxanium for app display. Both are used only behind the app
@@ -49,7 +49,7 @@ export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   // Pages already carry the "— Secura" suffix, so the template is a pass-through.
   title: {
-    default: "Secura — security review for vibe-coded apps",
+    default: SITE_TITLE,
     template: "%s",
   },
   description: SITE_DESCRIPTION,
@@ -86,14 +86,14 @@ export const metadata: Metadata = {
     type: "website",
     siteName: SITE_NAME,
     locale: "en_US",
-    title: "Secura — security review for vibe-coded apps",
+    title: SITE_TITLE,
     description: SITE_DESCRIPTION,
     url: "/",
     images: [OG_IMAGE],
   },
   twitter: {
     card: "summary_large_image",
-    title: "Secura — security review for vibe-coded apps",
+    title: SITE_TITLE,
     description: SITE_DESCRIPTION,
     images: [OG_IMAGE.url],
   },

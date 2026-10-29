@@ -713,11 +713,46 @@ main:not(.landing) .font-display {
    the dashboard is the proof — so each keeps its own card edge and only the
    stage floor fades them into the page. The outer wrapper carries the
    reference's 1200px perspective. */
+.lf-stage-wrap {
+  /* The copy column: 1152px centred, with the section's own 24px mobile
+     gutter. The stage starts on that gutter and never on the page edge. */
+  --lf-gutter: max(24px, calc((100% - 1152px) / 2));
+  --lf-bleed: clamp(24px, 5vw, 140px);
+  padding-left: var(--lf-gutter);
+  margin-top: clamp(44px, 6vw, 80px);
+}
 .lf-stage {
   position: relative;
-  margin-top: 80px;
-  height: clamp(320px, 44vw, 620px);
+  /* Wider than the page by design: the panel is cropped by the viewport
+     rather than ending inside the container, and the bleed grows with the
+     screen so a 1920px hero is not the 1440px one with margins added. */
+  width: calc(100% + var(--lf-bleed));
+  height: clamp(300px, 88vw, 360px);
   perspective: 1200px;
+}
+@media (max-width: 767px) {
+  /* The -20deg rotation swings the lower-left corner of the panel out past
+     its box, so a phone keeps a small left margin — enough to clear the
+     corner, small enough that the dashboard's main columns stay on screen. */
+  .lf-stage-wrap {
+    padding-left: calc(var(--lf-gutter) + 32px);
+    --lf-bleed: 44px;
+  }
+}
+@media (min-width: 768px) {
+  /* Nudged off the measured column so the panel reads as a separate plane
+     instead of starting on the headline's exact edge. */
+  .lf-stage-wrap {
+    padding-left: calc(var(--lf-gutter) + 24px);
+  }
+  .lf-stage {
+    height: clamp(360px, 52vw, 560px);
+  }
+}
+@media (min-width: 1024px) {
+  .lf-stage {
+    height: clamp(420px, 48vw, 820px);
+  }
 }
 .lf-shot-back,
 .lf-shot-front {
@@ -776,12 +811,40 @@ main:not(.landing) .font-display {
   );
   pointer-events: none;
 }
+/* On phones the clip is tight enough that a white floor dissolve hides the
+   rows the user actually reads. The panel keeps its content and softens into
+   a blur ramp instead: sharp where the numbers are, defocused at the cut. */
+.lf-stage-blur {
+  display: none;
+}
 @media (max-width: 767px) {
-  .lf-stage {
-    height: 320px;
+  .lf-stage-fade {
+    height: calc(8% + 28px);
+    bottom: -28px;
   }
-  .lf-btn-ghost {
-    padding-inline: 0;
+  .lf-stage-blur {
+    display: block;
+    position: absolute;
+    inset-inline: -10%;
+    bottom: 0;
+    height: 46%;
+    pointer-events: none;
+    backdrop-filter: blur(9px);
+    -webkit-backdrop-filter: blur(9px);
+    -webkit-mask-image: linear-gradient(
+      to top,
+      #000 0%,
+      rgba(0, 0, 0, 0.72) 38%,
+      rgba(0, 0, 0, 0.28) 68%,
+      transparent 100%
+    );
+    mask-image: linear-gradient(
+      to top,
+      #000 0%,
+      rgba(0, 0, 0, 0.72) 38%,
+      rgba(0, 0, 0, 0.28) 68%,
+      transparent 100%
+    );
   }
 }
 
