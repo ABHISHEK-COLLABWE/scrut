@@ -49,20 +49,35 @@ function badRequest(message: string, status = 400) {
 }
 
 /**
- * Is there room on the volume the database writes to?
+ * Is there room for this archive where the database itself lives?
  *
- * Applies to the row-stored fallback: Postgres TOASTs the blob *and* WALs the
- * change — demand real headroom, not the archive size. Under-filling is how a
- * single upload takes the whole instance down: Postgres starts answering every
- * query with 53100 "could not extend file ... No space left on device", and the
- * dev server dies with it. Measured, never guessed, and a failed measurement
- * means "assume there is room" — a missing statfs must not block real uploads.
- * A configured bucket skips the concern, but the check is cheap and the check
- * is skipped nowhere else, so it stays unconditional.
+ * The true volume behind this check is the storage the archive ends up on:
+ * a LOCAL Postgres data directory on this machine's disk — the disk that a
+ * dev server can actually fill up. On Vercel the check would be reading the function's
+ * own read-only task volume (`process.cwd()` on the deployment bundle) — a
+ * volume with intrinsically little free space and NO relation to where the
+ * blob actually goes (remote Supabase), so every small upload could 507 on
+ * a number measured where "the scanner" has no disk at all. Measured live:
+ * the gate blocked small uploads that the database had plenty of room for.
+ * On the serverless host the honest guard is the createScan catch below (a
+ * failed DB write answers NO_ROOM), so the statfs pre-check stays a local
+ * dev guard only.
+ *
+ * Postgres TOASTs the blob and WALs the change — demand real headroom, not
+ * the archive size. Under-filling is how a single upload takes the whole
+ * local instance down: Postgres starts answering every query with 53100
+ * "could not extend file ... No space left on device", and the dev server
+ * dies with it. Measured, never guessed, and a failed measurement means
+ * "assume there is room" — a missing statfs must not block real uploads.
+ * A configured bucket skips the concern, but the check is cheap and the
+ * check is skipped nowhere else (locally), so it stays unconditional there.
  */
 const STORAGE_HEADROOM = 64 * 1024 * 1024;
 
 async function hasRoomFor(bytes: number): Promise<boolean> {
+  // Serverless: the database is on another machine; its capacity is that
+  // platform's plan quota, not this filesystem's clipboard of free bytes.
+  if (process.env.VERCEL) return true;
   try {
     const { bavail, bsize } = await statfs(process.cwd());
     return Number(bavail) * Number(bsize) > bytes * 2 + STORAGE_HEADROOM;

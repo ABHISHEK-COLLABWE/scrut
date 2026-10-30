@@ -110,6 +110,25 @@ describe("archive wiring", () => {
     expect(route).toMatch(/503/);
   });
 
+  it("the disk-headroom pre-check is a LOCAL guard, not a serverless one", async () => {
+    // Measured live: the statfs gate read the function's own read-only task
+    // volume (process.cwd()) and 507'd small uploads the remote database had
+    // ample room for — the gate guarded a filesystem the archive never
+    // touches on Vercel. It must stay for local dev (a local Postgres data
+    // dir genuinely fills the machine's disk) and yield on the serverless
+    // host, where the failing-write catch below is the honest guard.
+    const route = await src("../apps/web/src/app/api/scans/route.ts");
+    const gate = route.slice(
+      route.indexOf("async function hasRoomFor"),
+      route.indexOf("const NO_ROOM")
+    );
+    expect(gate).toContain('if (process.env.VERCEL) return true;');
+    expect(gate).toContain("STORAGE_HEADROOM");
+    // The write keeps its own failure language: a rejected store still
+    // answers NO_ROOM, whatever volume rejected it.
+    expect(route).toContain("NO_ROOM, 507");
+  });
+
   it("has the column the code writes", async () => {
     const schema = await readFile(
       new URL("../packages/db/prisma/schema.prisma", import.meta.url),
