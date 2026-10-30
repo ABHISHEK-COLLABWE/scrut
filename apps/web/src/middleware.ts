@@ -21,7 +21,7 @@ const isProd = process.env.NODE_ENV === "production";
  * 401s, and `POST /api/billing/webhook` must stay reachable for Dodo's
  * signed deliveries.
  */
-const isProtectedRoute = createRouteMatcher(["/dashboard(.*)"]);
+const isProtectedRoute = createRouteMatcher([new RegExp("^/dashboard(?:/.*)?$")]);
 
 /**
  * Content-Security-Policy.
