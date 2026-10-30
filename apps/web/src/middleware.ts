@@ -1,7 +1,27 @@
 import { NextResponse } from "next/server";
-import { clerkMiddleware } from "@clerk/nextjs/server";
+import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 
 const isProd = process.env.NODE_ENV === "production";
+
+/**
+ * The signed-in surface of the app, enforced before anything streams.
+ *
+ * The dashboard previously called `auth.protect()` inside the page component —
+ * but its own `loading.tsx` (and the layout it wraps) flush a streaming shell
+ * first, so an anonymous request got the skeleton as a 200 with the redirect
+ * carried inline as a client-side directive: the shell was served to anyone
+ * asking, bots never followed it at all. The guard belongs where no bytes have
+ * streamed yet: here, where Clerk answers with a real redirect to the
+ * `/sign-in` catch-all (?redirect_url= carries the intended destination, so the
+ * sign-in drops the visitor right back where they clicked).
+ *
+ * Deliberately public: the landing and marketing pages, `/scan/demo` (the live
+ * demo is the product's front door), the design previews (fixture data only),
+ * the waitlist, and every API route — those handlers already fail closed with
+ * 401s, and `POST /api/billing/webhook` must stay reachable for Dodo's
+ * signed deliveries.
+ */
+const isProtectedRoute = createRouteMatcher(["/dashboard(.*)"]);
 
 /**
  * Content-Security-Policy.
@@ -85,12 +105,18 @@ function securityHeaders(res: NextResponse): NextResponse {
 }
 
 /**
- * Header middleware plus Clerk's request-context plumbing. Pages and the
- * expensive handlers are protected individually where they run (the dashboard
- * page and `POST /api/scans` call `auth.protect()`; every ownership decision
- * reads `getOwnerId()`, which fails closed).
+ * Header middleware plus Clerk's request-context plumbing. The gated pages
+ * redirect at the edge (above); the expensive handlers are protected where
+ * they run (every ownership decision reads `getOwnerId()`, which fails closed).
  */
-export default clerkMiddleware((_, req) => securityHeaders(NextResponse.next()));
+export default clerkMiddleware(async (auth, req) => {
+  if (isProtectedRoute(req)) {
+    // Signed-out visitors get the Clerk catch-all sign-in, carrying the URL
+    // they asked for; signed-in ones fall through to the headers below.
+    await auth.protect();
+  }
+  return securityHeaders(NextResponse.next());
+});
 
 export const config = {
   matcher: [

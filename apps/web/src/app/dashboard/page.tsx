@@ -18,8 +18,9 @@ export const dynamic = "force-dynamic";
 
 export default async function Dashboard() {
   // The dashboard is the signed-in surface: scans, findings and the paywall
-  // counter all key on the visitor's identity. A signed-out request is
-  // redirected to sign-in rather than shown an empty shell.
+  // counter all key on the visitor's identity. The middleware already
+  // redirects anonymous requests to the sign-in catch-all; this second check
+  // is a guard if that matcher ever drifts.
   await auth.protect();
 
   const ownerId = await getOwnerId();
