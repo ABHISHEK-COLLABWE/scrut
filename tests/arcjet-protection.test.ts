@@ -16,6 +16,7 @@ import {
   logDryRunResults,
   spoofedBotDenied,
   BOT_ALLOW,
+  PROMPT_INJECTION_MODE,
   SENSITIVE_INFO_TYPES,
   USER_SCANS_PER_HOUR,
   type ArcjetRuleStatus,
@@ -153,9 +154,9 @@ describe("route wiring", () => {
 });
 
 /**
- * The two DRY_RUN content observers can never deny, so without the logging
- * they would be pure theatre. These tests pin the telemetry and the deny
- * list's scope.
+ * The remaining DRY_RUN observer (sensitive info) can never deny, so without
+ * the logging it would be pure theatre. Prompt injection is enforced live —
+ * pinned by the posture test below and by the content-denial 400 mapping.
  */
 describe("dry-run content observers", () => {
   beforeEach(() => {
@@ -225,10 +226,18 @@ describe("posture with a key configured", () => {
       expect(status.enabled).toBe(true);
       expect(status.mode).toBe("LIVE");
       expect(status.rules).toContain("sensitive-info (dry-run)");
-      expect(status.rules).toContain("prompt-injection (dry-run)");
+      expect(status.rules).toContain("prompt-injection (live)");
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+});
+
+describe("prompt injection posture", () => {
+  it("is enforced live, matching the posture the chip advertises", () => {
+    // The chip must not advertise more or less protection than the rule
+    // value; keep the two tied to one constant.
+    expect(PROMPT_INJECTION_MODE).toBe("LIVE");
   });
 });
 

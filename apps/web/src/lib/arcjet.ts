@@ -24,12 +24,13 @@
  *        off the list — they appear far too often inside scanned source to
  *        be signal. Going LIVE is a one-word change once the flag rate is
  *        known.
- *      - detectPromptInjection: same reasoning one layer up. The scan body
- *        IS model input, and a security scanner's corpus is meant to look
- *        adversarial ("ignore previous instructions" can be a real finding),
- *        so LIVE would deny legitimate scans. The dry-run flags measure how
- *        often injection-shaped text reaches the panel before we trust the
- *        detector live.
+ *      - detectPromptInjection: LIVE (see PROMPT_INJECTION_MODE). It watches
+ *        exactly the prompt the analyst panel will consume, so "ignore
+ *        previous instructions"-class text is treated as an attack on the
+ *        app's own model loop and denied at the boundary — before a scan
+ *        row is stored, let alone forwarded to third-party models. The
+ *        Adversarial-corpus false positive is accepted product trade-off:
+ *        the flip is the single mode constant above.
  *    Both rules analyze the text the route hands us — the traits API. The
  *    SDK makes `detectPromptInjectionMessage` a REQUIRED protect() property
  *    once the rule is registered, which is the point: prompt injection is
@@ -80,6 +81,16 @@ export const SENSITIVE_INFO_TYPES =
 export const PROMPT_ANALYSIS_LIMIT = 48_000;
 
 /**
+ * Prompt injection is enforced, not just observed — a product call, not an
+ * SDK default. The rule reads exactly what the analyst panel will read (the
+ * traits message), so injection-shaped text reaching the model loop is
+ * 400-rejected before a scan row or storage write happens. Known cost, on
+ * purpose: a corpus that simulates injection as its subject matter gets
+ * rejected with it.
+ */
+export const PROMPT_INJECTION_MODE = "LIVE" as const;
+
+/**
  * Bots let through the detectBot rule on the guarded routes — the scan POST
  * and the waitlist signup.
  *
@@ -113,7 +124,7 @@ export const arcjetContentClient = ARCJET_KEY
           mode: "DRY_RUN",
           deny: [...SENSITIVE_INFO_TYPES],
         }),
-        detectPromptInjection({ mode: "DRY_RUN" }),
+        detectPromptInjection({ mode: PROMPT_INJECTION_MODE }),
       ],
     })
   : null;
@@ -147,8 +158,8 @@ export function arcjetStatus(): ArcjetRuleStatus {
     rules: [
       "shield",
       "detect-bot",
+      "prompt-injection (live)",
       "sensitive-info (dry-run)",
-      "prompt-injection (dry-run)",
       "20/1h per IP",
       `${USER_SCANS_PER_HOUR}/1h per user`,
     ],
