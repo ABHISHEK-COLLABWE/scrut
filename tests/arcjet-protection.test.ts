@@ -41,7 +41,14 @@ describe("arcjet posture", () => {
   });
 });
 
-type ReasonKind = "rateLimit" | "bot" | "shield" | "sensitiveInfo" | "promptInjection" | "other";
+type ReasonKind =
+  | "rateLimit"
+  | "bot"
+  | "shield"
+  | "sensitiveInfo"
+  | "promptInjection"
+  | "email"
+  | "other";
 
 function fakeDecision(
   kind: ReasonKind,
@@ -59,6 +66,7 @@ function fakeDecision(
       isShield: () => kind === "shield",
       isSensitiveInfo: () => kind === "sensitiveInfo",
       isPromptInjection: () => kind === "promptInjection",
+      isEmail: () => kind === "email",
       toString: () => kind,
       message: `${kind} failed`,
     },
@@ -107,6 +115,16 @@ describe("arcjet decision mapping", () => {
     }
   });
 
+  it("maps an email rejection to the visitor-facing validity message", async () => {
+    const res = arcjetDecisionResponse(fakeDecision("email", true), "signup");
+    expect(res?.status).toBe(400);
+    const body = await res?.text();
+    // The visitor typed the address; "what to fix" is fair game, but the
+    // countermeasures that caught it (disposable, dead MX) are not.
+    expect(body ?? "").toMatch(/Enter a valid email/);
+    expect(body).not.toMatch(/disposable|MX|no_mx|invalid/i);
+  });
+
   it("fails open on errors, but logs them", () => {
     // Fail-open is deliberate — an Arcjet outage must not take the endpoint
     // down — but it must never be silent, or a rule that never ran looks
@@ -141,6 +159,16 @@ describe("route wiring", () => {
     expect(guardAt).toBeGreaterThan(-1);
     // It must run before the database write, not as a cleanup pass after it.
     expect(post.indexOf("prisma.waitlistEntry")).toBeGreaterThan(guardAt);
+  });
+
+  it("validates the waitlist email locally before the signup cloud rule sees it", async () => {
+    const post = await routeBody("../apps/web/src/app/api/waitlist/route.ts");
+    const signupAt = post.indexOf("arcjetSignupGuard(");
+    expect(signupAt).toBeGreaterThan(-1);
+    // Zod first (syntax), the traits guard second (deliverability) — both
+    // ahead of the database write they would otherwise have to undo.
+    expect(post.indexOf("safeParse")).toBeLessThan(signupAt);
+    expect(post.indexOf("prisma.waitlistEntry")).toBeGreaterThan(signupAt);
   });
 
   it("runs the content observers before a scan row or archive is stored", async () => {
@@ -235,6 +263,7 @@ describe("posture with a key configured", () => {
       expect(status.mode).toBe("LIVE");
       expect(status.rules).toContain("sensitive-info (dry-run)");
       expect(status.rules).toContain("prompt-injection (live)");
+      expect(status.rules).toContain("signup form (email, bots, 5/10m)");
     } finally {
       vi.unstubAllEnvs();
     }

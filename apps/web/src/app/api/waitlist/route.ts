@@ -2,7 +2,7 @@ import { z } from "zod";
 import { NextResponse } from "next/server";
 import { prisma } from "@vibesec/db";
 import { clientIp, rateLimit, tooMany } from "@/lib/rate-limit";
-import { arcjetGuard } from "@/lib/arcjet";
+import { arcjetGuard, arcjetSignupGuard } from "@/lib/arcjet";
 
 export const runtime = "nodejs";
 
@@ -33,6 +33,11 @@ export async function POST(req: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: "Enter a valid email." }, { status: 400 });
   }
+  // Signup-form protection on the validated email: disposable domains, dead
+  // MX records, bots that dodged the edge guard, and its own 5/10m window —
+  // fleet-wide, where the in-memory one above resets per instance.
+  const signupBlocked = await arcjetSignupGuard(req, parsed.data.email);
+  if (signupBlocked) return signupBlocked;
   // Wrap the write: a DB blip must not surface a raw 500 stack to the visitor.
   let position: number | null = null;
   try {

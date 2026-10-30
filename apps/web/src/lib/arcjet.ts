@@ -53,6 +53,7 @@ import arcjet, {
   detectBot,
   detectPromptInjection,
   fixedWindow,
+  protectSignup,
   sensitiveInfo,
   shield,
   tokenBucket,
@@ -70,6 +71,20 @@ export const USER_SCANS_PER_HOUR = 10;
  * vs 45s for an archive scan), so it drains the same budget twice as fast.
  */
 export const URL_SCAN_TOKEN_COST = 2;
+
+/**
+ * Address categories the signup guard refuses outright (Arcjet checks
+ * deliverability, which syntax validation cannot: a disposable domain will
+ * parse fine). INVALID is kept in the deny list anyway — when zod passes a
+ * syntactically odd address before the cloud rule sees it, the cloud layer
+ * still refuses.
+ */
+export const SIGNUP_EMAIL_DENY =
+  ["DISPOSABLE", "INVALID", "NO_MX_RECORDS"] as const;
+
+/** The signup window: submissions per IP counted by Arcjet, fleet-wide. */
+export const SIGNUP_IP_WINDOW = "10m";
+export const SIGNUP_IP_MAX = 5;
 
 /**
  * Entities the default in-process detector actually understands: anything
@@ -136,6 +151,32 @@ export const arcjetContentClient = ARCJET_KEY
     })
   : null;
 
+/**
+ * Signup-form protection for the waitlist (signing up itself is
+ * Clerk-hosted, which this app cannot wrap). The composed recommendation:
+ * email validation, its own bot judgment, and its own IP window — five
+ * submissions per ten minutes, accounting shared fleet-wide instead of the
+ * per-instance memory `rate-limit.ts` can offer. The email is a protect()
+ * trait, so the guard must run after the route's zod schema accepted the
+ * shape: only well-formed text reaches the cloud validator.
+ */
+export const arcjetSignupClient = ARCJET_KEY
+  ? arcjet({
+      key: ARCJET_KEY,
+      rules: [
+        protectSignup({
+          email: { mode: "LIVE", deny: [...SIGNUP_EMAIL_DENY] },
+          bots: { mode: "LIVE", allow: [] },
+          rateLimit: {
+            mode: "LIVE",
+            interval: SIGNUP_IP_WINDOW,
+            max: SIGNUP_IP_MAX,
+          },
+        }),
+      ],
+    })
+  : null;
+
 export const arcjetUserClient = ARCJET_KEY
   ? arcjet({
       key: ARCJET_KEY,
@@ -174,6 +215,7 @@ export function arcjetStatus(): ArcjetRuleStatus {
       "sensitive-info (dry-run)",
       "20/1h per IP",
       `${USER_SCANS_PER_HOUR}/1h per user (token bucket; URL scans cost ${URL_SCAN_TOKEN_COST})`,
+      `signup form (email, bots, ${SIGNUP_IP_MAX}/${SIGNUP_IP_WINDOW})`,
     ],
   };
 }
@@ -234,6 +276,13 @@ export function arcjetDecisionResponse(
       { status: 429 }
     );
   }
+  if (decision.reason.isEmail()) {
+    // An email verdict is the visitor's own input failing a check they can
+    // fix — say exactly what the schema says upstream ("Enter a valid
+    // email."), but nothing about HOW we know (disposable? dead MX?).
+    console.warn(`[arcjet] ${scope} email rejected`);
+    return Response.json({ error: "Enter a valid email." }, { status: 400 });
+  }
   if (
     decision.reason.isSensitiveInfo() ||
     decision.reason.isPromptInjection()
@@ -293,6 +342,22 @@ export async function arcjetContentGuard(
   });
   logDryRunResults(decision, "content");
   return arcjetDecisionResponse(decision, "content");
+}
+
+/**
+ * Signup-form protection on the waitlist. Needs the validated email — the
+ * SDK makes it a required protect() property — so the route calls it after
+ * zod accepted the shape.
+ */
+export async function arcjetSignupGuard(
+  req: Request,
+  email: string
+): Promise<Response | null> {
+  if (!arcjetSignupClient) return null;
+  const decision = await arcjetSignupClient.protect(req, { email });
+  const spoofed = spoofedBotDenied(decision);
+  if (spoofed) return spoofed;
+  return arcjetDecisionResponse(decision, "signup");
 }
 
 /**
