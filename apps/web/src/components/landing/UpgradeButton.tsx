@@ -60,10 +60,17 @@ export default function UpgradeButton({ interval }: { interval: BillingInterval 
     setPending(true);
     setError(null);
     try {
+      // One random id per press, carried to the server and onward as the
+      // checkout-mint idempotency key: a retry of this exact request replays
+      // the same checkout instead of minting a second session for one click.
+      const requestId =
+        typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
       const res = await fetch("/api/billing/checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ interval }),
+        body: JSON.stringify({ interval, requestId }),
       });
       const data = (await res.json().catch(() => ({}))) as {
         url?: string;
@@ -71,6 +78,14 @@ export default function UpgradeButton({ interval }: { interval: BillingInterval 
       };
       if (res.status === 409) {
         window.location.assign(data.url ?? "/dashboard");
+        return;
+      }
+      // Locked: a payment for this account is already charging (almost always
+      // this same visitor mid-3-D Secure in another tab). Staying on the page
+      // with a clear message beats a redirect while their other tab pays.
+      if (res.status === 423) {
+        setError(data.message ?? "A payment is already in progress.");
+        setPending(false);
         return;
       }
       // The endpoint owns account identity; an unauthenticated call means the

@@ -86,6 +86,23 @@ export async function POST(req: Request) {
     dodoSubscriptionId: data.subscription_id,
   };
 
+  // Duplicate-purchase detection, not prevention: if this account already
+  // carries a different paid subscription, someone paid twice (two tabs racing
+  // the webhook, or two distinct intents). Entitlement applies either way; the
+  // old and new ids go to the logs so the operator can refund in the dashboard.
+  if (
+    owner.dodoSubscriptionId &&
+    owner.dodoSubscriptionId !== data.subscription_id &&
+    fields.plan !== "free"
+  ) {
+    console.error(
+      "[billing] second paid subscription on one account:",
+      owner.dodoSubscriptionId,
+      "→",
+      data.subscription_id
+    );
+  }
+
   try {
     await prisma.user.update({
       where: { clerkId: owner.clerkId },
@@ -126,7 +143,7 @@ async function findOwner(
   clerkId: string | null,
   subscriptionId: string | undefined
 ) {
-  const select = { clerkId: true, planEventAt: true } as const;
+  const select = { clerkId: true, planEventAt: true, dodoSubscriptionId: true } as const;
   if (customerId) {
     const byCustomer = await prisma.user.findUnique({
       where: { dodoCustomerId: customerId },

@@ -13,7 +13,26 @@
  * pricing card's upgrade action reports that payments are not configured.
  */
 import DodoPayments from "dodopayments";
+import type { ClientOptions } from "dodopayments";
 import type { BillingInterval } from "./pricing";
+
+/**
+ * The generated client only sends an `Idempotency-Key` transport header when
+ * this protected field is set — there is no public option for it, so a
+ * subclass is the sanctioned hook. Worth one awkward line: the Dodo API
+ * records the key it receives on created records (`idempotency_key: "The
+ * request's idempotency key"`), so enabling the header makes every minting
+ * call carry a one-key-per-logical-request guarantee, deduped server-side when
+ * its idempotency store honors the header and merely correlated when a call
+ * must be retried by the SDK itself (whose retries reuse the same options
+ * object, hence the same key).
+ */
+class IdempotentDodo extends DodoPayments {
+  constructor(options?: ClientOptions) {
+    super(options);
+    this.idempotencyHeader = "Idempotency-Key";
+  }
+}
 
 /** Dodo's hosted checkout is a different origin, so the browser is redirected. */
 let cached: DodoPayments | null = null;
@@ -26,7 +45,7 @@ export function billingClient(): DodoPayments | null {
     process.env.DODO_PAYMENTS_API_KEY ?? process.env.DODO_LIVE_PAYMENT_KEY
   )?.trim();
   if (!bearerToken) return null;
-  cached = new DodoPayments({
+  cached = new IdempotentDodo({
     bearerToken,
     webhookKey: process.env.DODO_PAYMENTS_WEBHOOK_KEY?.trim() || null,
     // Test mode is the safe default: an operator who pastes a key but forgets
@@ -43,6 +62,84 @@ export function billingClient(): DodoPayments | null {
     timeout: 20_000,
   });
   return cached;
+}
+
+/** One customer-mint key per account, forever. Retries replay the same mint. */
+export const customerIdempotencyKey = (clerkId: string): string => `cust:${clerkId}`;
+
+/**
+ * One checkout-mint key per logical press. Only when the browser supplies no
+ * per-press id does time do the work instead: a 5-minute bucket converges
+ * thundering retries of the same moment (the deployment-replay case) while
+ * still letting a user who cancelled and came back later mint a fresh session.
+ *
+ * The interval rides along in every key so the same press cannot be replayed
+ * to mint a checkout for the other plan, and the account id guards the bucket
+ * against cross-user key collisions.
+ */
+export function checkoutIdempotencyKey(args: {
+  requestId?: string | null;
+  ownerId: string;
+  interval: BillingInterval;
+}): string {
+  if (args.requestId) return `checkout:${args.interval}:${args.requestId}`;
+  const bucket = Math.floor(Date.now() / 300_000).toString(36);
+  return `checkout:${args.interval}:${args.ownerId}:${bucket}`;
+}
+
+/** How fresh a payment still counts as covering the webhook's landing lag. */
+const PAID_GATE_WINDOW_MS = 15 * 60 * 1000;
+
+export type RecentPaymentGate =
+  | { kind: "paid"; paymentId: string }
+  | { kind: "pending"; paymentId: string; status: string };
+
+/**
+ * Ask Dodo, not the database, whether money already moved on this intent.
+ *
+ * The webhook is the plan's single writer and Dodo itself refuses to charge a
+ * checkout session twice (`CHECKOUT_SESSION_CONSUMED`), so the ledger cannot
+ * be corrupted. But the webhook is asynchronous: in the gap between the first
+ * payment landing and the first webhook applying, the row still reads free
+ * while `isProRow` cannot stop a second tab from minting yet another payable
+ * session — two paid subscriptions is the one duplicate this app could not
+ * catch from home. Querying the payments list for this customer × product
+ * closes that window at mint time.
+ *
+ * Failing open on any Dodo error: availability beats certainty here, and the
+ * rate limit + already-pro + webhook state machine remain the guards that
+ * always run.
+ */
+export async function recentPaymentGate(
+  client: DodoPayments,
+  customerId: string,
+  productId: string
+): Promise<RecentPaymentGate | null> {
+  try {
+    const page = await client.payments.list({
+      customer_id: customerId,
+      product_id: productId,
+      created_at_gte: new Date(Date.now() - PAID_GATE_WINDOW_MS).toISOString(),
+      page_size: 25,
+    });
+    let pending: RecentPaymentGate | null = null;
+    for await (const payment of page) {
+      const status = payment.status;
+      if (!status) continue;
+      if (status === "succeeded") {
+        // Fresh money it is. The subscription is already live on Dodo's side;
+        // the webhook applies the entitlement within seconds.
+        return { kind: "paid", paymentId: payment.payment_id };
+      }
+      if (status !== "failed" && status !== "cancelled") {
+        pending = { kind: "pending", paymentId: payment.payment_id, status };
+      }
+    }
+    return pending;
+  } catch (err) {
+    console.warn("[billing] payment gate could not be read; continuing", err);
+    return null;
+  }
 }
 
 /** The subscription product for an interval, created in the Dodo dashboard. */

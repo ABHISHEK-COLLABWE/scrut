@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@vibesec/db";
 import { ensureUser, getOwnerId } from "@/lib/auth";
-import { appUrl, billingClient, isProRow, proProductId } from "@/lib/billing";
+import { appUrl, billingClient, checkoutIdempotencyKey, customerIdempotencyKey, isProRow, proProductId, recentPaymentGate } from "@/lib/billing";
 import type { BillingInterval } from "@/lib/pricing";
 import { rateLimit, tooMany } from "@/lib/rate-limit";
 
@@ -35,8 +35,17 @@ export async function POST(req: Request) {
     );
   }
 
-  const body = (await req.json().catch(() => null)) as { interval?: unknown } | null;
+  const body = (await req.json().catch(() => null)) as
+    | { interval?: unknown; requestId?: unknown }
+    | null;
   const interval: BillingInterval = body?.interval === "year" ? "year" : "month";
+  // A per-press id minted by the browser (old cached bundles send none; time
+  // bucketing then takes over — see checkoutIdempotencyKey). Format-bounded
+  // before it becomes part of an API key.
+  const requestId =
+    typeof body?.requestId === "string" && /^[0-9a-f-]{36}$/i.test(body.requestId)
+      ? body.requestId
+      : null;
 
   const client = billingClient();
   const productId = proProductId(interval);
@@ -117,11 +126,16 @@ export async function POST(req: Request) {
   // metadata fallback in the webhook catches the subscription.
   const linkCustomer = async (): Promise<string | null> => {
     try {
-      const customer = await client.customers.create({
-        email: user.email,
-        name: name || user.email,
-        metadata: { clerk_user_id: user.clerkId, interval },
-      });
+      const customer = await client.customers.create(
+        {
+          email: user.email,
+          name: name || user.email,
+          metadata: { clerk_user_id: user.clerkId, interval },
+        },
+        // One key per account: the mint is a logical once-per-account action,
+        // so replaying this request can never stack a second customer.
+        { idempotencyKey: customerIdempotencyKey(user.clerkId) }
+      );
       // First writer wins: a concurrent checkout may have linked already.
       // The conditional update returns whether it wrote — in the common case
       // no second read is needed to know the id we just recorded.
@@ -143,18 +157,63 @@ export async function POST(req: Request) {
     }
   };
 
+  // One stable key per logical press. A retry of this exact request — a
+  // serverless re-invocation, a lost response resurfaced by an HTTP retry —
+  // mints one checkout, not a second session for the same click.
+  const mintKey = checkoutIdempotencyKey({ requestId, ownerId, interval });
+
   const startCheckout = (customerId: string | null) =>
-    client.checkoutSessions.create({
-      product_cart: [{ product_id: productId, quantity: 1 }],
-      customer: customerId
-        ? { customer_id: customerId }
-        : { email: user.email, ...(name ? { name } : {}) },
-      metadata: { clerk_user_id: user.clerkId },
-      return_url: `${appUrl()}/dashboard?billing=success`,
-      cancel_url: `${appUrl()}/#pricing`,
-    });
+    client.checkoutSessions.create(
+      {
+        product_cart: [{ product_id: productId, quantity: 1 }],
+        customer: customerId
+          ? { customer_id: customerId }
+          : { email: user.email, ...(name ? { name } : {}) },
+        metadata: { clerk_user_id: user.clerkId, intent: mintKey },
+        return_url: `${appUrl()}/dashboard?billing=success`,
+        cancel_url: `${appUrl()}/#pricing`,
+      },
+      { idempotencyKey: mintKey }
+    );
 
   let customerId = user.dodoCustomerId ?? (await linkCustomer());
+
+  // Live double-charge guard. The webhook is the plan's only writer and Dodo
+  // refuses to charge a session twice, but the webhook lands seconds late: in
+  // that gap `isProRow` still reads free, and a second tab could mint (and pay)
+  // another session. Ask Dodo directly whether money moved or is moving.
+  if (customerId) {
+    const gate = await recentPaymentGate(client, customerId, productId);
+    if (gate?.kind === "paid") {
+      console.error(
+        "[billing] payment succeeded but no webhook has applied yet:",
+        gate.paymentId
+      );
+      return NextResponse.json(
+        {
+          error: "already_pro",
+          message:
+            "Your payment went through — Pro unlocks within a minute. If this keeps showing, contact support.",
+          url: "/dashboard",
+        },
+        { status: 409 }
+      );
+    }
+    if (gate?.kind === "pending") {
+      // A payment is mid-course (usually the 3-D Secure screen in another tab).
+      // Blocking here is what prevents finishing the second session and being
+      // billed twice. Not a redirect: the actionable answer is the message, and
+      // the first tab stays usable.
+      return NextResponse.json(
+        {
+          error: "payment_pending",
+          message:
+            "A payment for this account is already in progress. Finish it, or wait a minute and try again.",
+        },
+        { status: 423 }
+      );
+    }
+  }
 
   try {
     let session: Awaited<ReturnType<typeof startCheckout>>;
