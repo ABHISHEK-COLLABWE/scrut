@@ -54,3 +54,35 @@ export function oversizeMessage(actualBytes: number, limitMb: number, name?: str
     "Zip only your source: node_modules, build output and media are the usual culprits."
   );
 }
+
+/**
+ * The chunked ingest path (see /api/scans/chunked): a single upload split
+ * across several requests, each of which fits the platform body cap, so the
+ * archive's TOTAL never has to. These constants are the whole contract
+ * between the uploader and the route.
+ */
+
+/** Per-chunk body ceiling the server enforces, MB — headroom under 4.5 for multipart overhead. */
+export const CHUNK_BODY_MB = 4;
+
+/**
+ * The client-side slice size in bytes, declared to the uploader by the init
+ * step (so a future retune here propagates without touching the client).
+ */
+export const CHUNK_SIZE_BYTES = 3.5 * 1024 * 1024;
+
+/**
+ * The archive ceiling for the chunked path, WITHOUT the platform minimum:
+ * chunks individually respect the body cap, so the platform's 4.5 MB limit
+ * does not — and must not — apply to their total. Same default as
+ * effectiveUploadMb's unconfigured branch.
+ */
+export function configuredUploadMb(configuredMb: string | undefined): number {
+  const n = Number(configuredMb);
+  return Number.isFinite(n) && n > 0 ? n : 500;
+}
+
+/** The only byte offset chunk `index` may claim — strict sequential intake. */
+export function expectedChunkOffset(index: number, chunkBytes: number): number {
+  return index * chunkBytes;
+}

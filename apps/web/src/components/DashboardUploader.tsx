@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Icon from "./Icon";
 import { GREEN } from "./DashboardSidebar";
+import { CHUNK_SIZE_BYTES } from "@/lib/upload-limit";
 
 const INK = "#17181C";
 const RED_TEXT = "#B3261E";
@@ -24,6 +25,9 @@ export default function DashboardUploader({ liveUrlScans }: { liveUrlScans: bool
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState<Busy>(null);
   const [error, setError] = useState<string | null>(null);
+  // Whole-upload percent while the chunked path walks the file — never shown
+  // for the single-POST path, which finishes in one request.
+  const [pct, setPct] = useState<number | null>(null);
 
   function accept(candidate: File | null) {
     if (!candidate) return;
@@ -65,9 +69,97 @@ export default function DashboardUploader({ liveUrlScans }: { liveUrlScans: bool
 
   function start() {
     if (!file || busy) return;
+    // Vercel caps any single request body at ~4.5 MB (413 before our code
+    // runs). Above the chunk threshold the file travelles in slices through
+    // /api/scans/chunked; below it the one-request path stays exactly as it
+    // was — including on mobile, where the flow is unchanged.
+    if (file.size > CHUNK_SIZE_BYTES) {
+      void launchChunked("file", file);
+      return;
+    }
     const body = new FormData();
     body.append("file", file);
     void launch("file", body);
+  }
+
+  /**
+   * Chunked upload for projects the platform's body cap would refuse whole.
+   * Three server steps: init opens the scan row, each chunk appends at a
+   * strict byte offset (an interrupted transfer resumes where it stopped),
+   * finalize runs the same zip validations as the one-request path and only
+   * then queues the scan. The response shapes match `launch`'s so the
+   * navigation and error handling stay one code path.
+   */
+  async function launchChunked(kind: Exclude<Busy, null>, whole: File) {
+    setBusy(kind);
+    setError(null);
+    setPct(0);
+    try {
+      const initRes = await fetch("/api/scans/chunked?step=init", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: whole.name, size: whole.size }),
+      });
+      const initData = (await initRes.json().catch(() => null)) as {
+        ok?: boolean;
+        scanId?: string;
+        chunkBytes?: number;
+        error?: string;
+        message?: string;
+      } | null;
+      if (!initRes.ok || !initData?.ok || !initData.scanId || !initData.chunkBytes) {
+        setBusy(null);
+        setPct(null);
+        setError(initData?.message ?? initData?.error ?? "The scan could not start — try again.");
+        return;
+      }
+      const scanId = initData.scanId;
+      const chunkBytes = Math.min(initData.chunkBytes, whole.size);
+
+      for (let offset = 0; offset < whole.size; offset += chunkBytes) {
+        const index = Math.floor(offset / chunkBytes);
+        const body = new FormData();
+        body.append("scanId", scanId);
+        body.append("index", String(index));
+        body.append("file", whole.slice(offset, Math.min(offset + chunkBytes, whole.size)), "chunk");
+        const res = await fetch(`/api/scans/chunked?step=chunk&scanId=${encodeURIComponent(scanId)}`, {
+          method: "POST",
+          body,
+        });
+        if (!res.ok) {
+          const data = (await res.json().catch(() => null)) as { message?: string; error?: string } | null;
+          setBusy(null);
+          setPct(null);
+          setError(data?.message ?? data?.error ?? "The upload was interrupted — try again.");
+          return;
+        }
+        setPct(Math.min(99, Math.floor(((offset + chunkBytes) / whole.size) * 100)));
+      }
+
+      setPct(null);
+      const finRes = await fetch("/api/scans/chunked?step=finalize", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ scanId }),
+      });
+      const finData = (await finRes.json().catch(() => null)) as {
+        ok?: boolean;
+        scanId?: string;
+        error?: string;
+        message?: string;
+      } | null;
+      if (!finRes.ok || !finData?.ok) {
+        setBusy(null);
+        setError(finData?.message ?? finData?.error ?? "The scan could not start — try again.");
+        return;
+      }
+      // Accepted: the mind map takes it from here.
+      router.push(`/scan/${scanId}`);
+    } catch {
+      setBusy(null);
+      setPct(null);
+      setError("Network error — the scan never started. Try again.");
+    }
   }
 
   function startUrl(e: FormEvent<HTMLFormElement>) {
@@ -146,7 +238,7 @@ export default function DashboardUploader({ liveUrlScans }: { liveUrlScans: bool
           className="shrink-0 rounded-lg px-4 py-2 text-[13px] font-semibold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
           style={{ background: INK }}
         >
-          {busy === "file" ? "Starting…" : "Start scan"}
+          {busy === "file" ? (pct !== null ? `Uploading ${pct}%…` : "Starting…") : "Start scan"}
         </button>
       </div>
 

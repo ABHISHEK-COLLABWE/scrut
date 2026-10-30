@@ -105,6 +105,9 @@ model Scan {
   stats          Json?
   error          String?
   createdAt      DateTime    @default(now())
+  /// Bumped by every chunk write of a big upload, and by the other status
+  /// writes — the staleness window for abandoned chunked uploads reads this.
+  updatedAt      DateTime    @updatedAt
   startedAt      DateTime?
   finishedAt     DateTime?
   events         ScanEvent[]
