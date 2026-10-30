@@ -14,7 +14,12 @@ import { getOwnerId, ensureUser, hasUnlimitedScans, hasLiveUrlScans } from "@/li
 import { buildZip, shouldSkipPath, safeEntryPath, topFolderName, ZipError } from "@/lib/zip";
 import { preflightZip, UnsafeArchiveError } from "@/lib/pipeline/extract";
 import { clientIp, rateLimit, tooMany } from "@/lib/rate-limit";
-import { arcjetGuard, arcjetUserGuard } from "@/lib/arcjet";
+import {
+  arcjetContentGuard,
+  arcjetGuard,
+  arcjetUserGuard,
+  PROMPT_ANALYSIS_LIMIT,
+} from "@/lib/arcjet";
 import { effectiveUploadMb } from "@/lib/upload-limit";
 import { validateTargetUrl } from "@/lib/url-target";
 
@@ -178,6 +183,11 @@ export async function POST(req: Request) {
     } catch (err) {
       return badRequest(err instanceof Error ? err.message : "That URL cannot be scanned.");
     }
+    // Content observers on the target: a remote scan's model-visible text
+    // starts with the URL itself (query strings sometimes carry keys too).
+    // Before the row exists — an upload denied here burns no scan.
+    const urlFlagged = await arcjetContentGuard(req, target.toString());
+    if (urlFlagged) return urlFlagged;
     const sourceName = target.toString().slice(0, 200);
     const scan = await createScan({
       ownerId,
@@ -250,6 +260,19 @@ export async function POST(req: Request) {
       if (usable.length === 0) {
         return badRequest("No scannable files found. Skip node_modules and try again.");
       }
+
+      // Content observers on the pasted sources — plain text, and exactly
+      // what the analyst panel reads excerpts from later. Bounded slice so
+      // the edge call stays cheap; a .zip is binary here and skips this
+      // (its contents get the pipeline's own analysis after extraction).
+      // Before storing anything: a flagged upload burns no storage space.
+      let promptText = "";
+      for (const entry of usable) {
+        if (promptText.length >= PROMPT_ANALYSIS_LIMIT) break;
+        promptText += `# ${entry.path}\n${Buffer.from(entry.data).toString("utf8")}\n`;
+      }
+      const folderFlagged = await arcjetContentGuard(req, promptText);
+      if (folderFlagged) return folderFlagged;
 
       const built = buildZip(entries);
       if (built.archive.byteLength > MAX_BYTES) {

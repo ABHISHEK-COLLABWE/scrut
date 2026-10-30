@@ -13,6 +13,8 @@ import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
 import {
   arcjetStatus,
   arcjetDecisionResponse,
+  logDryRunResults,
+  SENSITIVE_INFO_TYPES,
   USER_SCANS_PER_HOUR,
   type ArcjetRuleStatus,
 } from "../apps/web/src/lib/arcjet";
@@ -36,19 +38,24 @@ describe("arcjet posture", () => {
   });
 });
 
-type ReasonKind = "rateLimit" | "bot" | "shield" | "other";
+type ReasonKind = "rateLimit" | "bot" | "shield" | "sensitiveInfo" | "promptInjection" | "other";
 
 function fakeDecision(
   kind: ReasonKind,
   denied: boolean,
-  errored = false
+  errored = false,
+  results: unknown[] = []
 ): Parameters<typeof arcjetDecisionResponse>[0] {
   return {
     isDenied: () => denied,
     isErrored: () => errored,
+    results,
     reason: {
       isRateLimit: () => kind === "rateLimit",
       isBot: () => kind === "bot",
+      isShield: () => kind === "shield",
+      isSensitiveInfo: () => kind === "sensitiveInfo",
+      isPromptInjection: () => kind === "promptInjection",
       toString: () => kind,
       message: `${kind} failed`,
     },
@@ -86,6 +93,17 @@ describe("arcjet decision mapping", () => {
     expect(arcjetDecisionResponse(fakeDecision("shield", true), "user")?.status).toBe(403);
   });
 
+  it("maps content denials to a 400 that names no detector internals", async () => {
+    for (const kind of ["sensitiveInfo", "promptInjection"] as const) {
+      const res = arcjetDecisionResponse(fakeDecision(kind, true), "edge");
+      expect(res?.status).toBe(400);
+      const body = await res?.text();
+      // The flagged substring, entity type, or inference detail would be a
+      // map of the detector; the client learns only that it was rejected.
+      expect(body).not.toMatch(/sensitive|prompt|injection|card|phone/i);
+    }
+  });
+
   it("fails open on errors, but logs them", () => {
     // Fail-open is deliberate — an Arcjet outage must not take the endpoint
     // down — but it must never be silent, or a rule that never ran looks
@@ -120,5 +138,94 @@ describe("route wiring", () => {
     expect(guardAt).toBeGreaterThan(-1);
     // It must run before the database write, not as a cleanup pass after it.
     expect(post.indexOf("prisma.waitlistEntry")).toBeGreaterThan(guardAt);
+  });
+
+  it("runs the content observers before a scan row or archive is stored", async () => {
+    const post = await routeBody("../apps/web/src/app/api/scans/route.ts");
+    const firstGuard = post.indexOf("arcjetContentGuard(req");
+    expect(firstGuard).toBeGreaterThan(-1);
+    // Both placements precede the writes they would otherwise have to undo.
+    expect(post.indexOf("createScan(")).toBeGreaterThan(firstGuard);
+    expect(post.indexOf("buildZip(")).toBeGreaterThan(firstGuard);
+  });
+});
+
+/**
+ * The two DRY_RUN content observers can never deny, so without the logging
+ * they would be pure theatre. These tests pin the telemetry and the deny
+ * list's scope.
+ */
+describe("dry-run content observers", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function dryResult(ruleId: string, reason: Record<string, unknown>) {
+    return { ruleId, state: "DRY_RUN", conclusion: "DENY", reason };
+  }
+
+  it("logs flagged sensitive-info entities without blocking the request", () => {
+    const decision = fakeDecision("other", false, false, [
+      dryResult("sensitive-info", {
+        isSensitiveInfo: () => true,
+        isPromptInjection: () => false,
+        denied: [{ identifiedType: "CREDIT_CARD_NUMBER" }],
+        allowed: [],
+      }),
+    ]);
+    logDryRunResults(decision, "edge");
+    expect(console.warn).toHaveBeenCalledWith(
+      expect.stringContaining("dry-run sensitive-info: [CREDIT_CARD_NUMBER]")
+    );
+  });
+
+  it("records prompt-injection attempts the same way", () => {
+    const decision = fakeDecision("other", false, false, [
+      dryResult("prompt-injection", {
+        isSensitiveInfo: () => false,
+        isPromptInjection: () => true,
+        injectionDetected: true,
+      }),
+    ]);
+    logDryRunResults(decision, "edge");
+    expect(console.warn).toHaveBeenCalledWith(
+      expect.stringContaining("prompt-injection: attempt detected")
+    );
+  });
+
+  it("stays silent for running/cached LIVE rules — their denials log as decisions", () => {
+    const decision = fakeDecision("other", false, false, [
+      { ruleId: "bot", state: "RUN", conclusion: "ALLOW", reason: {} },
+      { ruleId: "window", state: "CACHED", conclusion: "ALLOW", reason: {} },
+    ]);
+    logDryRunResults(decision, "edge");
+    expect(console.warn).not.toHaveBeenCalled();
+  });
+
+  it("keeps the deny list to entities the default detector actually supports", () => {
+    // Types beyond the four WASM-backed ones need an alternative backend and
+    // would quietly never fire; EMAIL/IP are noise inside scanned source.
+    expect(SENSITIVE_INFO_TYPES).toEqual(["PHONE_NUMBER", "CREDIT_CARD_NUMBER"]);
+  });
+});
+
+describe("posture with a key configured", () => {
+  it("reports the built rules, including both content observers", async () => {
+    vi.resetModules();
+    vi.stubEnv("ARCJET_KEY", "ajkey_unit_test");
+    try {
+      const keyed = await import("../apps/web/src/lib/arcjet");
+      const status = keyed.arcjetStatus();
+      expect(status.enabled).toBe(true);
+      expect(status.mode).toBe("LIVE");
+      expect(status.rules).toContain("sensitive-info (dry-run)");
+      expect(status.rules).toContain("prompt-injection (dry-run)");
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

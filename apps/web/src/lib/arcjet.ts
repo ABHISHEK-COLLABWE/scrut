@@ -1,27 +1,55 @@
 /**
- * Arcjet client — edge protection for the app's own attack surface.
+ * Arcjet clients — edge protection for the app's own attack surface.
  *
- * One instance per rule set, per the SDK's recommendation (decisions are cached
- * on it). The edge client guards every route that uses the guard:
+ * One instance per rule set, per the SDK's recommendation (decisions are
+ * cached on it). Disjoint rule sets must not share a client either way: a
+ * `withRule()` clone inherits the parent's rules, so a window rule would be
+ * charged a second time for the same request.
  *
- *  - shield: WAF/sqli/xss-class request inspection, LIVE.
- *  - detectBot: block all detected automated clients, LIVE. A scan endpoint
- *    is exactly what bots hammer; curl/python-requests et al get 403.
- *  - fixedWindow: 20 scans per IP per hour. The per-account free-trial limit
- *    already bounds one identity; this bounds an unaudited one.
+ *  - `arcjetClient` — blocking edge rules shared by every guarded route, all
+ *    on one protect() call, no extra round trip per rule:
+ *      - shield: WAF/sqli/xss-class request inspection, LIVE.
+ *      - detectBot: block all detected automated clients, LIVE. A scan
+ *        endpoint is exactly what bots hammer; curl/python-requests get 403.
+ *      - fixedWindow: 20 requests per IP per hour. The per-account free-trial
+ *        limit already bounds one identity; this bounds an unaudited one.
  *
- * The user client runs after sign-in and adds a second, durable cap keyed on
- * the authenticated account. The in-memory limiter in `rate-limit.ts` is
- * per-instance — cold starts reset it and instances do not share it — so this
- * is the only limit that actually bounds one account across the fleet.
+ *  - `arcjetContentClient` — DRY_RUN content observers for the scan payload,
+ *    the only body that is forwarded into a third-party model panel:
+ *      - sensitiveInfo: flags a curated deny list (card numbers, phone
+ *        numbers) in the payload without blocking. Scanned code legitimately
+ *        carries secret-shaped strings, so LIVE here would block the
+ *        product's own job; what the flags buy is telemetry about how often
+ *        real credentials ride along to the analyst models. EMAIL/IP stay
+ *        off the list — they appear far too often inside scanned source to
+ *        be signal. Going LIVE is a one-word change once the flag rate is
+ *        known.
+ *      - detectPromptInjection: same reasoning one layer up. The scan body
+ *        IS model input, and a security scanner's corpus is meant to look
+ *        adversarial ("ignore previous instructions" can be a real finding),
+ *        so LIVE would deny legitimate scans. The dry-run flags measure how
+ *        often injection-shaped text reaches the panel before we trust the
+ *        detector live.
+ *    Both rules analyze the text the route hands us — the traits API. The
+ *    SDK makes `detectPromptInjectionMessage` a REQUIRED protect() property
+ *    once the rule is registered, which is the point: prompt injection is
+ *    detected on the prompt you are about to send, not a guessed body.
  *
- * Without ARCJET_KEY both clients are null and the guards are no-ops: the app
+ *  - `arcjetUserClient` — the durable per-account cap, keying slidingWindow
+ *    on the authenticated id. The in-memory limiter in `rate-limit.ts` is
+ *    per-instance — cold starts reset it and instances do not share it — so
+ *    this is the only limit that actually bounds one account across the
+ *    fleet.
+ *
+ * Without ARCJET_KEY all clients are null and the guards are no-ops: the app
  * runs unprotected rather than broken, `/api/protection` reports
  * `enabled: false`, and the dashboard chip stays hidden.
  */
 import arcjet, {
   detectBot,
+  detectPromptInjection,
   fixedWindow,
+  sensitiveInfo,
   shield,
   slidingWindow,
   type ArcjetDecision,
@@ -31,6 +59,23 @@ export const ARCJET_KEY = process.env.ARCJET_KEY ?? "";
 
 /** Scans one signed-in account may start per hour, fleet-wide. */
 export const USER_SCANS_PER_HOUR = 10;
+
+/**
+ * Entities the default in-process detector actually understands: anything
+ * beyond EMAIL/PHONE_NUMBER/IP_ADDRESS/CREDIT_CARD_NUMBER needs an
+ * alternative detection backend and would quietly never fire. Of those four,
+ * EMAIL and IP_ADDRESS are ubiquitous inside scanned source code — flags on
+ * them would be noise, not signal.
+ */
+export const SENSITIVE_INFO_TYPES =
+  ["PHONE_NUMBER", "CREDIT_CARD_NUMBER"] as const;
+
+/**
+ * Cap on the text one content-guard call analyzes. The edge sees a slice,
+ * not the whole archive: full-code analysis belongs to the pipeline that
+ * already extracts and reads it all.
+ */
+export const PROMPT_ANALYSIS_LIMIT = 48_000;
 
 export const arcjetClient = ARCJET_KEY
   ? arcjet({
@@ -43,11 +88,19 @@ export const arcjetClient = ARCJET_KEY
     })
   : null;
 
-/**
- * Deliberately a sibling of `arcjetClient`, not a `withRule()` clone: a clone
- * inherits the parent's rules, so the IP window would be charged a second time
- * for the same request. Disjoint rule sets must not share a client.
- */
+export const arcjetContentClient = ARCJET_KEY
+  ? arcjet({
+      key: ARCJET_KEY,
+      rules: [
+        sensitiveInfo({
+          mode: "DRY_RUN",
+          deny: [...SENSITIVE_INFO_TYPES],
+        }),
+        detectPromptInjection({ mode: "DRY_RUN" }),
+      ],
+    })
+  : null;
+
 export const arcjetUserClient = ARCJET_KEY
   ? arcjet({
       key: ARCJET_KEY,
@@ -74,17 +127,51 @@ export function arcjetStatus(): ArcjetRuleStatus {
   return {
     enabled: true,
     mode: "LIVE",
-    rules: ["shield", "detect-bot", "20/1h per IP", `${USER_SCANS_PER_HOUR}/1h per user`],
+    rules: [
+      "shield",
+      "detect-bot",
+      "sensitive-info (dry-run)",
+      "prompt-injection (dry-run)",
+      "20/1h per IP",
+      `${USER_SCANS_PER_HOUR}/1h per user`,
+    ],
   };
+}
+
+/**
+ * DRY_RUN rules can never deny, so their signals would vanish silently
+ * without this. Every dry-run result is surfaced as a warning, keeping the
+ * promise the rules' comments make: we measured the flag rate before going
+ * live. RUNNING/LIVE results are skipped — LIVE denials are already logged
+ * as decisions below.
+ */
+export function logDryRunResults(decision: ArcjetDecision, scope: string): void {
+  for (const result of decision.results) {
+    if (result.state !== "DRY_RUN") continue;
+    const reason = result.reason;
+    if (reason.isSensitiveInfo()) {
+      const types = reason.denied.map((e) => e.identifiedType).join(", ");
+      console.warn(`[arcjet] ${scope} dry-run sensitive-info: [${types}]`);
+    } else if (reason.isPromptInjection()) {
+      console.warn(
+        `[arcjet] ${scope} dry-run prompt-injection: ${
+          reason.injectionDetected ? "attempt detected" : "none"
+        }`
+      );
+    } else {
+      console.warn(`[arcjet] ${scope} dry-run flag from ${result.ruleId}`);
+    }
+  }
 }
 
 /**
  * Map a decision to the response the caller must return, or null to continue.
  *
- * Denied rate limits are 429 — a scheduling error, retryable. Every other
- * denial (shield, bots) is 403 without explanation of *why* the detector
- * fired — the detector's internals are not something a blocked client
- * benefits from learning.
+ * Denied rate limits are 429 — a scheduling error, retryable. Content denials
+ * (sensitive info, prompt injection) are 400 — the payload is the problem,
+ * not the client. Every other denial (shield, bots) is 403 without
+ * explanation of *why* the detector fired — the detector's internals are not
+ * something a blocked client benefits from learning.
  *
  * `isErrored()` is logged and allowed: the SDK fails open by design, so a bad
  * key or an Arcjet outage must not take the endpoint down. Silence is the
@@ -107,6 +194,16 @@ export function arcjetDecisionResponse(
       { status: 429 }
     );
   }
+  if (
+    decision.reason.isSensitiveInfo() ||
+    decision.reason.isPromptInjection()
+  ) {
+    // Name the rule, never what it saw: the flagged substring or a verdict
+    // on the payload's actual content is a map of our detector, gratis.
+    const kind = decision.reason.isSensitiveInfo() ? "sensitive-info" : "prompt-injection";
+    console.warn(`[arcjet] ${scope} content rule denied: ${kind}`);
+    return Response.json({ error: "Request rejected" }, { status: 400 });
+  }
   console.warn(`[arcjet] ${scope} denied: ${decision.reason.isBot() ? "bot" : "shield"}`);
   return Response.json({ error: "Forbidden" }, { status: 403 });
 }
@@ -115,6 +212,27 @@ export function arcjetDecisionResponse(
 export async function arcjetGuard(req: Request): Promise<Response | null> {
   if (!arcjetClient) return null;
   return arcjetDecisionResponse(await arcjetClient.protect(req), "edge");
+}
+
+/**
+ * The content observers, on the prompt-holding text the caller already has.
+ *
+ * An empty text (a .zip upload — the archive is binary and gets its own
+ * pipeline analysis) skips the cloud call instead of sending a no-op.
+ */
+export async function arcjetContentGuard(
+  _req: Request,
+  promptText: string
+): Promise<Response | null> {
+  if (!arcjetContentClient) return null;
+  const message = promptText.slice(0, PROMPT_ANALYSIS_LIMIT);
+  if (!message.trim()) return null;
+  const decision = await arcjetContentClient.protect(_req, {
+    sensitiveInfoValue: message,
+    detectPromptInjectionMessage: message,
+  });
+  logDryRunResults(decision, "content");
+  return arcjetDecisionResponse(decision, "content");
 }
 
 /**
