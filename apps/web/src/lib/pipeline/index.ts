@@ -140,6 +140,9 @@ export async function processScanJob(
     // kept them. They are read here and assembled below, so the archive
     // travels once per scan instead of twice through the database.
     // Anything with none of the three shapes has nothing to scan.
+    // Transport note (2026-10-30): production functions run in bom1, so the
+    // database reverted to the original Mumbai project — functions and data
+    // co-located again. The Virginia copy stays intact for instant re-swap.
     let sliceArchive: Uint8Array | null = null;
     if (scan.sourceKind !== "url" && !scan.archive && !scan.archiveKey) {
       const sliceRows = await prisma.scanChunk.findMany({
