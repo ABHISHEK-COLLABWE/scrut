@@ -45,7 +45,10 @@
  * runs unprotected rather than broken, `/api/protection` reports
  * `enabled: false`, and the dashboard chip stays hidden.
  */
+import { isSpoofedBot } from "@arcjet/inspect";
 import arcjet, {
+  type ArcjetBotCategory,
+  type ArcjetWellKnownBot,
   detectBot,
   detectPromptInjection,
   fixedWindow,
@@ -71,18 +74,32 @@ export const SENSITIVE_INFO_TYPES =
   ["PHONE_NUMBER", "CREDIT_CARD_NUMBER"] as const;
 
 /**
- * Cap on the text one content-guard call analyzes. The edge sees a slice,
- * not the whole archive: full-code analysis belongs to the pipeline that
- * already extracts and reads it all.
+ * Cap on the text one content-guard call analyzes — full-code analysis
+ * belongs to the pipeline that already extracts and reads it all.
  */
 export const PROMPT_ANALYSIS_LIMIT = 48_000;
+
+/**
+ * Bots let through the detectBot rule on the guarded routes — the scan POST
+ * and the waitlist signup.
+ *
+ * Deliberately empty today: both guarded surfaces are writes, and no
+ * crawler, uptime monitor or link-preview client has business calling them.
+ * The category names match Arcjet's bot list if that ever changes:
+ *   - "CATEGORY:SEARCH_ENGINE" — Google, Bing, ...
+ *   - "CATEGORY:MONITOR" — uptime monitoring services
+ *   - "CATEGORY:PREVIEW" — link previews such as Slack, Discord
+ * (The public pages these clients would legitimately want are not behind
+ * this guard; the middleware stays Arcjet-free by design.)
+ */
+export const BOT_ALLOW: Array<ArcjetWellKnownBot | ArcjetBotCategory> = [];
 
 export const arcjetClient = ARCJET_KEY
   ? arcjet({
       key: ARCJET_KEY,
       rules: [
         shield({ mode: "LIVE" }),
-        detectBot({ mode: "LIVE", allow: [] }),
+        detectBot({ mode: "LIVE", allow: [...BOT_ALLOW] }),
         fixedWindow({ mode: "LIVE", window: "1h", max: 20 }),
       ],
     })
@@ -208,10 +225,30 @@ export function arcjetDecisionResponse(
   return Response.json({ error: "Forbidden" }, { status: 403 });
 }
 
+/**
+ * Second line of bot protection: verification, not just classification.
+ *
+ * A client can CLAIM a crawler identity ("Googlebot"); with the IP data a
+ * paid plan provides, results of the LIVE bot rule carry `verified`/`spoofed`
+ * verdicts. A spoofed claim denies here even when the rule's own conclusion
+ * allowed the request. `isSpoofedBot` returns undefined for non-bot or
+ * DRY_RUN results, so `.some()` stays false without a bot rule in scope.
+ */
+export function spoofedBotDenied(decision: ArcjetDecision): Response | null {
+  if (decision.results.some(isSpoofedBot)) {
+    console.warn("[arcjet] edge bot identity spoofed");
+    return Response.json({ error: "Forbidden" }, { status: 403 });
+  }
+  return null;
+}
+
 /** Run the edge rules when configured; skip silently when not. */
 export async function arcjetGuard(req: Request): Promise<Response | null> {
   if (!arcjetClient) return null;
-  return arcjetDecisionResponse(await arcjetClient.protect(req), "edge");
+  const decision = await arcjetClient.protect(req);
+  const spoofed = spoofedBotDenied(decision);
+  if (spoofed) return spoofed;
+  return arcjetDecisionResponse(decision, "edge");
 }
 
 /**

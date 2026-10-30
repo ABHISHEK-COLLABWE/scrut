@@ -14,6 +14,8 @@ import {
   arcjetStatus,
   arcjetDecisionResponse,
   logDryRunResults,
+  spoofedBotDenied,
+  BOT_ALLOW,
   SENSITIVE_INFO_TYPES,
   USER_SCANS_PER_HOUR,
   type ArcjetRuleStatus,
@@ -227,5 +229,58 @@ describe("posture with a key configured", () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+});
+
+/**
+ * The detectBot rule classifies; verification is the second line from
+ * @arcjet/inspect — a client claiming a crawler identity it cannot prove is
+ * denied even when the rule's own conclusion was ALLOW.
+ */
+describe("bot policy", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function botResult(spoofed: boolean, state = "RUN") {
+    return {
+      ruleId: "bot",
+      state,
+      conclusion: "ALLOW",
+      reason: {
+        isBot: () => true,
+        isSpoofed: () => spoofed,
+        isVerified: () => !spoofed,
+      },
+    };
+  }
+
+  it("denies a spoofed crawler identity with an unexplained 403", async () => {
+    const decision = fakeDecision("other", false, false, [botResult(true)]);
+    const res = spoofedBotDenied(decision);
+    expect(res?.status).toBe(403);
+    // Same doctrine as every other denial: no reason leaks into the body.
+    expect(await res?.text()).not.toMatch(/spoof|bot|verif/i);
+  });
+
+  it("continues for a verified crawler claim", () => {
+    const decision = fakeDecision("other", false, false, [botResult(false)]);
+    expect(spoofedBotDenied(decision)).toBeNull();
+    expect(console.warn).not.toHaveBeenCalled();
+  });
+
+  it("continues while the bot rule itself is only a dry-run", () => {
+    const decision = fakeDecision("other", false, false, [botResult(true, "DRY_RUN")]);
+    expect(spoofedBotDenied(decision)).toBeNull();
+  });
+
+  it("keeps the guarded write routes closed to every bot category", () => {
+    // The snippet's expansions (SEARCH_ENGINE / MONITOR / PREVIEW) stay
+    // commented out until a guarded write has a legitimate automated client.
+    expect(BOT_ALLOW).toEqual([]);
   });
 });
