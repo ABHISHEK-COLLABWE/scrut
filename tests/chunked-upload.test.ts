@@ -164,10 +164,38 @@ describe("chunked route wiring", () => {
 
   it("atomic rejects clean up the abandoned row; stray slices never outlive it", () => {
     // A rejected finalize must not leave an amber "uploading" ghost in the
-    // rail: invalid zips delete their row before answering — and every
-    // slice row is swept with it (or lazily by the idempotent branch).
+    // rail: invalid zips delete their row before answering, and the row carries
+    // its own slice rows with it (ON DELETE CASCADE). The pipeline collects
+    // whatever slices remain on the success side.
     expect(route.match(/prisma\.scan\.delete/g)?.length).toBeGreaterThanOrEqual(5);
-    expect(route.match(/scanChunk\.deleteMany/g)?.length).toBe(2);
+    // Finalize no longer collects slice rows anywhere: on a re-finalize they
+    // are the row's live storage (the pipeline reads them), on reject the row
+    // delete sweeps them, and on failure the pipeline's cleanup collects them.
+    expect(route.match(/scanChunk\.deleteMany/g)).toBeNull();
+  });
+
+  it("chunked archives are never stored as a row blob — slices are the storage of record", () => {
+    // The travel-once contract: finalize validates the assembled buffer but
+    // stores only its size, so the ~31 MB blob write (and the pipeline's
+    // re-read of it) are gone from every scan.
+    expect(route).toContain('data: { archiveBytes: archive.byteLength, status: "queued" }');
+    expect(route).not.toContain("data: { archive, archiveBytes");
+    // The idempotent branch answers, it does not collect.
+    expect(route).not.toContain("scanChunk.count({ where: { scanId } })");
+
+    const pipelineFile = readFileSync("apps/web/src/lib/pipeline/index.ts", "utf8");
+    // The pipeline materializes from slice rows and re-checks contiguity.
+    expect(pipelineFile).toContain("prisma.scanChunk.findMany");
+    expect(pipelineFile).toContain("Buffer.concat(sliceRows.map");
+    // Slices rank ahead of the row blob and object storage.
+    const slice = pipelineFile.indexOf("sliceArchive");
+    const blob = pipelineFile.indexOf("new Uint8Array(scan.archive)");
+    const object = pipelineFile.indexOf("await getArchive(scan.archiveKey)");
+    expect(slice).toBeGreaterThan(-1);
+    expect(slice).toBeLessThan(blob);
+    expect(blob).toBeLessThan(object);
+    // And the run's cleanup collects them, success or failure.
+    expect(pipelineFile).toContain("prisma.scanChunk.deleteMany");
   });
 
   it("uses the raw configured ceiling, not the platform-min one", () => {

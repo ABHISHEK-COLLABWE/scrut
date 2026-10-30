@@ -265,12 +265,10 @@ async function finalize(req: Request) {
   }
   if (scan.status !== "uploading") {
     // Idempotent: a retry whose first delivery committed before the response
-    // was lost must still read as success. Any slice rows surviving that crash
-    // window are dead weight now (cascade failed to fire) — collect them.
-    const leftover = await prisma.scanChunk.count({ where: { scanId } });
-    if (leftover > 0) {
-      await prisma.scanChunk.deleteMany({ where: { scanId } });
-    }
+    // was lost must still read as success. The slices are the row's LIVE
+    // storage now — the pipeline reads them to materialize its zip and
+    // collects them in its own cleanup — so this branch only answers; it
+    // never collects.
     return NextResponse.json({ ok: true, scanId, sourceName: scan.sourceName, sourceKind: "zip" });
   }
 
@@ -323,14 +321,17 @@ async function finalize(req: Request) {
     throw err;
   }
 
-  // Accepted: one write of the assembled archive, then the slice rows go.
-  // If the process dies between the two, a retried finalize lands in the
-  // idempotent branch above and still collects the leftovers.
+  // Accepted: the slices themselves are the storage of record. Storing the
+  // assembled blob here was one more ~31 MB cross-region write per scan —
+  // plus the pipeline then had to read it back for extraction. Both retired:
+  // the pipeline streams these same rows onto its local disk and collects
+  // them in its cleanup. A crash between here and the pipeline start loses
+  // nothing — the row reads "queued", and the idempotent branch above still
+  // answers success without touching live slices.
   await prisma.scan.update({
     where: { id: scanId },
-    data: { archive, archiveBytes: archive.byteLength, status: "queued" },
+    data: { archiveBytes: archive.byteLength, status: "queued" },
   });
-  await prisma.scanChunk.deleteMany({ where: { scanId } });
 
   const dayStart = startOfUtcDay();
   const usedToday = await countCompletedScans(ownerId, dayStart);

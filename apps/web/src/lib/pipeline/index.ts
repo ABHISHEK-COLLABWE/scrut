@@ -135,8 +135,25 @@ export async function processScanJob(
     });
     if (!scan) throw new Error("scan row not found");
     storedArchiveKey = scan.archiveKey;
+    // A chunked upload has no row copy and no object: its slices ARE the
+    // storage of record now — finalize validated them, queued the row and
+    // kept them. They are read here and assembled below, so the archive
+    // travels once per scan instead of twice through the database.
+    // Anything with none of the three shapes has nothing to scan.
+    let sliceArchive: Uint8Array | null = null;
     if (scan.sourceKind !== "url" && !scan.archive && !scan.archiveKey) {
-      throw new Error("scan has no uploaded archive to scan");
+      const sliceRows = await prisma.scanChunk.findMany({
+        where: { id: scanId },
+        orderBy: { seq: "asc" },
+        select: { seq: true, bytes: true },
+      });
+      if (!sliceRows.length) throw new Error("scan has no uploaded archive to scan");
+      // Defensive re-check of finalize's contiguity verdict: gaps read as an
+      // interrupted upload, not a corrupt zip.
+      if (sliceRows.some((c, i) => c.seq !== i)) {
+        throw new Error("uploaded pieces are missing — start the scan again");
+      }
+      sliceArchive = Buffer.concat(sliceRows.map((c) => Buffer.from(c.bytes)));
     }
 
     await prisma.scan.update({
@@ -165,14 +182,18 @@ export async function processScanJob(
       emit("RT-01", "success", `Remote target is up: ${target.host} — attack loop will probe it`);
     }
 
-    // 1. Materialise the archive the web service stored — in object storage
-    // for new scans, on the row for legacy ones and installs without a bucket.
-    // Same bytes from this point on; only the source differs.
-    const archiveBytes = scan.archive
-      ? new Uint8Array(scan.archive)
-      : scan.archiveKey
-        ? await getArchive(scan.archiveKey)
-        : new Uint8Array(0);
+    // 1. Materialise the archive the web service stored — three sources, in
+    // priority order: a chunked upload's slice rows (assembled here, having
+    // never existed as a separate blob), object storage for bucket-installed
+    // scans, or the row for single-body posts and legacy installs. Same bytes
+    // from this point on; only the source differs.
+    const archiveBytes = sliceArchive
+      ? sliceArchive
+      : scan.archive
+        ? new Uint8Array(scan.archive)
+        : scan.archiveKey
+          ? await getArchive(scan.archiveKey)
+          : new Uint8Array(0);
     await mkdir(WORK_DIR, { recursive: true });
     zipPath = join(WORK_DIR, `${scanId}.zip`);
     await writeFile(zipPath, Buffer.from(archiveBytes));
@@ -582,6 +603,10 @@ export async function processScanJob(
     await prisma.scan
       .updateMany({ where: { id: scanId }, data: { archive: null, archiveKey: null } })
       .catch(() => {});
+    // Slice-native scans: their slice rows are this run's disposable
+    // footprint as well — collected here with the rest, on success and on
+    // failure. Free no-ops for single-body and remote scans (no slice rows).
+    await prisma.scanChunk.deleteMany({ where: { scanId } }).catch(() => {});
     // This run has reached a terminal state (the `.update` above already ran
     // inside try/catch). Any earlier *terminated* run of the same project is a
     // stacked duplicate of it — replaced, so the rail lists the project once.
