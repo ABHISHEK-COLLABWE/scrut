@@ -343,8 +343,9 @@ export async function processScanJob(
     // 5. Analyst (buddy-agent pentest loop, RT/BT/Judge pipeline, or offline heuristics)
     //
     // The AI phase gets a bounded slice of this function's lifetime. Without a
-    // deadline, one slow free model turns the platform's 60s cap into a scan
-    // that never finishes: the invocation is killed, the row stays "running"
+    // deadline, one slow free model turns the platform's function cap into a
+    // scan that never finishes: the invocation is killed, the row stays
+    // "running"
     // forever, the user's trial is burned, and nothing is reported. With one,
     // whatever the models produced in time still counts, and the scan
     // finalizes on the deterministic findings instead of hanging.

@@ -20,12 +20,11 @@ import { validateTargetUrl } from "@/lib/url-target";
 
 export const runtime = "nodejs";
 // The scan itself runs after the response, inside this invocation's lifetime.
-// PaaS platforms cap this per plan, so the pipeline has to stay short: with the
-// JS-only scanners a normal project finishes well inside it. URL scans attack a
-// live host with no static pass to lean on, so they get the larger budget —
-// keep maxDuration above the AI deadline (AI_BUDGET_URL_MS) or the platform
-// kills the invocation first and the scan dies mid-attack.
-export const maxDuration = 150;
+// Fluid compute is enabled for the project (vercel.json), so this ceiling is
+// 300s and the AI deadlines must sit inside it — keep maxDuration above the AI
+// deadline (AI_BUDGET_URL_MS) or the platform kills the invocation before the
+// deadline fires and the scan dies mid-attack.
+export const maxDuration = 300;
 
 // Serverless request bodies are capped well below what a generous upload would
 // need, so the default is deliberately small. The effective limit is the lower

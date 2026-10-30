@@ -2,10 +2,10 @@ import { prisma } from "@vibesec/db";
 import { getOwnerId, ownsResource } from "@/lib/auth";
 
 export const runtime = "nodejs";
-// Matches the scan route: the scan itself is bounded by its own maxDuration, so
-// a stream never needs to outlive that by much. Kept at 60 because it is within
-// every hosting plan's limit — a value above the plan's cap fails the deploy.
-export const maxDuration = 60;
+// The stream must be able to live as long as the scan itself, else the viewer
+// hangs just when the report is finishing. Fluid compute raises the ceiling
+// (vercel.json) to the maxDuration the scan route pins, so both agree at 300s.
+export const maxDuration = 300;
 export const dynamic = "force-dynamic";
 
 /**
