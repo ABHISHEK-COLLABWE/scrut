@@ -143,7 +143,13 @@ export default function DashboardView(props: {
 
   // A scan that is still going: the live mind map takes the hero slot above
   // the metrics while it runs, then the route refresh swaps in its findings.
-  const active = scans.find((s) => s.status === "queued" || s.status === "running") ?? null;
+  // "uploading" belongs here too — a big archive spends minutes in transfer
+  // BEFORE the row is queued, and the old query ignored that state entirely,
+  // which is the dashboard reading as completely empty ("nothing saved")
+  // while the upload was actually healthy and in flight.
+  const active =
+    scans.find((s) => s.status === "queued" || s.status === "running" || s.status === "uploading") ??
+    null;
 
   // Newest-first: [0] is the latest run, [1] the one to compare against.
   const latest = completed[0] ?? null;
@@ -218,14 +224,36 @@ export default function DashboardView(props: {
           {/* The run starters live on the page itself: a .zip upload and a live URL. */}
           <DashboardUploader liveUrlScans={props.liveUrlScans} />
 
-          {/* The live scan holds the hero slot while a run is in flight. */}
-          {active && (
+          {/* The live scan holds the hero slot while a run is in flight. An
+              archive still transferring gets its own honest card: the mind
+              map subscribes to pipeline events that do not exist yet, and a
+              graph idling at zero read as the scan vanishing. */}
+          {active && active.status !== "uploading" && (
             <section
               className="mb-4 overflow-hidden rounded-xl border border-[#E7E7E3] bg-white shadow-[0_1px_2px_rgba(20,20,15,0.04)]"
               aria-label="Live scan"
             >
               <div className="h-[560px]">
                 <LiveScanGraph scanId={active.id} status={active.status} />
+              </div>
+            </section>
+          )}
+          {active?.status === "uploading" && (
+            <section
+              className="mb-4 flex items-center gap-3 rounded-xl border border-[#E7E7E3] bg-white px-5 py-4 shadow-[0_1px_2px_rgba(20,20,15,0.04)]"
+              aria-label="Upload in progress"
+            >
+              <span
+                className="grid h-8 w-8 shrink-0 place-items-center rounded-lg"
+                style={{ background: GREEN_SOFT }}
+              >
+                <Icon name="folder" size={15} />
+              </span>
+              <div className="min-w-0">
+                <p className="text-[13px] font-medium">Uploading {active.sourceName}…</p>
+                <p className="mt-0.5 text-[12px] leading-relaxed text-[#6B6B66]">
+                  The scan starts — and the live map appears here — as soon as the transfer completes.
+                </p>
               </div>
             </section>
           )}

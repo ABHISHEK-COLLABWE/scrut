@@ -56,8 +56,6 @@ const ZIP_MAGIC = [0x50, 0x4b]; // "PK"
 const MAX_SEQ = Math.ceil(MAX_BYTES / CHUNK_SIZE_BYTES);
 
 /** One in-flight upload per account: each needs the row's write head. */
-const STALE_UPLOAD_MS = 30 * 60 * 1000;
-
 function badRequest(message: string, status = 400) {
   return NextResponse.json({ error: message }, { status });
 }
@@ -126,22 +124,17 @@ async function init(req: Request) {
     return badRequest(`Archive too large (max ${MAX_UPLOAD_MB} MB).`, 413);
   }
 
-  // One in-flight upload at a time: a second chunk writer has no head on the
-  // row. A genuinely stale one (abandoned tab, dead phone) ages out of the
-  // way instead of locking the account forever — and its slice rows go with
-  // it (the cascade is what makes rejection of a half-upload free storage).
+  // One in-flight upload at a time — and LAST WINS: starting a new upload
+  // cancels any half-finished one instead of locking the account for its
+  // staleness window. The old resume contract is gone (chunks now travel in
+  // parallel and a fresh upload re-sends everything), so a row from a killed
+  // tab has nothing to resume: deleting it (cascade sweeps its slice rows)
+  // beats leaving an invisible 30-minute lock on the account's next scan.
   const inflight = await prisma.scan.findFirst({
     where: { ownerId, status: "uploading" },
     orderBy: { createdAt: "desc" },
   });
   if (inflight) {
-    const age = Date.now() - inflight.updatedAt.getTime();
-    if (age < STALE_UPLOAD_MS) {
-      return NextResponse.json(
-        { error: "upload_in_progress", message: "An upload is already in progress — finish or restart it first." },
-        { status: 409 }
-      );
-    }
     await prisma.scan.delete({ where: { id: inflight.id } }).catch(() => {});
   }
 

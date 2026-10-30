@@ -85,9 +85,18 @@ describe("chunked route wiring", () => {
     }
   });
 
-  it("one in-flight upload owns the account; stale ones age out", () => {
+  it("one in-flight upload owned the account — and a new start now cancels the old one", () => {
+    // last-wins: a killed tab left an INVISIBLE uploading row that locked new
+    // starts out for its staleness window (and the seat never showed why).
+    // The redesign has no resume contract left, so init sweeps the old row
+    // and its slice rows cascade with it.
     expect(route).toContain('findFirst({\n    where: { ownerId, status: "uploading" }');
-    expect(route).toContain("STALE_UPLOAD_MS");
+    expect(route).not.toContain("upload_in_progress");
+    const findInflight = route.indexOf('findFirst({\n    where: { ownerId, status: "uploading" }');
+    const sweepDelete = route.indexOf("prisma.scan.delete({ where: { id: inflight.id } })", findInflight);
+    expect(sweepDelete).toBeGreaterThan(findInflight);
+    // No staleness window between them: the sweep is unconditional.
+    expect(route.slice(findInflight, sweepDelete)).not.toContain("Date.now()");
   });
 
   it("each chunk is its own small INSERT — never a re-write of the archive", () => {
