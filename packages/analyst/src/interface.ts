@@ -27,6 +27,15 @@ export interface AnalystContext {
   deterministicFindings: RawFinding[];
   emit: (event: AnalystEvent) => void;
   signal?: AbortSignal;
+  /**
+   * The total wall-clock budget of the AI phase, in milliseconds — the number
+   * behind `signal`, passed so the analyst can RESERVE a slice per phase.
+   * Without it the first phase consumes the deadline unchecked and the
+   * verifier dies to the abort having confirmed nothing ("hit its time
+   * budget" while every proposed path went overseen; measured live: a 43s
+   * enumeration inside a 45s budget released a 2s verification).
+   */
+  budgetMs?: number;
 }
 
 export interface AnalystResult {

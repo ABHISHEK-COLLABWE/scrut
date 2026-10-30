@@ -352,13 +352,22 @@ export async function processScanJob(
     const analyst = createAnalystFromEnv();
     // Remote-target scans get a longer deadline: there is no deterministic pass
     // to fall back on (a URL has no source to scan), so the attack loop IS the
-    // report — and a live host needs more turns than 45s allowed. The platform
-    // cap on the API route (maxDuration) is the outer bound; keep that one
-    // higher than this or the invocation dies before the deadline fires.
+    // report — and a live host needs more turns than a short deadline allowed.
+    // The platform cap on the API route (maxDuration) is the outer bound; keep
+    // that one higher than this or the invocation dies before the deadline
+    // fires.
+    //
+    // 90s, not 45s: measured on prod the enumeration alone consumed 43 of the
+    // shared 45s, and the run died at the verify step with "hit its time
+    // budget" having confirmed nothing. The analyst now RESERVES per-phase
+    // windows out of this number (see buddy-agent), so the budget is a total
+    // that must fit three phases, not a phase one lottery — and the reserve
+    // math needs room outside it for a judge pass. 90s + extraction + writes
+    // still sits far under the route's 300s maxDuration.
     const aiBudgetMs = Number(
       remoteTarget
         ? (process.env.AI_BUDGET_URL_MS ?? 110_000)
-        : (process.env.AI_BUDGET_MS ?? 45_000)
+        : (process.env.AI_BUDGET_MS ?? 90_000)
     );
     const aiSignal = AbortSignal.any(
       [signal, AbortSignal.timeout(aiBudgetMs)].filter(
@@ -380,6 +389,9 @@ export async function processScanJob(
         else emit(e.agent, e.level, e.message, e.meta);
       },
       signal: aiSignal,
+      // The same number behind `signal`, so the analyst can reserve per-phase
+      // windows instead of the first phase consuming the whole deadline.
+      budgetMs: aiBudgetMs,
     };
     emit("SYSTEM", "info", `Analyst starting: ${analyst.analystName}`, {
       kind: "graph-analyst",

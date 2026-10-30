@@ -1,4 +1,5 @@
 import { describe, expect, it, afterEach, beforeEach } from "vitest";
+import { readFileSync } from "node:fs";
 import { DEFAULT_MODEL_CHAIN, makeChainResolver } from "../packages/analyst/src/openrouter.js";
 import {
   RT_SYSTEM,
@@ -139,5 +140,44 @@ describe("system prompts", () => {
     // is the specific complaint this rewrite addresses.
     expect(RT_SYSTEM).toMatch(/AI coding tools|AI-generated/i);
     expect(RT_SYSTEM).toMatch(/middleware|IDOR|ownership/i);
+  });
+});
+
+describe("ai phase budget is reserved per phase, not first-come", () => {
+  const buddy = readFileSync(
+    new URL("../packages/analyst/src/buddy-agent.ts", import.meta.url),
+    "utf8"
+  );
+  const pipeline = readFileSync(
+    new URL("../apps/web/src/lib/pipeline/index.ts", import.meta.url),
+    "utf8"
+  );
+
+  it("the caller passes the budget down, and the default has room for all three phases", () => {
+    // The 45s default died live: a 43s enumeration consumed it, the verifier
+    // died to the abort, and the run announced "hit its time budget" having
+    // confirmed 0 paths. The sum must fit propose + verify + judge.
+    expect(pipeline).toContain("budgetMs: aiBudgetMs");
+    expect(pipeline).toContain("AI_BUDGET_MS ?? 90_000");
+    expect(pipeline).not.toContain("AI_BUDGET_MS ?? 45_000");
+  });
+
+  it("enumeration and verification reserve their own windows", () => {
+    // 40% propose, 35% verify — measured from when each phase starts, so a
+    // slow enumeration cannot starve verification again.
+    expect(buddy).toContain("ctx.budgetMs * 0.4");
+    expect(buddy).toContain("ctx.budgetMs * 0.35");
+    expect(buddy).toContain("signal: rtSignal");
+    expect(buddy).toContain("signal: btSignal");
+  });
+
+  it("a panel-less fallback still gets real budget — the global one", () => {
+    // By the time the solo fallback fires, the enumeration window is usually
+    // spent; a solo call bound to that window would abort without trying.
+    const solo = buddy.indexOf("runRedTeamSolo");
+    expect(solo).toBeGreaterThan(-1);
+    expect(buddy.slice(solo, buddy.indexOf('message: `Proposed', solo))).toContain(
+      "signal: ctx.signal"
+    );
   });
 });

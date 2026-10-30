@@ -135,8 +135,20 @@ export class BuddyAgentAnalyst implements Analyst {
     }
 
     // ---- Exploit enumeration (RT), fanned out across a panel ----
+    // Phase windows: the caller's total budget is divided so no phase can eat
+    // another's share. Enumeration gets 40%, verification 35%; the judge runs
+    // on the global signal, i.e. whatever remains (early finishers donate
+    // their savings forward, late ones are fenced). Measured on prod: a 43s
+    // enumeration inside one shared 45s signal released a ~2s verification —
+    // the run then "hit its time budget" and confirmed 0 paths. The global
+    // signal still fences everything; these are reservations, not extensions.
+    const rtWindowMs = ctx.budgetMs ? Math.floor(ctx.budgetMs * 0.4) : undefined;
+    const rtSignal =
+      rtWindowMs !== undefined
+        ? AbortSignal.any([ctx.signal, AbortSignal.timeout(rtWindowMs)].filter((s): s is AbortSignal => s !== undefined))
+        : ctx.signal;
     const redTeamUser = `${untrusted("RECON_LOG", toolLog.slice(0, 120).join("\n") || "(no tools run)")}\n\nREPO MAP:\n${JSON.stringify({ languages: repoMap.languages, frameworks: repoMap.frameworks, fileCount: repoMap.fileCount })}\n\nDETERMINISTIC FINDINGS:\n${ctx.deterministicFindings.slice(0, 30).map((f) => `- [${f.tool}/${f.severity}] ${f.title} ${f.path ?? ""}:${f.startLine ?? ""}`).join("\n") || "(none)"}\n\nEnumerate concrete attack paths grounded in the recon.`;
-    const panel = await resolveRedTeamPanel({ signal: ctx.signal });
+    const panel = await resolveRedTeamPanel({ signal: rtSignal });
     emit({
       agent: "RT-01",
       level: "info",
@@ -146,7 +158,7 @@ export class BuddyAgentAnalyst implements Analyst {
       apiKey: this.apiKey,
       panel,
       user: `${panelPreamble(panel.length)}\n\n${redTeamUser}`,
-      signal: ctx.signal,
+      signal: rtSignal,
       emit: ctx.emit,
     });
     for (const m of red.served) served.add(m);
@@ -154,8 +166,9 @@ export class BuddyAgentAnalyst implements Analyst {
       emit({ agent: "RT-01", level: "info", message: "The review panel had no responses — running the attack pass on a single model" });
       red = await runRedTeamSolo({
         apiKey: this.apiKey,
-        // Solo recovery walks the whole pool (see pipeline.ts) — the pinned
-        // panel chain would collapse the fallback to one model.
+        // Solo recovery runs on the GLOBAL signal, not the closed enumeration
+        // window: by the time the fallback fires the window is usually spent,
+        // and a solo call with an already-aborted signal just fails silently.
         models: await resolveModelPool({ signal: ctx.signal }),
         user: redTeamUser,
         signal: ctx.signal,
@@ -170,6 +183,13 @@ export class BuddyAgentAnalyst implements Analyst {
     });
 
     // ---- Verification (BT) ----
+    // Its own window, counted from NOW (not from the run's start), so a slow
+    // enumeration leaves verification a real share instead of the leftovers.
+    const btWindowMs = ctx.budgetMs ? Math.floor(ctx.budgetMs * 0.35) : undefined;
+    const btSignal =
+      btWindowMs !== undefined
+        ? AbortSignal.any([ctx.signal, AbortSignal.timeout(btWindowMs)].filter((s): s is AbortSignal => s !== undefined))
+        : ctx.signal;
     let blue: { assessments: z.infer<typeof BlueTeamAssessmentSchema>[] } = { assessments: [] };
     if (red.paths.length > 0) {
       emit({ agent: "BT-02", level: "info", message: "adversarially verifying each proposed path" });
@@ -180,7 +200,7 @@ export class BuddyAgentAnalyst implements Analyst {
         user: `${untrusted("RECON_LOG", toolLog.slice(0, 120).join("\n"))}\n\nCANDIDATE ATTACK PATHS (a "models" array on each path lists which independent models reported it — corroboration is evidence, not proof):\n${JSON.stringify(red.paths, null, 2)}\n\nAssess each path — try to refute it.`,
         schema: z.object({ assessments: z.array(BlueTeamAssessmentSchema) }),
         maxTokens: 4000,
-        signal: ctx.signal,
+        signal: btSignal,
         onEvent: ctx.emit,
         label: "BT-02",
       });
