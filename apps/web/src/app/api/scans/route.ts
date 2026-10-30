@@ -19,6 +19,7 @@ import {
   arcjetGuard,
   arcjetUserGuard,
   PROMPT_ANALYSIS_LIMIT,
+  URL_SCAN_TOKEN_COST,
 } from "@/lib/arcjet";
 import { effectiveUploadMb } from "@/lib/upload-limit";
 import { validateTargetUrl } from "@/lib/url-target";
@@ -98,12 +99,6 @@ export async function POST(req: Request) {
     return badRequest("Sign in to start a scan.", 401);
   }
 
-  // The IP window above is shared by everyone behind a NAT or a proxy, so it
-  // cannot bound a single account. This one is keyed on the authenticated id
-  // and is the only limit that survives cold starts.
-  const overBudget = await arcjetUserGuard(req, ownerId);
-  if (overBudget) return overBudget;
-
   // The Scan row carries a foreign key to User, so the mirror must exist
   // before the insert. Upserting here keeps the table self-filling: no
   // webhook, and profile changes sync on the next scan.
@@ -159,6 +154,15 @@ export async function POST(req: Request) {
   const single = form.get("file");
   const many = form.getAll("files").filter((f): f is File => f instanceof File);
   const pastedUrl = form.get("url");
+
+  // The IP window above cannot bound a single account (shared NAT/proxies),
+  // so the durable per-account budget takes over here — after the shape is
+  // known, because a live URL target drains it faster than an archive scan.
+  const urlScan = !(single instanceof File) && many.length === 0 && Boolean(pastedUrl);
+  const overBudget = await arcjetUserGuard(req, ownerId, {
+    requested: urlScan ? URL_SCAN_TOKEN_COST : 1,
+  });
+  if (overBudget) return overBudget;
 
   // Remote-target scan: no archive, just a public URL the attack loop probes.
   // Validated here AND re-validated in the pipeline — a private address must

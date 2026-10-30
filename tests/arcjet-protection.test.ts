@@ -151,6 +151,14 @@ describe("route wiring", () => {
     expect(post.indexOf("createScan(")).toBeGreaterThan(firstGuard);
     expect(post.indexOf("buildZip(")).toBeGreaterThan(firstGuard);
   });
+
+  it("prices the account budget after the upload shape is known", async () => {
+    const post = await routeBody("../apps/web/src/app/api/scans/route.ts");
+    const userGuardAt = post.indexOf("arcjetUserGuard(");
+    // The cost needs the parsed fields; a live URL target pays heavier.
+    expect(post.indexOf("pastedUrl")).toBeLessThan(userGuardAt);
+    expect(post.indexOf("URL_SCAN_TOKEN_COST")).toBeGreaterThan(userGuardAt);
+  });
 });
 
 /**

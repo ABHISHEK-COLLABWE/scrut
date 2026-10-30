@@ -55,7 +55,7 @@ import arcjet, {
   fixedWindow,
   sensitiveInfo,
   shield,
-  slidingWindow,
+  tokenBucket,
   type ArcjetDecision,
 } from "@arcjet/next";
 
@@ -63,6 +63,13 @@ export const ARCJET_KEY = process.env.ARCJET_KEY ?? "";
 
 /** Scans one signed-in account may start per hour, fleet-wide. */
 export const USER_SCANS_PER_HOUR = 10;
+
+/**
+ * The bucket's unit-price for a live-URL target: it runs an attack loop that
+ * probes a real host for the whole function lifetime (up to 110s of AI work
+ * vs 45s for an archive scan), so it drains the same budget twice as fast.
+ */
+export const URL_SCAN_TOKEN_COST = 2;
 
 /**
  * Entities the default in-process detector actually understands: anything
@@ -133,11 +140,16 @@ export const arcjetUserClient = ARCJET_KEY
   ? arcjet({
       key: ARCJET_KEY,
       rules: [
-        slidingWindow({
+        tokenBucket({
           mode: "LIVE",
           characteristics: ["userId"],
-          interval: "1h",
-          max: USER_SCANS_PER_HOUR,
+          // Same 10/hour budget the sliding window bounded, now cost-aware:
+          // capacity 10 spends in one burst, then refills continuously
+          // (10 tokens per 60 minutes), so the cap curve differs only in
+          // the shape of the wait, never in the amount.
+          capacity: USER_SCANS_PER_HOUR,
+          refillRate: USER_SCANS_PER_HOUR / 60,
+          interval: "1m",
         }),
       ],
     })
@@ -161,7 +173,7 @@ export function arcjetStatus(): ArcjetRuleStatus {
       "prompt-injection (live)",
       "sensitive-info (dry-run)",
       "20/1h per IP",
-      `${USER_SCANS_PER_HOUR}/1h per user`,
+      `${USER_SCANS_PER_HOUR}/1h per user (token bucket; URL scans cost ${URL_SCAN_TOKEN_COST})`,
     ],
   };
 }
@@ -286,9 +298,17 @@ export async function arcjetContentGuard(
 /**
  * Per-account cap. Needs the authenticated id, so it runs after `getOwnerId()`
  * — a signed-in user on a shared IP is bounded by their own budget, not their
- * neighbours'.
+ * neighbours'. `requested` is the bucket cost of this particular request; a
+ * scan route passes a heavier price for a live-URL target.
  */
-export async function arcjetUserGuard(req: Request, userId: string): Promise<Response | null> {
+export async function arcjetUserGuard(
+  req: Request,
+  userId: string,
+  options?: { requested?: number }
+): Promise<Response | null> {
   if (!arcjetUserClient) return null;
-  return arcjetDecisionResponse(await arcjetUserClient.protect(req, { userId }), "user");
+  return arcjetDecisionResponse(
+    await arcjetUserClient.protect(req, { userId, requested: options?.requested ?? 1 }),
+    "user"
+  );
 }
