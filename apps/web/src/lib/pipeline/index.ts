@@ -364,6 +364,11 @@ export async function processScanJob(
     // that must fit three phases, not a phase one lottery — and the reserve
     // math needs room outside it for a judge pass. 90s + extraction + writes
     // still sits far under the route's 300s maxDuration.
+    //
+    // 2026-10-30: the environment that defeated this default three times over
+    // is gone (ANALYST_MODE forcing the unfenced pipeline analyst for 41 days,
+    // AI_TIMEOUT_MS from the 40s era, and a 45s AI_BUDGET_MS debug pin). Prod
+    // now resolves to buddy mode and the numbers below rule again.
     const aiBudgetMs = Number(
       remoteTarget
         ? (process.env.AI_BUDGET_URL_MS ?? 110_000)
