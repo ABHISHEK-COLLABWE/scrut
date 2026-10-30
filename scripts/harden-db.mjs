@@ -20,7 +20,7 @@ try {
   const rows = await sql`
     select relname, relrowsecurity
     from pg_class
-    where relname in ('User', 'Scan', 'Finding', 'ScanEvent', 'WaitlistEntry', 'Workspace')
+    where relname in ('User', 'Scan', 'Finding', 'ScanEvent', 'WaitlistEntry', 'Workspace', 'ScanChunk')
     order by 1
   `;
   // Kept in sync with the list above by tests/db-schema.test.ts — a new table
@@ -28,6 +28,7 @@ try {
   const missing = [
     "Finding",
     "Scan",
+    "ScanChunk",
     "ScanEvent",
     "User",
     "WaitlistEntry",

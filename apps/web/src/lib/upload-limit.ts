@@ -68,6 +68,9 @@ export const CHUNK_BODY_MB = 4;
 /**
  * The client-side slice size in bytes, declared to the uploader by the init
  * step (so a future retune here propagates without touching the client).
+ * Slices travel IN PARALLEL (three at a time) and may be re-delivered by a
+ * flaky network — the server keys them by (scanId, seq), so a duplicate is
+ * a no-op, not a corruption.
  */
 export const CHUNK_SIZE_BYTES = 3.5 * 1024 * 1024;
 
@@ -82,7 +85,15 @@ export function configuredUploadMb(configuredMb: string | undefined): number {
   return Number.isFinite(n) && n > 0 ? n : 500;
 }
 
-/** The only byte offset chunk `index` may claim — strict sequential intake. */
-export function expectedChunkOffset(index: number, chunkBytes: number): number {
-  return index * chunkBytes;
+/**
+ * How many slices an upload of `sizeBytes` splits into — the client's loop
+ * bound and the server's cheap intake ceiling (a seq at or over a zip's own
+ * count can never be part of the contiguous 0..N finalize requires).
+ */
+export function chunkCount(
+  sizeBytes: number,
+  chunkBytes: number = CHUNK_SIZE_BYTES
+): number {
+  if (!Number.isSafeInteger(sizeBytes) || sizeBytes <= 0) return 0;
+  return Math.ceil(sizeBytes / chunkBytes);
 }

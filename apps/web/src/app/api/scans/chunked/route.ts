@@ -1,6 +1,6 @@
 import { NextResponse, after } from "next/server";
 import { revalidateTag } from "next/cache";
-import { prisma } from "@vibesec/db";
+import { prisma, Prisma } from "@vibesec/db";
 import { processScanJob } from "@/lib/pipeline";
 import { preflightZip, UnsafeArchiveError } from "@/lib/pipeline/extract";
 import { getOwnerId, ensureUser, hasUnlimitedScans } from "@/lib/auth";
@@ -13,12 +13,7 @@ import {
 } from "@/lib/trials";
 import { clientIp, rateLimit, tooMany } from "@/lib/rate-limit";
 import { arcjetGuard, arcjetUserGuard } from "@/lib/arcjet";
-import {
-  CHUNK_BODY_MB,
-  CHUNK_SIZE_BYTES,
-  configuredUploadMb,
-  expectedChunkOffset,
-} from "@/lib/upload-limit";
+import { CHUNK_SIZE_BYTES, configuredUploadMb } from "@/lib/upload-limit";
 
 export const runtime = "nodejs";
 // Same ceiling as /api/scans: a chunked archive still runs through the same
@@ -32,28 +27,33 @@ export const maxDuration = 300;
  * The platform kills any single larger body *before this code runs* (413
  * FUNCTION_PAYLOAD_TOO_LARGE — the client cannot even read our own error).
  * The fix is not a bigger server: it is not sending one body. The uploader
- * slices the zip into CHUNK_SIZE_BYTES pieces; this route
+ * slices the zip into CHUNK_SIZE_BYTES pieces and this route
  *
  *   init      → opens the scan row now (status "uploading"), paying the same
  *               gates as a normal start: edge guard, sign-in, the per-account
  *               rate limit, the free-tier day window, the token bucket.
- *   chunk     → appends one slice, strictly at the byte offset the row's
- *               current archiveBytes marks — so a dropped request resumes
- *               exactly where it stopped instead of corrupting the bytes.
- *   finalize  → applies every validation the normal POST applies to a whole
- *               zip (magic bytes, preflightZip, size) and only then flips the
- *               row to "queued" and hands the pipeline its job.
+ *   chunk     → stores one slice as its own ScanChunk row. Chunks may arrive
+ *               in any order and twice (retried requests are idempotent on
+ *               the (scanId, seq) unique pair) — nothing here requires a
+ *   finalize  → reads the slice rows ONCE in sequence order, concatenates,
+ *               applies every validation the normal POST applies to a whole
+ *               zip (magic bytes, preflightZip, size) and only then writes
+ *               the assembled archive to the scan row, flips it to "queued"
+ *               and hands the pipeline its job.
  *
- * Chunks accumulate on the scan row's archive column (the "db" backend of
- * archive-store). When an S3 bucket is configured the same protocol can move
- * its assembled bytes there — the finalize step is backend-agnostic by
- * reading the row either way.
+ * Why a row per slice and not appending to Scan.archive: every append had to
+ * re-read and re-write the whole assembled buffer, so an N-chunk upload moved
+ * ~N²/2 chunks of cross-region bytes (~224 MB for a 25 MB zip in Mumbai) and
+ * forced strictly sequential intake. Storing each slice once means one small
+ * INSERT per chunk (the uploader runs three in parallel) and exactly one
+ * ordered read + one big write at the end.
  */
 
 const MAX_UPLOAD_MB = configuredUploadMb(process.env.MAX_UPLOAD_MB);
 const MAX_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
-const CHUNK_BYTES_SERVER = CHUNK_BODY_MB * 1024 * 1024;
 const ZIP_MAGIC = [0x50, 0x4b]; // "PK"
+/** Seqs at or over this can never belong to a contiguous zip — reject cheap. */
+const MAX_SEQ = Math.ceil(MAX_BYTES / CHUNK_SIZE_BYTES);
 
 /** One in-flight upload per account: each needs the row's write head. */
 const STALE_UPLOAD_MS = 30 * 60 * 1000;
@@ -128,7 +128,8 @@ async function init(req: Request) {
 
   // One in-flight upload at a time: a second chunk writer has no head on the
   // row. A genuinely stale one (abandoned tab, dead phone) ages out of the
-  // way instead of locking the account forever.
+  // way instead of locking the account forever — and its slice rows go with
+  // it (the cascade is what makes rejection of a half-upload free storage).
   const inflight = await prisma.scan.findFirst({
     where: { ownerId, status: "uploading" },
     orderBy: { createdAt: "desc" },
@@ -172,10 +173,10 @@ async function init(req: Request) {
 }
 
 async function chunk(req: Request) {
-  // No edge/Arcjet guard here by design: a large upload is several requests,
-  // and the per-IP window (20/h) would deny legit multi-chunk archives.
-  // The abuse boundary is ownership anyway — only your own "uploading" row
-  // accepts bytes — and totals are capped below.
+  // No edge/Arcjet guard by design: a large upload IS several requests, and
+  // the per-IP window (20/h) would deny legit multi-chunk archives. The abuse
+  // boundary is ownership anyway — bytes land only on the caller's own
+  // "uploading" row — and the totals are capped here and again at finalize.
   const ownerId = await getOwnerId();
   if (!ownerId) return badRequest("Sign in to continue the upload.", 401);
 
@@ -185,7 +186,7 @@ async function chunk(req: Request) {
 
   const scan = await prisma.scan.findUnique({
     where: { id: scanId },
-    select: { ownerId: true, status: true, archive: true, archiveBytes: true },
+    select: { ownerId: true, status: true, archiveBytes: true },
   });
   if (!scan || scan.ownerId !== ownerId) {
     // Not owning it must read the same as it never existing.
@@ -202,41 +203,46 @@ async function chunk(req: Request) {
     return badRequest("Could not read that chunk — try again.");
   }
   const file = form.get("file");
-  const indexRaw = Number(form.get("index"));
-  if (!(file instanceof File) || !Number.isSafeInteger(indexRaw) || indexRaw < 0) {
+  const seqRaw = Number(form.get("seq"));
+  if (!(file instanceof File) || !Number.isSafeInteger(seqRaw) || seqRaw < 0) {
     return badRequest("That chunk arrived without its bytes or position.");
   }
-  if (file.size <= 0 || file.size > CHUNK_BYTES_SERVER) {
-    return badRequest(`Chunks must be between 1 byte and ${CHUNK_BODY_MB} MB.`);
+  if (seqRaw >= MAX_SEQ) {
+    return badRequest("That archive is too finely sliced — restart the upload.");
+  }
+  if (file.size <= 0 || file.size > CHUNK_SIZE_BYTES) {
+    return badRequest(`Chunks must be between 1 byte and the ${CHUNK_SIZE_BYTES} byte slice.`);
   }
 
-  // Strict sequential intake: the row's byte count is the write head. A
-  // repeated or reordered chunk is refused with the offset it should carry,
-  // so an interrupted upload resumes instead of restarting.
-  const bytesSoFar = scan.archiveBytes ?? 0;
-  const offset = expectedChunkOffset(indexRaw, CHUNK_SIZE_BYTES);
-  if (offset !== bytesSoFar) {
-    return NextResponse.json(
-      {
-        error: "chunk_out_of_order",
-        expectedOffset: bytesSoFar,
-        expectedChunkIndex: Math.floor(bytesSoFar / CHUNK_SIZE_BYTES),
-      },
-      { status: 409 }
-    );
-  }
-
-  const part = Buffer.from(await file.arrayBuffer());
-  const assembled = Buffer.concat([Buffer.from(scan.archive ?? []), part]);
-  if (assembled.byteLength > MAX_BYTES) {
+  // Total guard before the bytes are accepted: the running sum (stepped by
+  // every landed chunk below) plus this one must stay under the ceiling.
+  if ((scan.archiveBytes ?? 0) + file.size > MAX_BYTES) {
     return badRequest(`Archive too large (max ${MAX_UPLOAD_MB} MB).`, 413);
   }
 
+  const part = Buffer.from(await file.arrayBuffer());
+  try {
+    // One small INSERT — the whole point of this storage shape: no re-reading
+    // or re-writing of the assembled archive, no cross-region concat per call.
+    await prisma.scanChunk.create({
+      data: { scanId, seq: seqRaw, bytes: part },
+    });
+  } catch (err) {
+    // The (scanId, seq) pair is unique: a retried request whose first delivery
+    // DID land is answered ok without touching the row or the sum — duplicate
+    // delivery can never store the slice twice.
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+      return NextResponse.json({ ok: true, duplicate: true });
+    }
+    throw err;
+  }
+  // Postgres applies `+ file.size` under a row lock, so three parallel workers
+  // stepping the counter lose no updates regardless of arrival order.
   await prisma.scan.update({
     where: { id: scanId },
-    data: { archive: assembled, archiveBytes: assembled.byteLength },
+    data: { archiveBytes: { increment: file.size } },
   });
-  return NextResponse.json({ ok: true, received: assembled.byteLength });
+  return NextResponse.json({ ok: true, landed: seqRaw });
 }
 
 async function finalize(req: Request) {
@@ -254,17 +260,53 @@ async function finalize(req: Request) {
 
   const scan = await prisma.scan.findUnique({
     where: { id: scanId },
-    select: { ownerId: true, status: true, archive: true, archiveBytes: true, sourceName: true },
+    select: { ownerId: true, status: true, sourceName: true },
   });
   if (!scan || scan.ownerId !== ownerId) {
     return badRequest("That upload no longer exists — start the scan again.", 404);
   }
   if (scan.status !== "uploading") {
-    return badRequest("This upload was already finalized.", 409);
+    // Idempotent: a retry whose first delivery committed before the response
+    // was lost must still read as success. Any slice rows surviving that crash
+    // window are dead weight now (cascade failed to fire) — collect them.
+    const leftover = await prisma.scanChunk.count({ where: { scanId } });
+    if (leftover > 0) {
+      await prisma.scanChunk.deleteMany({ where: { scanId } });
+    }
+    return NextResponse.json({ ok: true, scanId, sourceName: scan.sourceName, sourceKind: "zip" });
   }
 
-  const archive = Buffer.from(scan.archive ?? []);
-  if (archive.byteLength < 22) return badRequest("That archive looks empty.");
+  // The one ordered read of the whole upload, right before assembly.
+  const chunks = await prisma.scanChunk.findMany({
+    where: { scanId },
+    orderBy: { seq: "asc" },
+    select: { seq: true, bytes: true },
+  });
+  if (chunks.length === 0) {
+    await prisma.scan.delete({ where: { id: scanId } }).catch(() => {});
+    return badRequest("The upload did not transfer — start the scan again.");
+  }
+  // Contiguous 0..N: a gap means a slice is missing, not corrupt — restart.
+  // Every slice but the last must be a full one, or a middle piece went
+  // missing way too. Both read as the same failure, and rows are cleaned.
+  const whole = chunks.length;
+  if (chunks.some((c, i) => c.seq !== i)) {
+    await prisma.scan.delete({ where: { id: scanId } }).catch(() => {});
+    return badRequest("Pieces of the upload are missing — start the scan again.");
+  }
+  if (chunks.some((c, i) => i < whole - 1 && c.bytes.byteLength !== CHUNK_SIZE_BYTES)) {
+    await prisma.scan.delete({ where: { id: scanId } }).catch(() => {});
+    return badRequest("Pieces of the upload are missing — start the scan again.");
+  }
+  const archive = Buffer.concat(chunks.map((c) => Buffer.from(c.bytes)));
+  if (archive.byteLength > MAX_BYTES) {
+    await prisma.scan.delete({ where: { id: scanId } }).catch(() => {});
+    return badRequest(`Archive too large (max ${MAX_UPLOAD_MB} MB).`, 413);
+  }
+  if (archive.byteLength < 22) {
+    await prisma.scan.delete({ where: { id: scanId } }).catch(() => {});
+    return badRequest("That archive looks empty.");
+  }
 
   // Everything the single-archive POST checks, checked here before the row
   // can become a real scan: magic bytes first (cheap), the central-directory
@@ -283,7 +325,14 @@ async function finalize(req: Request) {
     throw err;
   }
 
-  await prisma.scan.update({ where: { id: scanId }, data: { status: "queued" } });
+  // Accepted: one write of the assembled archive, then the slice rows go.
+  // If the process dies between the two, a retried finalize lands in the
+  // idempotent branch above and still collects the leftovers.
+  await prisma.scan.update({
+    where: { id: scanId },
+    data: { archive, archiveBytes: archive.byteLength, status: "queued" },
+  });
+  await prisma.scanChunk.deleteMany({ where: { scanId } });
 
   const dayStart = startOfUtcDay();
   const usedToday = await countCompletedScans(ownerId, dayStart);

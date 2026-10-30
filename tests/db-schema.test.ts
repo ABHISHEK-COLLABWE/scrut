@@ -67,6 +67,34 @@ describe("db schema: Workspace", () => {
   });
 });
 
+describe("db schema: ScanChunk", () => {
+  const chunk = flat(modelBody("ScanChunk"));
+
+  it("carries one slice of a chunked upload, keyed by scan + position", () => {
+    // The row-per-slice shape that makes big uploads fast: one small INSERT
+    // per chunk instead of concatenating the whole archive on every call.
+    expect(chunk).toContain("id String @id @default(cuid())");
+    expect(chunk).toContain("scanId String");
+    expect(chunk).toContain("seq Int");
+    expect(chunk).toContain("bytes Bytes");
+    expect(chunk).toContain("createdAt DateTime @default(now())");
+  });
+
+  it("is cascade-deleted with its scan and unique per position", () => {
+    // The scan row owns the slices: rejecting/deleting an upload must sweep
+    // its half-transferred megabytes with it, and the (scanId, seq) pair is
+    // what turns a re-delivered chunk into a no-op rather than corruption.
+    expect(chunk).toContain(
+      "scan Scan @relation(fields: [scanId], references: [id], onDelete: Cascade)"
+    );
+    expect(chunk).toContain("@@unique([scanId, seq])");
+  });
+
+  it("has the back side on Scan", () => {
+    expect(flat(modelBody("Scan"))).toContain("chunks ScanChunk[]");
+  });
+});
+
 describe("db schema: User", () => {
   const user = flat(modelBody("User"));
 
@@ -94,19 +122,21 @@ describe("db hardening: Workspace is not reachable through the Data API", () => 
       "ScanEvent",
       "WaitlistEntry",
       "Workspace",
+      "ScanChunk",
     ];
     for (const t of tables) {
       expect(hardening).toContain(`alter table "${t}" enable row level security;`);
     }
     expect(flat(hardening)).toContain(
-      "array['User', 'Scan', 'Finding', 'ScanEvent', 'WaitlistEntry', 'Workspace']"
+      "array['User', 'Scan', 'Finding', 'ScanEvent', 'WaitlistEntry', 'Workspace', 'ScanChunk']"
     );
   });
 
   it("is in the harden script's verification list", () => {
-    // pg_class in-list (postgres literals) + the expected list (JS literals).
-    expect(flat(hardenScript)).toContain("'WaitlistEntry', 'Workspace')");
-    expect(flat(hardenScript)).toContain('"WaitlistEntry", "Workspace"');
+    // pg_class in-list (postgres literals, appended) + the expected list (JS
+    // literals, alphabetized) — both must carry every table.
+    expect(flat(hardenScript)).toContain("'WaitlistEntry', 'Workspace', 'ScanChunk')");
+    expect(flat(hardenScript)).toContain('"Scan", "ScanChunk", "ScanEvent"');
   });
 });
 

@@ -90,6 +90,17 @@ export default function DashboardUploader({ liveUrlScans }: { liveUrlScans: bool
    * then queues the scan. The response shapes match `launch`'s so the
    * navigation and error handling stay one code path.
    */
+  /**
+   * Chunked upload for projects the platform's body cap would refuse whole.
+   * Three server steps: init opens the scan row, each chunk stores its slice
+   * as its own server-side row (duplicates are no-ops, so retries are safe),
+   * finalize assembles and validates like the one-request path before the
+   * scan queues. Slices travel in parallel — three workers pull from the one
+   * queue, which cuts a big upload to roughly a third of its wall time versus
+   * one-at-a-time — and each slice retries up to three times before the whole
+   * upload gives up visibly. The response shapes match `launch`'s so the
+   * navigation and error handling stay one code path.
+   */
   async function launchChunked(kind: Exclude<Busy, null>, whole: File) {
     setBusy(kind);
     setError(null);
@@ -114,27 +125,80 @@ export default function DashboardUploader({ liveUrlScans }: { liveUrlScans: bool
         return;
       }
       const scanId = initData.scanId;
-      const chunkBytes = Math.min(initData.chunkBytes, whole.size);
+      const chunkBytes = initData.chunkBytes;
+      const count = Math.ceil(whole.size / chunkBytes);
 
-      for (let offset = 0; offset < whole.size; offset += chunkBytes) {
-        const index = Math.floor(offset / chunkBytes);
-        const body = new FormData();
-        body.append("scanId", scanId);
-        body.append("index", String(index));
-        body.append("file", whole.slice(offset, Math.min(offset + chunkBytes, whole.size)), "chunk");
-        const res = await fetch(`/api/scans/chunked?step=chunk&scanId=${encodeURIComponent(scanId)}`, {
-          method: "POST",
-          body,
-        });
-        if (!res.ok) {
-          const data = (await res.json().catch(() => null)) as { message?: string; error?: string } | null;
-          setBusy(null);
-          setPct(null);
-          setError(data?.message ?? data?.error ?? "The upload was interrupted — try again.");
-          return;
+      // Three workers, one shared queue — a stalled slice leaves two lanes
+      // running instead of walking the file at the stalled one's pace.
+      let nextSeq = 0;
+      let landedBytes = 0;
+      let dead = false;
+      const fail = (message: string) => {
+        if (dead) return;
+        dead = true;
+        setBusy(null);
+        setPct(null);
+        setError(message);
+      };
+
+      const sendSlice = async (seq: number): Promise<boolean> => {
+        const start = seq * chunkBytes;
+        const blob = whole.slice(start, Math.min(start + chunkBytes, whole.size));
+        for (let attempt = 1; attempt <= 3; attempt++) {
+          if (dead) return false;
+          try {
+            const body = new FormData();
+            body.append("scanId", scanId);
+            body.append("seq", String(seq));
+            body.append("file", blob, "chunk");
+            const res = await fetch(
+              `/api/scans/chunked?step=chunk&scanId=${encodeURIComponent(scanId)}`,
+              { method: "POST", body }
+            );
+            if (res.ok) return true; // fresh READY or duplicate-received, both are landed
+            if (res.status === 429) {
+              await pause(300 * attempt);
+              continue;
+            }
+            if (res.status >= 500) {
+              await pause(300 * attempt);
+              continue;
+            }
+            // 4xx from the server itself: retrying cannot heal a refusal.
+            const data = (await res.json().catch(() => null)) as { message?: string; error?: string } | null;
+            fail(data?.message ?? data?.error ?? "The upload was interrupted — try again.");
+            return false;
+          } catch {
+            // Transport failure: the server never answered. The slice may or
+            // may not have landed — its (scanId, seq) uniqueness makes either
+            // outcome safe, so just retry.
+            if (attempt === 3) {
+              fail("The upload kept dropping — try again.");
+              return false;
+            }
+            await pause(300 * attempt);
+          }
         }
-        setPct(Math.min(99, Math.floor(((offset + chunkBytes) / whole.size) * 100)));
+        return false; // attempts exhausted
+      };
+
+      function pause(ms: number) {
+        return new Promise((r) => setTimeout(r, ms));
       }
+
+      const worker = async () => {
+        for (;;) {
+          if (dead) return;
+          const seq = nextSeq++;
+          if (seq >= count) return;
+          const landed = await sendSlice(seq);
+          if (!landed) return; // failed (fail() already showed why) or superseded
+          landedBytes += Math.min(chunkBytes, whole.size - seq * chunkBytes);
+          setPct(Math.min(99, Math.floor((landedBytes / whole.size) * 100)));
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(3, count) }, () => worker()));
+      if (dead) return;
 
       setPct(null);
       const finRes = await fetch("/api/scans/chunked?step=finalize", {

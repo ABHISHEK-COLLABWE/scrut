@@ -5,8 +5,10 @@ import { readFileSync } from "node:fs";
  * The chunked intake: how a project bigger than Vercel's request-body cap
  * still reaches the scanner. The platform kills any single body over ~4.5 MB
  * (413 FUNCTION_PAYLOAD_TOO_LARGE) before app code runs, so the large-zip
- * path slices into per-request pieces and the SERVER reassembles with the
- * same validations the one-request POST applies.
+ * path slices into per-request pieces stored as their OWN rows (one small
+ * INSERT each — no re-writing of a growing archive, which is what made the
+ * first version of this path slower than the small one), and the SERVER
+ * reassembles with the same validations the one-request POST applies.
  *
  * Units cover the shared constants; the route and uploader wiring follow the
  * source-assertion style this suite family uses.
@@ -14,9 +16,9 @@ import { readFileSync } from "node:fs";
 import {
   CHUNK_BODY_MB,
   CHUNK_SIZE_BYTES,
+  chunkCount,
   configuredUploadMb,
   effectiveUploadMb,
-  expectedChunkOffset,
   PLATFORM_BODY_MB,
 } from "../apps/web/src/lib/upload-limit";
 
@@ -30,6 +32,10 @@ const uploader = readFileSync(
 );
 const singleRoute = readFileSync(
   new URL("../apps/web/src/app/api/scans/route.ts", import.meta.url),
+  "utf8"
+);
+const schema = readFileSync(
+  new URL("../packages/db/prisma/schema.prisma", import.meta.url),
   "utf8"
 );
 
@@ -50,9 +56,11 @@ describe("chunk constants", () => {
     expect(effectiveUploadMb(500, true)).toBe(PLATFORM_BODY_MB);
   });
 
-  it("chunk offsets are strict multiples", () => {
-    expect(expectedChunkOffset(0, CHUNK_SIZE_BYTES)).toBe(0);
-    expect(expectedChunkOffset(3, CHUNK_SIZE_BYTES)).toBe(3 * CHUNK_SIZE_BYTES);
+  it("chunkCount is the slice math both ends share", () => {
+    expect(chunkCount(0)).toBe(0);
+    expect(chunkCount(CHUNK_SIZE_BYTES)).toBe(1);
+    expect(chunkCount(CHUNK_SIZE_BYTES + 1)).toBe(2);
+    expect(chunkCount(25.5 * 1024 * 1024)).toBe(8);
   });
 });
 
@@ -82,20 +90,42 @@ describe("chunked route wiring", () => {
     expect(route).toContain("STALE_UPLOAD_MS");
   });
 
-  it("chunks land only on their owner's uploading row, at the strict offset", () => {
+  it("each chunk is its own small INSERT — never a re-write of the archive", () => {
+    // The speed contract: the old append design re-read + re-wrote the whole
+    // buffer per chunk (~224 MB of cross-region traffic for a 25 MB zip).
+    expect(route).toContain("prisma.scanChunk.create");
+    expect(route).not.toContain("Buffer.concat([Buffer.from(scan.archive");
+    expect(route).not.toContain("archive: assembled");
+  });
+
+  it("chunks land only on their owner's uploading row, bounded and idempotent", () => {
     // Someone else's upload must read as nonexistent — the IDOR contract the
-    // report page already holds.
+    // report page already holds. Junk seqs are refused before their bytes
+    // count, and the running sum never crosses the declared ceiling.
     expect(route).toContain("scan.ownerId !== ownerId");
-    expect(route).toContain("scan.status !== \"uploading\"");
-    expect(route).toContain("expectedChunkOffset(indexRaw, CHUNK_SIZE_BYTES)");
-    expect(route).toContain("offset !== bytesSoFar");
-    expect(route).toContain("chunk_out_of_order");
+    expect(route).toContain('scan.status !== "uploading"');
+    expect(route).toContain("seqRaw >= MAX_SEQ");
+    expect(route).toContain("file.size > CHUNK_SIZE_BYTES");
+    expect(route).toContain("(scan.archiveBytes ?? 0) + file.size > MAX_BYTES");
+    expect(route).toContain(
+      'archiveBytes: { increment: file.size }'
+    );
+  });
+
+  it("a re-delivered slice is a no-op, not corruption or a double count", () => {
+    // The (scanId, seq) unique pair decides: on P2002 the slice already
+    // landed, so the route answers ok WITHOUT stepping the sum again.
+    expect(route).toContain("Prisma.PrismaClientKnownRequestError");
+    expect(route).toContain('"P2002"');
+    // Within the dup branch itself: return ok directly — no second increment.
+    const dupBranch = route.slice(route.indexOf('"P2002"'), route.indexOf("duplicate: true"));
+    expect(dupBranch).not.toContain("increment");
   });
 
   it("finalize validates like the single-body POST before queueing", () => {
     const magic = route.lastIndexOf("if (archive[0] !== ZIP_MAGIC[0]");
     const preflight = route.lastIndexOf("await preflightZip(archive)");
-    const queued = route.lastIndexOf('data: { status: "queued" }');
+    const queued = route.lastIndexOf('status: "queued"');
     const pipeline = route.lastIndexOf("await processScanJob({ scanId });");
     expect(preflight).toBeGreaterThan(magic);
     expect(queued).toBeGreaterThan(preflight);
@@ -105,10 +135,20 @@ describe("chunked route wiring", () => {
     expect(route).toContain("Archive too large (max ${MAX_UPLOAD_MB} MB).");
   });
 
-  it("atomic rejects clean up the abandoned row", () => {
+  it("assembly reads the slices once, in order, and refuses gaps", () => {
+    expect(route).toContain('orderBy: { seq: "asc" }');
+    expect(route).toContain("Buffer.concat(chunks.map");
+    // A missing middle slice is a restart, not a corrupt zip.
+    expect(route).toContain("c.seq !== i");
+    expect(route).toContain("c.bytes.byteLength !== CHUNK_SIZE_BYTES");
+  });
+
+  it("atomic rejects clean up the abandoned row; stray slices never outlive it", () => {
     // A rejected finalize must not leave an amber "uploading" ghost in the
-    // rail: invalid zips delete their row before answering.
-    expect(route.match(/prisma\.scan\.delete/g)?.length).toBeGreaterThanOrEqual(3);
+    // rail: invalid zips delete their row before answering — and every
+    // slice row is swept with it (or lazily by the idempotent branch).
+    expect(route.match(/prisma\.scan\.delete/g)?.length).toBeGreaterThanOrEqual(5);
+    expect(route.match(/scanChunk\.deleteMany/g)?.length).toBe(2);
   });
 
   it("uses the raw configured ceiling, not the platform-min one", () => {
@@ -126,7 +166,7 @@ describe("uploader wiring", () => {
     expect(uploader).toContain('fetch("/api/scans"');
   });
 
-  it("walks init → chunks → finalize, and only then navigates", () => {
+  it("walks init → parallel slices → finalize, and only then navigates", () => {
     const idx = (s: string) => uploader.indexOf(s);
     const order = [
       idx("?step=init"),
@@ -138,9 +178,17 @@ describe("uploader wiring", () => {
     for (let i = 1; i < order.length; i++) expect(order[i]).toBeGreaterThan(order[i - 1]);
   });
 
+  it("three slices travel at once — speed is the point of this redesign", () => {
+    expect(uploader).toContain("Math.min(3, count)");
+    expect(uploader).toContain("nextSeq++");
+    expect(uploader).toContain('body.append("seq"');
+    // Retries are dup-safe server-side, so the client leans on them.
+    expect(uploader).toContain("attempt <= 3");
+  });
+
   it("shows real upload progress instead of a frozen Starting…", () => {
     expect(uploader).toContain("setPct(");
-    expect(uploader).toContain('Uploading ${pct}%');
+    expect(uploader).toContain("Uploading ${pct}%");
   });
 });
 
@@ -148,5 +196,13 @@ describe("single-body route untouched", () => {
   it("still caps itself to what the platform accepts — now honestly here", () => {
     expect(singleRoute).toContain("effectiveUploadMb(");
     expect(singleRoute).toContain("(max ${MAX_UPLOAD_MB} MB)");
+  });
+});
+
+describe("chunked storage shape", () => {
+  it("slices are their own table keyed by (scan, position), cascade to the scan", () => {
+    expect(schema).toContain("model ScanChunk {");
+    expect(schema).toContain("@@unique([scanId, seq])");
+    expect(schema).toContain("chunks         ScanChunk[]");
   });
 });

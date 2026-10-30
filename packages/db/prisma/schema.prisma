@@ -112,9 +112,37 @@ model Scan {
   finishedAt     DateTime?
   events         ScanEvent[]
   findings       Finding[]
+  chunks         ScanChunk[]
 
   @@index([ownerId, createdAt])
   @@index([status, createdAt])
+}
+
+/// One slice of a chunked upload (see /api/scans/chunked), stored as its own
+/// row instead of appended to `Scan.archive`. The old append design re-read
+/// and re-wrote the whole archive on every chunk — around 224 MB of
+/// cross-region traffic for a 25 MB upload at 700 KB/chunk — the single
+/// reason large uploads felt slower than one small POST. A row per chunk is
+/// one small INSERT each: no re-copy, and finalize assembles the ordered
+/// concatenation exactly once.
+///
+/// `@@unique([scanId, seq])` decides who writes what: a retried chunk that
+/// already landed matches (23505/P2002) and is answered with "ok", so a
+/// flaky network retrying slice #7 can never store it twice.
+model ScanChunk {
+  id        String   @id @default(cuid())
+  /// The in-flight ("uploading") scan these bytes belong to. Cascade: the
+  /// archive chunks are nobody's source code once the scan row is gone.
+  scanId    String
+  scan      Scan     @relation(fields: [scanId], references: [id], onDelete: Cascade)
+  /// Position of this slice — multiple of the chunk size (the last slice is
+  /// whatever the whole file leaves). Strictly ordered at intake.
+  seq       Int
+  /// The slice's bytes. Small on purpose: one chunk, one small write.
+  bytes     Bytes
+  createdAt DateTime @default(now())
+
+  @@unique([scanId, seq])
 }
 
 model Finding {

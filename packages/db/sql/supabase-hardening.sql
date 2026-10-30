@@ -24,6 +24,7 @@ alter table "Finding" enable row level security;
 alter table "ScanEvent" enable row level security;
 alter table "WaitlistEntry" enable row level security;
 alter table "Workspace" enable row level security;
+alter table "ScanChunk" enable row level security;
 
 -- Belt and braces: even with RLS on, take the grants away so a future policy
 -- added in the dashboard cannot silently reopen these tables.
@@ -33,7 +34,7 @@ declare
 begin
   if exists (select 1 from pg_roles where rolname = 'anon')
      and exists (select 1 from pg_roles where rolname = 'authenticated') then
-    foreach t in array array['User', 'Scan', 'Finding', 'ScanEvent', 'WaitlistEntry', 'Workspace'] loop
+    foreach t in array array['User', 'Scan', 'Finding', 'ScanEvent', 'WaitlistEntry', 'Workspace', 'ScanChunk'] loop
       execute format('revoke all on %I from anon, authenticated', t);
     end loop;
   end if;
