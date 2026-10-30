@@ -187,6 +187,12 @@ describe("chunked route wiring", () => {
     // The pipeline materializes from slice rows and re-checks contiguity.
     expect(pipelineFile).toContain("prisma.scanChunk.findMany");
     expect(pipelineFile).toContain("Buffer.concat(sliceRows.map");
+    // The slice query keys on the scan's FK column (scanId) — ScanChunk's own
+    // id is a cuid PK, so a bare `where: { id: scanId }` compiles, matches
+    // nothing, and fails every large upload as "no uploaded archive to scan".
+    // Shipped exactly once (2026-10-30, prod); types cannot see this.
+    expect(pipelineFile).toMatch(/scanChunk\.findMany\(\{[\s\S]{0,400}?where: \{ scanId/);
+    expect(pipelineFile).not.toMatch(/scanChunk\.findMany\(\{[\s\S]{0,400}?where: \{ id:/);
     // Slices rank ahead of the row blob and object storage.
     const slice = pipelineFile.indexOf("sliceArchive");
     const blob = pipelineFile.indexOf("new Uint8Array(scan.archive)");

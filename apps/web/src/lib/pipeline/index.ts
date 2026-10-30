@@ -143,7 +143,12 @@ export async function processScanJob(
     let sliceArchive: Uint8Array | null = null;
     if (scan.sourceKind !== "url" && !scan.archive && !scan.archiveKey) {
       const sliceRows = await prisma.scanChunk.findMany({
-        where: { id: scanId },
+        // Keyed by the FK column: ScanChunk's own id is its cuid PK, so
+        // keying the read by that PK instead compiles fine, matches nothing,
+        // and reads as "no archive". (Shipped exactly once; types can't
+        // see it.) The regression pin in tests/chunked-upload.test.ts
+        // guards the column name.
+        where: { scanId: scanId },
         orderBy: { seq: "asc" },
         select: { seq: true, bytes: true },
       });
