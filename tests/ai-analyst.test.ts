@@ -1,6 +1,7 @@
 import { describe, expect, it, afterEach, beforeEach } from "vitest";
 import { readFileSync } from "node:fs";
 import { DEFAULT_MODEL_CHAIN, makeChainResolver } from "../packages/analyst/src/openrouter.js";
+import { runPanel } from "../packages/analyst/src/models.js";
 import {
   RT_SYSTEM,
   BT_SYSTEM,
@@ -179,5 +180,58 @@ describe("ai phase budget is reserved per phase, not first-come", () => {
     expect(buddy.slice(solo, buddy.indexOf('message: `Proposed', solo))).toContain(
       "signal: ctx.signal"
     );
+  });
+});
+
+describe("panel runner phase-window fence", () => {
+  /**
+   * Prod evidence: a phase window whose members kept launching after the
+   * window fired produced a panel that only settled when the whole queue had
+   * drained — burning the budget's remainder on doomed requests. The fence
+   * below holds the queue at launch time: once fired, no further member starts.
+   */
+  it("never launches a member when the window is already spent", async () => {
+    let attempts = 0;
+    const out = await runPanel(
+      ["m1", "m2", "m3"],
+      async (m) => {
+        attempts++;
+        return m;
+      },
+      { concurrency: 2, signal: AbortSignal.abort() }
+    );
+    expect(attempts).toBe(0);
+    expect(out).toEqual([]);
+  });
+
+  it("stops launching queued members once the window fires mid-run", async () => {
+    let attempts = 0;
+    const ctrl = new AbortController();
+    const out = await runPanel(
+      ["m1", "m2", "m3"],
+      async (m) => {
+        attempts++;
+        if (m === "m1") {
+          // The window fires exactly where it would in prod: between the
+          // first member's launch and the queue's next pull.
+          ctrl.abort();
+          throw new Error("aborted with the window");
+        }
+        return m;
+      },
+      { concurrency: 1, signal: ctrl.signal }
+    );
+    // The first member launched and failed; its queued siblings never start.
+    expect(attempts).toBe(1);
+    expect(out).toEqual([]);
+  });
+
+  it("runs the whole panel when no window is supplied", async () => {
+    const out = await runPanel(
+      ["m1", "m2"],
+      async (m) => `done:${m}`,
+      { concurrency: 2 }
+    );
+    expect(out.map((r) => r.value)).toEqual(["done:m1", "done:m2"]);
   });
 });

@@ -341,14 +341,25 @@ export function diversifyByFamily(ids: string[], size: number): string[] {
 export async function runPanel<T>(
   models: string[],
   task: (model: string) => Promise<T>,
-  opts: { concurrency?: number; onEvent?: (message: string) => void; label?: string } = {}
+  opts: {
+    concurrency?: number;
+    onEvent?: (message: string) => void;
+    label?: string;
+    /**
+     * Phase-window fence: once this signal has fired, no further member is
+     * STARTED. Without it the queue keeps pulling models whose every call
+     * aborts mid-flight — wasted requests, and the panel only settles after
+     * the whole queue has drained, not when the window requires.
+     */
+    signal?: AbortSignal;
+  } = {}
 ): Promise<{ model: string; value: T }[]> {
   const concurrency = Math.max(1, opts.concurrency ?? 4);
   const out: { model: string; value: T }[] = [];
   let cursor = 0;
 
   const worker = async (): Promise<void> => {
-    while (cursor < models.length) {
+    while (cursor < models.length && !opts.signal?.aborted) {
       const model = models[cursor++]!;
       try {
         out.push({ model, value: await task(model) });

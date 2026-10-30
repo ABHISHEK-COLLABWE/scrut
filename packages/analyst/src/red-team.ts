@@ -91,6 +91,10 @@ export async function runRedTeamPanel(opts: {
     {
       concurrency: Number(process.env.PANEL_CONCURRENCY) || 4,
       label: "red team panel",
+      // The caller's enumeration window is a hard fence here: once its signal
+      // fires, the queue stops launching members instead of starting calls
+      // only to abort them.
+      signal,
       // Per-member failures are plumbing: logged for operators, never shown to
       // the user, who is watching an attack run rather than a fleet being managed.
       onEvent: (message) => emit({ agent: "RT-01", level: "warn", message, internal: true }),
