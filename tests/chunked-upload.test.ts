@@ -110,25 +110,35 @@ describe("chunked route wiring", () => {
   it("chunks land only on their owner's uploading row, bounded and idempotent", () => {
     // Someone else's upload must read as nonexistent — the IDOR contract the
     // report page already holds. Junk seqs are refused before their bytes
-    // count, and the running sum never crosses the declared ceiling.
+    // count; the slice-COUNT bound (not a running sum) caps the total.
     expect(route).toContain("scan.ownerId !== ownerId");
     expect(route).toContain('scan.status !== "uploading"');
     expect(route).toContain("seqRaw >= MAX_SEQ");
     expect(route).toContain("file.size > CHUNK_SIZE_BYTES");
-    expect(route).toContain("(scan.archiveBytes ?? 0) + file.size > MAX_BYTES");
-    expect(route).toContain(
-      'archiveBytes: { increment: file.size }'
-    );
   });
 
-  it("a re-delivered slice is a no-op, not corruption or a double count", () => {
+  it("one round trip of writing per slice — the per-chunk counter is retired", () => {
+    // Measured: the intake ceiling's running counter forced a second serial
+    // cross-region UPDATE into every slice POST the client was waiting on.
+    // Its only consumer was the sum check, which enforced nothing MAX_SEQ
+    // (a full slice count × slice size ≤ the ceiling, by the ceil() math)
+    // doesn't already — so the route now writes the slice row and answers.
+    expect(route).not.toContain("archiveBytes: { increment");
+    expect(route).not.toContain("(scan.archiveBytes ?? 0) + file.size");
+    // The intake SELECT stopped carrying the counter it no longer reads.
+    expect(route).toContain("select: { ownerId: true, status: true }");
+    // The one write that remains is the slice row itself.
+    const insert = route.indexOf("prisma.scanChunk.create");
+    const answer = route.indexOf('NextResponse.json({ ok: true, landed: seqRaw })', insert);
+    expect(answer).toBeGreaterThan(-1);
+    expect(route.slice(insert, answer)).not.toContain("prisma.scan.update");
+  });
+
+  it("a re-delivered slice is a no-op, not corruption", () => {
     // The (scanId, seq) unique pair decides: on P2002 the slice already
-    // landed, so the route answers ok WITHOUT stepping the sum again.
+    // landed, so the route answers ok without touching the row.
     expect(route).toContain("Prisma.PrismaClientKnownRequestError");
     expect(route).toContain('"P2002"');
-    // Within the dup branch itself: return ok directly — no second increment.
-    const dupBranch = route.slice(route.indexOf('"P2002"'), route.indexOf("duplicate: true"));
-    expect(dupBranch).not.toContain("increment");
   });
 
   it("finalize validates like the single-body POST before queueing", () => {

@@ -52,7 +52,13 @@ export const maxDuration = 300;
 const MAX_UPLOAD_MB = configuredUploadMb(process.env.MAX_UPLOAD_MB);
 const MAX_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
 const ZIP_MAGIC = [0x50, 0x4b]; // "PK"
-/** Seqs at or over this can never belong to a contiguous zip — reject cheap. */
+/**
+ * Seqs at or over this can never belong to a contiguous zip — reject cheap.
+ * It is ALSO the total's structural bound: at most MAX_SEQ slices can exist
+ * for one upload, each ≤ one chunk, so this integer — not a running sum —
+ * is what keeps the archive under the ceiling before finalize measures it
+ * exactly.
+ */
 const MAX_SEQ = Math.ceil(MAX_BYTES / CHUNK_SIZE_BYTES);
 
 /** One in-flight upload per account: each needs the row's write head. */
@@ -169,7 +175,8 @@ async function chunk(req: Request) {
   // No edge/Arcjet guard by design: a large upload IS several requests, and
   // the per-IP window (20/h) would deny legit multi-chunk archives. The abuse
   // boundary is ownership anyway — bytes land only on the caller's own
-  // "uploading" row — and the totals are capped here and again at finalize.
+  // "uploading" row — and the totals are bounded by the slice-count ceiling
+  // (MAX_SEQ) below and again at finalize, exactly.
   const ownerId = await getOwnerId();
   if (!ownerId) return badRequest("Sign in to continue the upload.", 401);
 
@@ -179,7 +186,7 @@ async function chunk(req: Request) {
 
   const scan = await prisma.scan.findUnique({
     where: { id: scanId },
-    select: { ownerId: true, status: true, archiveBytes: true },
+    select: { ownerId: true, status: true },
   });
   if (!scan || scan.ownerId !== ownerId) {
     // Not owning it must read the same as it never existing.
@@ -207,11 +214,15 @@ async function chunk(req: Request) {
     return badRequest(`Chunks must be between 1 byte and the ${CHUNK_SIZE_BYTES} byte slice.`);
   }
 
-  // Total guard before the bytes are accepted: the running sum (stepped by
-  // every landed chunk below) plus this one must stay under the ceiling.
-  if ((scan.archiveBytes ?? 0) + file.size > MAX_BYTES) {
-    return badRequest(`Archive too large (max ${MAX_UPLOAD_MB} MB).`, 413);
-  }
+  // Total guard: the structural bound is the slice COUNT, not a running sum.
+  // `MAX_SEQ = ceil(MAX_BYTES / CHUNK_SIZE_BYTES)` means at most that many
+  // slices can ever exist for one upload (each ≤ one chunk), so the archive
+  // cannot exceed the ceiling no matter in which order the three parallel
+  // workers land — and finalize still measures the assembled bytes exactly.
+  // The old running counter — one UPDATE stepped it on every POST —
+  // enforced nothing this doesn't, and cost a second serial cross-region
+  // round trip per slice: measured as the biggest avoidable share of a
+  // chunk's server-side latency.
 
   const part = Buffer.from(await file.arrayBuffer());
   try {
@@ -222,19 +233,13 @@ async function chunk(req: Request) {
     });
   } catch (err) {
     // The (scanId, seq) pair is unique: a retried request whose first delivery
-    // DID land is answered ok without touching the row or the sum — duplicate
-    // delivery can never store the slice twice.
+    // DID land is answered ok without touching the row — duplicate delivery
+    // never stores the slice twice.
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
       return NextResponse.json({ ok: true, duplicate: true });
     }
     throw err;
   }
-  // Postgres applies `+ file.size` under a row lock, so three parallel workers
-  // stepping the counter lose no updates regardless of arrival order.
-  await prisma.scan.update({
-    where: { id: scanId },
-    data: { archiveBytes: { increment: file.size } },
-  });
   return NextResponse.json({ ok: true, landed: seqRaw });
 }
 

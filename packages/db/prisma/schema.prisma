@@ -99,15 +99,21 @@ model Scan {
   archiveKey     String?
   /// Legacy / fallback copy of the archive itself, for installs with no bucket.
   archive        Bytes?
+  /// The assembled archive's size in bytes. Stamped once: 0 at intake,
+  /// `archive.byteLength` at finalize. Per-slice increments used to walk it
+  /// up during upload purely for the intake ceiling, but that bound is
+  /// structural (at most chunkCount(size) slices can exist for one row), so
+  /// the counter's cross-region UPDATE became pure latency and was retired.
   archiveBytes   Int?
   riskScore      Int?
   verdictSummary String?
   stats          Json?
   error          String?
   createdAt      DateTime    @default(now())
-  /// Bumped by every chunk write of a big upload and by the other status
-  /// writes — the row's "when did I last move" signal, read by ops probes
-  /// and the (now-unconditional) inflight sweep's ordering.
+  /// Bumped by the status writes (intake create, finalize's queued stamp,
+  /// the pipeline's started/finished) — the row's "when did I last move"
+  /// signal, read by ops probes and the (now-unconditional) inflight sweep's
+  /// ordering. Chunk writes no longer touch the row at all.
   updatedAt      DateTime    @updatedAt
   startedAt      DateTime?
   finishedAt     DateTime?
