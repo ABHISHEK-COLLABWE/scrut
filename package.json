@@ -21,7 +21,7 @@
     "db:generate": "prisma generate --schema packages/db/prisma/schema.prisma",
     "db:migrate": "node --env-file-if-exists=apps/web/.env.local node_modules/.bin/prisma migrate deploy --schema packages/db/prisma/schema.prisma",
     "db:push": "node --env-file-if-exists=apps/web/.env.local node_modules/.bin/prisma db push --schema packages/db/prisma/schema.prisma",
-    "db:harden": "node scripts/harden-db.mjs"
+    "db:harden": "node --env-file-if-exists=apps/web/.env.local scripts/harden-db.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.20.4",

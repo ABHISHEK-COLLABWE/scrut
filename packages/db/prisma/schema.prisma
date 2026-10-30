@@ -35,6 +35,10 @@ model User {
   email           String    @unique
   firstName       String?
   lastName        String?
+  /// Display name the product spec adds — what Clerk shows as the account's
+  /// full name. Nullable because Clerk accounts may have neither part;
+  /// `ensureUser()` fills it from `user.fullName` on the next activity.
+  name            String?
   imageUrl        String?
   /// user | admin
   role            String    @default("user")
@@ -63,6 +67,7 @@ model User {
   updatedAt       DateTime  @updatedAt
 
   scans           Scan[]
+  workspaces      Workspace[]
 }
 
 /// A scan of one uploaded project.
@@ -164,4 +169,28 @@ model WaitlistEntry {
   email     String   @unique
   source    String   @default("paywall")
   createdAt DateTime @default(now())
+}
+
+/// A named container for one account's security work — the spec's second
+/// table.
+///
+/// Rows are private to their owner: `userId` joins `User.clerkId`, the same
+/// ownership seam `Scan.ownerId` uses, so scoping a list is one `where` and
+/// an unshared id cannot pull another account's workspace. `message` and
+/// `fileData` are optional JSON payloads (the spec's "if needed").
+/// sql/supabase-hardening.sql keeps the table out of Supabase's Data API.
+model Workspace {
+  id        String   @id @default(cuid())
+  title     String
+  /// Owning account's Clerk id — matches User.clerkId.
+  userId    String
+  /// Cascade on account deletion, like Scan.owner: a workspace holds the
+  /// account's material and must not outlive the identity that owns it.
+  user      User     @relation(fields: [userId], references: [clerkId], onDelete: Cascade)
+  message   Json?
+  fileData  Json?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
 }

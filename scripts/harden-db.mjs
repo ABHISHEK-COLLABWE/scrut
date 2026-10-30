@@ -20,10 +20,19 @@ try {
   const rows = await sql`
     select relname, relrowsecurity
     from pg_class
-    where relname in ('User', 'Scan', 'Finding', 'ScanEvent', 'WaitlistEntry')
+    where relname in ('User', 'Scan', 'Finding', 'ScanEvent', 'WaitlistEntry', 'Workspace')
     order by 1
   `;
-  const missing = ["Finding", "Scan", "ScanEvent", "User", "WaitlistEntry"].filter(
+  // Kept in sync with the list above by tests/db-schema.test.ts — a new table
+  // that skips its RLS-enable line fails the deploy's own check.
+  const missing = [
+    "Finding",
+    "Scan",
+    "ScanEvent",
+    "User",
+    "WaitlistEntry",
+    "Workspace",
+  ].filter(
     (name) => !rows.some((r) => r.relname === name && r.relrowsecurity)
   );
   if (missing.length) {

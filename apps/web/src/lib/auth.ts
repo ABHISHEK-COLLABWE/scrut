@@ -113,6 +113,11 @@ export async function ensureUser(): Promise<void> {
     email,
     firstName: user.firstName,
     lastName: user.lastName,
+    // The display name the schema adds: Clerk's own concatenation when it has
+    // one, its parts joined otherwise, and null when the account has neither.
+    name:
+      user.fullName ??
+      ([user.firstName, user.lastName].filter(Boolean).join(" ") || null),
     imageUrl: user.imageUrl,
     ...(verified ? { emailVerifiedAt: new Date() } : {}),
   };
