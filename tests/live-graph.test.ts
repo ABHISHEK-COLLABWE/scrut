@@ -1,0 +1,85 @@
+import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+
+/**
+ * Live-graph responsiveness contracts.
+ *
+ * Born of a real complaint: mid-scan the map froze on a transient stream
+ * drop (the eager `es.onerror → es.close()` defeated EventSource's own
+ * auto-reconnect), and at completion the page sat on a "finished-looking"
+ * graph for seconds while the paced backlog drained before the findings
+ * swap. And underneath both, the stream's pump paid two cross-region round
+ * trips per tick, so events arrived ~2s late. These read the three moving
+ * parts' source so none of those failure modes quietly returns.
+ */
+const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), "utf8");
+
+const pacer = read("../apps/web/src/lib/use-paced-events.ts");
+const dashboard = read("../apps/web/src/components/LiveScanGraph.tsx");
+const report = read("../apps/web/src/components/ReportView.tsx");
+const stream = read("../apps/web/src/app/api/scans/[id]/events/route.ts");
+
+describe("paced events fast-forward", () => {
+  it("flush() exists on the hook and caps the beat at the brisk end", () => {
+    expect(pacer).toContain("flush: () => void;");
+    expect(pacer).toContain("const delay = fast.current ? 40 :");
+    expect(pacer).toContain("return { events, push, draining, flush };");
+  });
+
+  it("flush pulls the pending slow beat forward instead of waiting it out", () => {
+    const iClear = pacer.indexOf("clearTimeout(timer.current);");
+    const iSchedule = pacer.indexOf("timer.current = setTimeout(drain, 40);");
+    expect(iClear).toBeGreaterThan(-1);
+    expect(iSchedule).toBeGreaterThan(iClear);
+  });
+});
+
+describe("transient stream drops reconnect instead of freezing", () => {
+  // Between the `es.onerror` assignment and the cleanup return there must be
+  // the readyState guard and no close: EventSource retries on its own, and
+  // the eager close flipped the map to its finished state mid-scan.
+  const onerrorBody = (src: string) =>
+    src.slice(src.indexOf("es.onerror"), src.indexOf("return () => es.close();"));
+
+  it("the dashboard's live card survives a blip", () => {
+    expect(onerrorBody(dashboard)).toContain("es.readyState === EventSource.CLOSED");
+    expect(onerrorBody(dashboard)).not.toContain("es.close()");
+  });
+
+  it("the report board does the same", () => {
+    expect(onerrorBody(report)).toContain("es.readyState === EventSource.CLOSED");
+    expect(onerrorBody(report)).not.toContain("es.close()");
+  });
+});
+
+describe("the completion hand-off responds immediately", () => {
+  it("terminal status flushes, closes the stream, then settles — in that order", () => {
+    for (const src of [dashboard, report]) {
+      const iFlush = src.indexOf("flush();");
+      const iClose = src.indexOf("es.close();", iFlush);
+      const iSettle = src.indexOf("const settle = async () => {", iFlush);
+      expect(iFlush).toBeGreaterThan(-1);
+      // Close BEFORE settle: after the terminal status the endpoint ends
+      // the connection, and an open EventSource would auto-reconnect and
+      // replay the whole transcript into the pacer a second time.
+      expect(iClose).toBeGreaterThan(iFlush);
+      expect(iSettle).toBeGreaterThan(iClose);
+    }
+  });
+
+  it("the report's hand-off runs exactly once", () => {
+    // The status event arrives twice (replay + terminal poll); without the
+    // guard a second invocation re-ran the settle and the summary fetch.
+    expect(report).toContain("if (handled.current) return;");
+  });
+});
+
+describe("the stream pump keeps up", () => {
+  it("events and status share one tick's wall clock, not two round trips", () => {
+    expect(stream).toContain("Promise.all([");
+  });
+
+  it("a tick that outlasts the interval cannot interleave sends", () => {
+    expect(stream).toContain("pumping = false;");
+  });
+});

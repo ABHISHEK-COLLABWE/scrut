@@ -18,6 +18,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
  * briskly so a late-opened scan still settles within seconds; a short
  * trickle plays slowly so each finding feels discovered rather than
  * delivered.
+ *
+ * `flush()` fast-forwards the backlog. When the stream's terminal status
+ * arrives the drawing already knows how the scan ends — there is no reason
+ * to keep playing the remaining beats at the lazy drawing pace, which is
+ * what used to hold the completion hand-off for seconds after the scan was
+ * already done (a deep replay at 320ms/node read as "the graph does not
+ * respond when the scan finishes"). Flush keeps the order honest; it only
+ * shortens the beats from now on.
  */
 export function usePacedEvents<E>(): {
   /** Events that have been applied to the UI so far, oldest first. */
@@ -26,10 +34,17 @@ export function usePacedEvents<E>(): {
   push: (ev: E) => void;
   /** True while there is still backlog (or a scheduled beat) to play out. */
   draining: () => boolean;
+  /**
+   * Fast-forward the backlog (see the header): the remaining beats play at
+   * the brisk end of the scale. Called once the stream's terminal status
+   * has been seen.
+   */
+  flush: () => void;
 } {
   const [events, setEvents] = useState<E[]>([]);
   const queue = useRef<E[]>([]);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const fast = useRef(false);
 
   const drain = useCallback(() => {
     timer.current = null;
@@ -39,7 +54,7 @@ export function usePacedEvents<E>(): {
     // of the transcript and the graph stays identical to before pacing.
     setEvents((prev) => [...prev.slice(-400), next]);
     const depth = queue.current.length;
-    const delay = depth > 150 ? 40 : depth > 60 ? 70 : depth > 12 ? 180 : 320;
+    const delay = fast.current ? 40 : depth > 150 ? 40 : depth > 60 ? 70 : depth > 12 ? 180 : 320;
     timer.current = depth > 0 ? setTimeout(drain, delay) : null;
     // The next beat (and the caller's drain-wait loop) reads timer.current
     // after this returns, so the assignment above must be the last write.
@@ -49,6 +64,16 @@ export function usePacedEvents<E>(): {
     queue.current.push(ev);
     if (timer.current === null) drain();
   }, []);
+
+  const flush = useCallback(() => {
+    fast.current = true;
+    // A beat is already scheduled: pull it forward so the fast pace starts
+    // now instead of after the currently-pending (slow) beat fires.
+    if (timer.current !== null) {
+      clearTimeout(timer.current);
+      timer.current = setTimeout(drain, 40);
+    }
+  }, [drain]);
 
   const draining = useCallback(
     () => queue.current.length > 0 || timer.current !== null,
@@ -63,5 +88,5 @@ export function usePacedEvents<E>(): {
     []
   );
 
-  return { events, push, draining };
+  return { events, push, draining, flush };
 }

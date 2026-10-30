@@ -119,27 +119,36 @@ export async function GET(
         return;
       }
 
+      // Both reads every tick: the fresh events and the row's status. They
+      // used to run back-to-back, and on the cross-region database that is
+      // two full round trips per tick — each "live" update lagged a solid
+      // ~2s behind the run. Awaiting them together shares the wall clock.
+      // The busy flag keeps a tick's work outlasting the interval from
+      // interleaving two bodies' sends out of order.
+      let pumping = false;
       pump = setInterval(() => {
-        if (closed) return;
+        if (closed || pumping) return;
+        pumping = true;
         void (async () => {
           try {
-            // `gt` on the last seen timestamp is enough because ts defaults to
-            // now() and the pipeline writes one row at a time; ties are
-            // resolved by the status check below finishing the stream.
-            const fresh = await prisma.scanEvent.findMany({
-              where: { scanId: id, ts: { gt: lastTs } },
-              orderBy: { ts: "asc" },
-              select: { ts: true, agent: true, level: true, message: true, meta: true },
-            });
+            const [fresh, status] = await Promise.all([
+              // `gt` on the last seen timestamp is enough because ts defaults
+              // to now() and the pipeline writes one row at a time; ties are
+              // resolved by the status check below finishing the stream.
+              prisma.scanEvent.findMany({
+                where: { scanId: id, ts: { gt: lastTs } },
+                orderBy: { ts: "asc" },
+                select: { ts: true, agent: true, level: true, message: true, meta: true },
+              }),
+              prisma.scan.findUnique({
+                where: { id },
+                select: { status: true, riskScore: true, verdictSummary: true, error: true },
+              }),
+            ]);
             for (const e of fresh) {
               send("event", toEvent(e));
               lastTs = e.ts;
             }
-
-            const status = await prisma.scan.findUnique({
-              where: { id },
-              select: { status: true, riskScore: true, verdictSummary: true, error: true },
-            });
             if (!status) return;
             scan.status = status.status;
             scan.riskScore = status.riskScore;
@@ -149,6 +158,8 @@ export async function GET(
           } catch {
             // Transient database error: keep the stream open for the next tick
             // rather than dropping the user's live view.
+          } finally {
+            pumping = false;
           }
         })();
       }, 1200);

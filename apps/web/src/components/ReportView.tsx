@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import ReportBody, { type ReportEvent } from "./ReportBody";
 import { usePacedEvents } from "@/lib/use-paced-events";
 import type { ExplorerFinding } from "./FindingsExplorer";
@@ -31,7 +31,7 @@ export default function ReportView(props: {
   // the whole transcript as one burst, and the pacer re-arrives it at a
   // drawing pace so the map is drawn while the scan is being worked instead
   // of stamping into existence. See lib/use-paced-events.ts.
-  const { events, push, draining } = usePacedEvents<ReportEvent>();
+  const { events, push, draining, flush } = usePacedEvents<ReportEvent>();
   const [status, setStatus] = useState(props.initialStatus);
   const [riskScore, setRiskScore] = useState<number | null>(props.initialRiskScore);
   const [summary, setSummary] = useState<string | null>(props.initialSummary);
@@ -43,6 +43,10 @@ export default function ReportView(props: {
   const [presence, setPresence] = useState<PresenceRecommendation[]>(props.initialPresence ?? []);
 
   const finished = status === "done" || status === "failed";
+  // The status event can arrive more than once (the replay plus the pump's
+  // terminal poll); the hand-off below — stream close, summary fetch —
+  // must run exactly once, like the dashboard graph's `finished` ref.
+  const handled = useRef(false);
 
   useEffect(() => {
     // Opened for finished scans too: the endpoint replays the whole transcript
@@ -65,13 +69,17 @@ export default function ReportView(props: {
         error?: string | null;
       };
       if (d.status !== "done" && d.status !== "failed") return;
+      if (handled.current) return;
+      handled.current = true;
 
-      // The status event lands right after the replay burst, while the
-      // pacer is still playing it out. Hold the handoff until the backlog
-      // drains so the page flips to the finished report when the drawing
-      // settles — not mid-drawing. The budget keeps a wedged pacer from
-      // parking the page forever; a fast-drained backlog passes straight
-      // through.
+      // Same closing sequence as the dashboard's live graph: fast-forward
+      // the paced backlog, close the stream before the browser's
+      // auto-reconnect can replay the transcript into the pacer, flip the
+      // finished styling, then hold the state swap until the drawing
+      // settles. A fast-drained backlog passes straight through.
+      flush();
+      es.close();
+      setLive(false);
       const settle = async () => {
         const deadline = Date.now() + 25_000;
         while (draining() && Date.now() < deadline) {
@@ -79,8 +87,6 @@ export default function ReportView(props: {
         }
       };
       void settle().then(() => {
-        es.close();
-        setLive(false);
         if (d.riskScore != null) setRiskScore(d.riskScore);
         if (d.verdictSummary) setSummary(d.verdictSummary);
         if (d.error) setError(d.error);
@@ -117,8 +123,10 @@ export default function ReportView(props: {
     });
 
     es.onerror = () => {
-      es.close();
-      setLive(false);
+      // Fatal drops only — see LiveScanGraph: EventSource reconnects on its
+      // own for transient blips, and an eager close flipped the live board
+      // to its finished state mid-scan.
+      if (es.readyState === EventSource.CLOSED) setLive(false);
     };
 
     return () => es.close();

@@ -37,7 +37,7 @@ export default function LiveScanGraph({
   // Paced like the report page: the endpoint replays the transcript as one
   // burst, and the pacer spaces it back out so the map is drawn while the
   // scan is being worked rather than stamped in all at once.
-  const { events, push, draining } = usePacedEvents<GraphEventLike>();
+  const { events, push, draining, flush } = usePacedEvents<GraphEventLike>();
   const [live, setLive] = useState(true);
   const finished = useRef(false);
 
@@ -56,11 +56,19 @@ export default function LiveScanGraph({
       if (finished.current) return;
       finished.current = true;
 
-      // The stream already said the scan is over, but the paced backlog is
-      // still playing out on screen. Wait for it to settle before the
-      // refresh swaps this card for the findings — the handoff should land
-      // after the drawing, not on top of it. The budget keeps a wedged
-      // pacer from blocking the refresh forever.
+      // The stream said the scan is over — close the closing sequence out
+      // immediately, so "done" is felt at once, and let the hand-off only
+      // wait for the drawing:
+      //   1. fast-forward the paced backlog (a deep replay used to hold
+      //      the swap ~10s past the scan's actual end);
+      //   2. close the stream NOW — the endpoint ends it right after this
+      //      event, and without this the browser's auto-reconnect would
+      //      replay the whole transcript a second time into the pacer;
+      //   3. flip `live` so the verdict styling lands with the last drawn
+      //      nodes; then the refresh swaps in the findings.
+      flush();
+      es.close();
+      setLive(false);
       const settle = async () => {
         const deadline = Date.now() + 25_000;
         while (draining() && Date.now() < deadline) {
@@ -68,14 +76,18 @@ export default function LiveScanGraph({
         }
       };
       void settle().then(() => {
-        es.close();
-        setLive(false);
         router.refresh();
       });
     });
     es.onerror = () => {
-      es.close();
-      setLive(false);
+      // EventSource retries on its own: a transient drop (serverless stream
+      // recycled, one lost heartbeat, a proxy blip) replays the gap on
+      // reconnect. Closing here defeated that and killed the live view
+      // mid-scan — `!live` below flips the map to its finished state while
+      // the scan is still running, which read as "the graph froze". Only a
+      // fatal stop (the scan row is gone, or the session expired and the
+      // endpoint now 404s) ends the feed.
+      if (es.readyState === EventSource.CLOSED) setLive(false);
     };
     return () => es.close();
   }, [scanId, router]);
