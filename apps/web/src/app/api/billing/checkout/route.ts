@@ -43,7 +43,8 @@ export async function POST(req: Request) {
   // bucketing then takes over — see checkoutIdempotencyKey). Format-bounded
   // before it becomes part of an API key.
   const requestId =
-    typeof body?.requestId === "string" && /^[0-9a-f-]{36}$/i.test(body.requestId)
+    typeof body?.requestId === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.requestId)
       ? body.requestId
       : null;
 

@@ -104,10 +104,31 @@ export async function POST(req: Request) {
   }
 
   try {
-    await prisma.user.update({
-      where: { clerkId: owner.clerkId },
-      data: { ...plan, ...(customerId ? { dodoCustomerId: customerId } : {}) },
-    });
+    // Compare-and-set, not read-then-write: Dodo can deliver two events for one
+    // subscription close together, and two invocations interleaving the earlier
+    // read and this write could apply an older snapshot over a newer one. The
+    // ordering guard lives in the WHERE, so exactly one of a racing pair wins.
+    // An identical-timestamp replay (registered as 0 rows) is already applied —
+    // the honest answer to it is `stale`.
+    if (eventAt) {
+      const applied = await prisma.user.updateMany({
+        where: {
+          clerkId: owner.clerkId,
+          OR: [{ planEventAt: null }, { planEventAt: { lt: eventAt } }],
+        },
+        data: { ...plan, ...(customerId ? { dodoCustomerId: customerId } : {}) },
+      });
+      if (applied.count === 0) {
+        // A newer event's write committed first; this delivery arrived late.
+        return NextResponse.json({ received: true, stale: true });
+      }
+    } else {
+      // No valid timestamp from Dodo — nothing to order the event against.
+      await prisma.user.update({
+        where: { clerkId: owner.clerkId },
+        data: { ...plan, ...(customerId ? { dodoCustomerId: customerId } : {}) },
+      });
+    }
   } catch (err) {
     if (isUniqueViolation(err) && customerId) {
       // The customer id is already attached to another row (for example an
