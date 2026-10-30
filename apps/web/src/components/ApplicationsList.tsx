@@ -1,8 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
+import HoverPrefetchLink from "./HoverPrefetchLink";
 import Icon from "./Icon";
 
 /* The Applications group in the rail. The server bakes every scan the
@@ -143,7 +143,7 @@ export function ApplicationsList(props: {
 
         return (
           <div key={s.id} className="group relative">
-            <Link href={`/scan/${s.id}`} className={props.rowClass}>
+            <HoverPrefetchLink href={`/scan/${s.id}`} className={props.rowClass}>
               <Icon name="folder" size={14} className="shrink-0 text-[#8A8A83]" />
               <span className="min-w-0 flex-1 truncate">{s.name}</span>
               {/* The dot yields to the trash button on hover: both want the same
@@ -157,7 +157,7 @@ export function ApplicationsList(props: {
                     s.status === "done" ? DOT.done : s.status === "failed" ? DOT.failed : DOT.other,
                 }}
               />
-            </Link>
+            </HoverPrefetchLink>
             {/* Only finished scans offer this: a running one is a 409, so the
                 control would be a button that cannot do its job. */}
             {props.canDelete && (s.status === "done" || s.status === "failed") && (

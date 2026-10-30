@@ -1,0 +1,95 @@
+import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+
+/**
+ * Hover-intent prefetch: desktop-only speculative fetching that starts a
+ * report's server render while the pointer rests on a scan row, before the
+ * click. The gate (lib/speculate.ts) is tested as real units; the wiring is
+ * asserted against the source, the repo's usual style.
+ */
+import { speculateAllowed, HOVER_DWELL_MS } from "../apps/web/src/lib/speculate";
+
+/** A Chromium-shaped environment that says "desktop mouse, fast network". */
+const desktop = (extra: Record<string, unknown> = {}) => ({
+  matchMedia: () => ({ matches: true }),
+  connection: { saveData: false, effectiveType: "4g" },
+  ...extra,
+});
+
+describe("speculate gate", () => {
+  it("needs a browser — SSR and tests forfeit speculation", () => {
+    expect(speculateAllowed(undefined)).toBe(false);
+    expect(speculateAllowed(null)).toBe(false);
+    expect(speculateAllowed({ connection: { saveData: false } })).toBe(false);
+  });
+
+  it("refuses touch-primary devices (the mobile design stays untouched)", () => {
+    // Phones report (hover: none)/(pointer: coarse): no speculation at all,
+    // regardless of connection quality.
+    expect(
+      speculateAllowed({ matchMedia: () => ({ matches: false }) })
+    ).toBe(false);
+  });
+
+  it("accepts a desktop pointer", () => {
+    expect(speculateAllowed(desktop())).toBe(true);
+  });
+
+  it("respects the browser's own pessimism: Save-Data and slow links", () => {
+    expect(speculateAllowed(desktop({ connection: { saveData: true, effectiveType: "4g" } }))).toBe(false);
+    expect(speculateAllowed(desktop({ connection: { saveData: false, effectiveType: "2g" } }))).toBe(false);
+    expect(speculateAllowed(desktop({ connection: { saveData: false, effectiveType: "slow-2g" } }))).toBe(false);
+    expect(speculateAllowed(desktop({ connection: { saveData: false, effectiveType: "3g" } }))).toBe(true);
+  });
+
+  it("keeps a dwell window with room to feel, not to miss", () => {
+    expect(HOVER_DWELL_MS).toBeGreaterThan(0);
+    expect(HOVER_DWELL_MS).toBeLessThan(300);
+  });
+});
+
+describe("hover-prefetch wiring", () => {
+  const list = readFileSync(
+    new URL("../apps/web/src/components/ApplicationsList.tsx", import.meta.url),
+    "utf8"
+  );
+  const component = readFileSync(
+    new URL("../apps/web/src/components/HoverPrefetchLink.tsx", import.meta.url),
+    "utf8"
+  );
+  const uploader = readFileSync(
+    new URL("../apps/web/src/components/DashboardUploader.tsx", import.meta.url),
+    "utf8"
+  );
+  const config = readFileSync(
+    new URL("../apps/web/next.config.mjs", import.meta.url),
+    "utf8"
+  );
+
+  it("scan rows prefetch their report through HoverPrefetchLink", () => {
+    expect(list).toContain(`import HoverPrefetchLink from "./HoverPrefetchLink"`);
+    expect(list).toContain(`<HoverPrefetchLink href={\`/scan/\${s.id}\`}`);
+    expect(list).not.toMatch(/<Link /);
+  });
+
+  it("the component gates through speculateAllowed and dwells before firing", () => {
+    expect(component).toContain("speculateAllowed");
+    expect(component).toContain("HOVER_DWELL_MS");
+    // Leaving early cancels; keyboard use arms instantly.
+    expect(component).toContain("onPointerEnter={speculate}");
+    expect(component).toContain("onPointerLeave={disarm}");
+    expect(component).toContain("onFocus={speculate}");
+  });
+
+  it("never speculates around a side-effecting boundary", () => {
+    // DashboardUploader POSTs the scan (tokens, AI spend, a new row): there is
+    // nothing read-only behind its hover to warm, and speculating a POST would
+    // invent subscriptions. Keep the POST path prefetch-free.
+    expect(uploader).not.toContain("router.prefetch");
+  });
+
+  it("staleTimes keeps the prefetched dynamic payload alive", () => {
+    expect(config).toContain("staleTimes");
+    expect(config).toContain("dynamic: 30");
+  });
+});

@@ -48,6 +48,14 @@ const nextConfig = {
     // "Try a smaller .zip file" even though the app advertises MAX_UPLOAD_MB.
     // Align this ceiling with the others so the route's own 413 fires instead.
     middlewareClientMaxBodySize: `${uploadLimitMb}mb`,
+    // The hover-intent prefetch (components/HoverPrefetchLink.tsx) renders a
+    // scan report's RSC payload before the click — but only staleTimes decides
+    // whether the client router cache keeps it. The default for dynamic
+    // payloads is 0: the prefetch would land and be discarded, and the click
+    // would re-render from zero. Hold dynamic payloads for 30s (a report shell
+    // is fine to be seconds old — its live board re-polls actual status
+    // client-side); static stays at the framework default of 180.
+    staleTimes: { dynamic: 30, static: 180 },
   },
 
   // The workspace packages ship TypeScript source (`main: ./src/index.ts`) and
