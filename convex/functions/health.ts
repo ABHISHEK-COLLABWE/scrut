@@ -15,9 +15,17 @@ export const ping = internalQuery({
       .query("scans")
       .withIndex("by_status", (q) => q.eq("status", "running"))
       .collect();
-    const oldestRunningAt = running.length
-      ? running.reduce((min, r) => (r.updatedAt < min ? r.updatedAt : min), running[0]!.updatedAt)
-      : null;
-    return { ok: true as const, queued: queued.length, running: running.length, oldestRunningAt };
+    // (status, updatedAt) ascending: the first row is the oldest heartbeat,
+    // read without scanning the status.
+    const oldest = await ctx.db
+      .query("scans")
+      .withIndex("by_status_updated", (q) => q.eq("status", "running"))
+      .first();
+    return {
+      ok: true as const,
+      queued: queued.length,
+      running: running.length,
+      oldestRunningAt: oldest?.updatedAt ?? null,
+    };
   },
 });

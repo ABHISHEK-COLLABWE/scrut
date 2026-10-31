@@ -49,22 +49,24 @@ export const listAfter = internalQuery({
   },
 });
 
-/** Retention pass: events older than the cutoff on terminal scans. */
+/**
+ * Retention pass: delete events older than the cutoff, one bounded batch per
+ * call. The age-ordered index means pruning touches only the rows it removes.
+ *
+ * The old version read every scan and every event to keep events on live runs;
+ * that is no longer needed — the reaper settles anything older than ten
+ * minutes, so an event past the retention window can only belong to a dead
+ * scan. Deleting it unconditionally also lets the batch advance instead of
+ * re-reading rows it refuses to delete on every run.
+ */
 export const pruneOlderThan = internalMutation({
-  args: { cutoff: v.number() },
-  handler: async (ctx, { cutoff }) => {
-    const scans = await ctx.db.query("scans").collect();
-    const terminal = new Set(
-      scans.filter((s) => s.status === "done" || s.status === "failed").map((s) => s.id)
-    );
-    const rows = await ctx.db.query("scan_events").collect();
-    let count = 0;
-    for (const row of rows) {
-      if (row.ts < cutoff && terminal.has(row.scanId)) {
-        await ctx.db.delete(row._id);
-        count++;
-      }
-    }
-    return count;
+  args: { cutoff: v.number(), batch: v.optional(v.number()) },
+  handler: async (ctx, { cutoff, batch }) => {
+    const rows = await ctx.db
+      .query("scan_events")
+      .withIndex("by_ts", (q) => q.lt("ts", cutoff))
+      .take(Math.min(batch ?? 500, 2000));
+    for (const row of rows) await ctx.db.delete(row._id);
+    return rows.length;
   },
 });

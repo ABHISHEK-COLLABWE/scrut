@@ -375,15 +375,12 @@ export const data = {
         ownerId,
         limit,
       });
+      // The list query carries no transcripts; only the single-scan read does.
       return rows.map(
-        (r: {
-          scan: Doc<"scans">;
-          findings: Doc<"findings">[];
-          events: Doc<"scan_events">[];
-        }) => ({
+        (r: { scan: Doc<"scans">; findings: Doc<"findings">[] }) => ({
           scan: toScan(r.scan),
           findings: r.findings.map(toFinding),
-          events: r.events.map(toEvent),
+          events: [],
         })
       );
     },

@@ -9,6 +9,7 @@
  */
 
 import type * as crons from "../crons.js";
+import type * as functions__health from "../functions/_health.js";
 import type * as functions_chunks from "../functions/chunks.js";
 import type * as functions_events from "../functions/events.js";
 import type * as functions_findings from "../functions/findings.js";
@@ -25,6 +26,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   crons: typeof crons;
+  "functions/_health": typeof functions__health;
   "functions/chunks": typeof functions_chunks;
   "functions/events": typeof functions_events;
   "functions/findings": typeof functions_findings;

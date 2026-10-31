@@ -1,4 +1,5 @@
 import { v } from "convex/values";
+import type { MutationCtx } from "../_generated/server";
 import { internalMutation, internalQuery } from "../_generated/server";
 
 /**
@@ -8,6 +9,21 @@ import { internalMutation, internalQuery } from "../_generated/server";
  * each slice is a storage object plus a small metadata row. The metadata row is
  * the ordering/idempotency record; the object is the bytes.
  */
+
+/**
+ * Each accepted slice is also a heartbeat. The reaper deletes `uploading` rows
+ * whose `updatedAt` is older than its budget, so without this touch a slow
+ * upload of a large archive would be collected mid-flight.
+ */
+async function touchUploading(ctx: MutationCtx, scanId: string, now: number) {
+  const scan = await ctx.db
+    .query("scans")
+    .withIndex("by_legacy_id", (q) => q.eq("id", scanId))
+    .unique();
+  if (scan?.status === "uploading") {
+    await ctx.db.patch(scan._id, { updatedAt: now });
+  }
+}
 
 /** Mint a one-blob upload URL. Bearer grant: whoever holds it can upload once. */
 export const uploadUrl = internalMutation({
@@ -23,6 +39,7 @@ export const add = internalMutation({
     size: v.number(),
   },
   handler: async (ctx, a) => {
+    const now = Date.now();
     const existing = await ctx.db
       .query("scan_chunks")
       .withIndex("by_scan_seq", (q) => q.eq("scanId", a.scanId).eq("seq", a.seq))
@@ -31,6 +48,7 @@ export const add = internalMutation({
       // A retried slice that already landed: the duplicate's bytes are
       // unreferenced, so collect them rather than leak.
       await ctx.storage.delete(a.storageId).catch(() => {});
+      await touchUploading(ctx, a.scanId, now);
       return { duplicate: true };
     }
     await ctx.db.insert("scan_chunks", {
@@ -39,8 +57,9 @@ export const add = internalMutation({
       seq: a.seq,
       storageId: a.storageId,
       size: a.size,
-      createdAt: Date.now(),
+      createdAt: now,
     });
+    await touchUploading(ctx, a.scanId, now);
     return { duplicate: false };
   },
 });

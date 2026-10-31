@@ -162,12 +162,15 @@ describe("chunked route wiring", () => {
     const magic = route.lastIndexOf("if (archive[0] !== ZIP_MAGIC[0]");
     const preflight = route.lastIndexOf("await preflightZip(archive)");
     const queued = route.lastIndexOf("await data.chunks.finalize(scanId, archive.byteLength);");
-    const pipeline = route.lastIndexOf("await processScanJob({ scanId });");
+    const pipeline = route.lastIndexOf("await processScanJob(");
     expect(magic).toBeGreaterThan(-1);
     expect(preflight).toBeGreaterThan(magic);
     expect(queued).toBeGreaterThan(preflight);
     // The pipeline fires after the response — queued at click, scanned to 300s.
     expect(pipeline).toBeGreaterThan(queued);
+    // The validated bytes travel with the job: the pipeline must not download
+    // the same archive a second time.
+    expect(route).toContain("processScanJob({ scanId, archive })");
     expect(route).toContain("UnsafeArchiveError");
     expect(route).toContain("Archive too large (max ${MAX_UPLOAD_MB} MB).");
   });

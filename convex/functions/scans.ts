@@ -98,7 +98,14 @@ export const listByOwner = internalQuery({
   },
 });
 
-/** The dashboard list: every scan plus its findings and events, in one round trip. */
+/**
+ * The dashboard list: every scan plus its findings, in one round trip.
+ *
+ * Events are deliberately absent: the dashboard never renders them (the
+ * transcript has its own SSE route, and the report page reads a single scan),
+ * and attaching a per-scan transcript made this the largest read in the app —
+ * N+1 that scaled with run length as well as scan count.
+ */
 export const listByOwnerWithChildren = internalQuery({
   args: { ownerId: v.string(), limit: v.optional(v.number()) },
   handler: async (ctx, { ownerId, limit }) => {
@@ -107,32 +114,30 @@ export const listByOwnerWithChildren = internalQuery({
       .withIndex("by_owner_created", (q) => q.eq("ownerId", ownerId))
       .order("desc")
       .take(Math.min(limit ?? 100, 200));
-    const out = [];
-    for (const scan of scans) {
-      const findings = await ctx.db
-        .query("findings")
-        .withIndex("by_scan_severity", (q) => q.eq("scanId", scan.id))
-        .collect();
-      const events = await ctx.db
-        .query("scan_events")
-        .withIndex("by_scan_ts", (q) => q.eq("scanId", scan.id))
-        .collect();
-      out.push({ scan, findings, events });
-    }
-    return out;
+    return Promise.all(
+      scans.map(async (scan) => ({
+        scan,
+        findings: await ctx.db
+          .query("findings")
+          .withIndex("by_scan_severity", (q) => q.eq("scanId", scan.id))
+          .collect(),
+      }))
+    );
   },
 });
 
 export const countCompleted = internalQuery({
   args: { ownerId: v.string(), since: v.optional(v.number()) },
   handler: async (ctx, { ownerId, since }) => {
+    // The index narrows the scan to this owner's `done` rows (and, when a
+    // window is given, only those created inside it) before anything is read.
     const rows = await ctx.db
       .query("scans")
-      .withIndex("by_owner_created", (q) => q.eq("ownerId", ownerId))
+      .withIndex("by_owner_status_created", (q) =>
+        q.eq("ownerId", ownerId).eq("status", "done").gte("createdAt", since ?? 0)
+      )
       .collect();
-    return rows.filter(
-      (r) => r.status === "done" && (since === undefined || r.createdAt >= since)
-    ).length;
+    return rows.length;
   },
 });
 
@@ -151,24 +156,27 @@ export const countByStatus = internalQuery({
 export const oldestUpdatedAt = internalQuery({
   args: { status: v.string() },
   handler: async (ctx, { status }) => {
-    const rows = await ctx.db
+    // Index order is (status, updatedAt) ascending, so the first row is the
+    // oldest; nothing else in the status has to be read.
+    const row = await ctx.db
       .query("scans")
-      .withIndex("by_status", (q) => q.eq("status", status))
-      .collect();
-    if (!rows.length) return null;
-    return rows.reduce((min, r) => (r.updatedAt < min ? r.updatedAt : min), rows[0]!.updatedAt);
+      .withIndex("by_status_updated", (q) => q.eq("status", status))
+      .first();
+    return row?.updatedAt ?? null;
   },
 });
 
 export const findUploadingByOwner = internalQuery({
   args: { ownerId: v.string() },
   handler: async (ctx, { ownerId }) => {
-    const rows = await ctx.db
+    const row = await ctx.db
       .query("scans")
-      .withIndex("by_owner_created", (q) => q.eq("ownerId", ownerId))
+      .withIndex("by_owner_status_created", (q) =>
+        q.eq("ownerId", ownerId).eq("status", "uploading")
+      )
       .order("desc")
-      .collect();
-    return rows.find((r) => r.status === "uploading") ?? null;
+      .first();
+    return row ?? null;
   },
 });
 
@@ -179,16 +187,19 @@ export const findStale = internalQuery({
     limit: v.optional(v.number()),
   },
   handler: async (ctx, { statuses, updatedBefore, limit }) => {
+    const cap = limit ?? 200;
     const out: Doc<"scans">[] = [];
     for (const status of statuses) {
+      const remaining = cap - out.length;
+      if (remaining === 0) break;
+      // Only rows already past the cutoff come back, oldest first.
       const rows = await ctx.db
         .query("scans")
-        .withIndex("by_status", (q) => q.eq("status", status))
-        .collect();
-      for (const r of rows) {
-        if (r.updatedAt < updatedBefore) out.push(r);
-        if (out.length >= (limit ?? 200)) return out;
-      }
+        .withIndex("by_status_updated", (q) =>
+          q.eq("status", status).lt("updatedAt", updatedBefore)
+        )
+        .take(remaining);
+      out.push(...rows);
     }
     return out;
   },

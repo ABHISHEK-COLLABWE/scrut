@@ -61,6 +61,12 @@ const WORK_DIR = join(UPLOAD_DIR, "work");
 
 export interface ScanJobData {
   scanId: string;
+  /**
+   * Archive bytes already assembled and validated by ingestion (chunked
+   * finalize). When present, the pipeline skips re-downloading the slices —
+   * same invocation, so the bytes are still in memory.
+   */
+  archive?: Uint8Array;
 }
 
 type EmitFn = (
@@ -74,7 +80,7 @@ export async function processScanJob(
   jobData: ScanJobData,
   signal?: AbortSignal
 ): Promise<void> {
-  const { scanId } = jobData;
+  const { scanId, archive: preloadedArchive } = jobData;
   const workdir = join(WORK_DIR, scanId);
   let zipPath: string | null = null;
   // Set once the row is read; the object outlives the try block, so its key has
@@ -135,12 +141,13 @@ export async function processScanJob(
     if (!scan) throw new Error("scan row not found");
     storedArchiveKey = scan.archiveKey;
     // A chunked upload has no row copy and no single blob: its slices ARE the
-    // storage of record now — finalize validated them, queued the row and
-    // kept them. They are read here and assembled below, so the archive
-    // travels once per scan instead of twice.
-    // Anything with none of the three shapes has nothing to scan.
-    let sliceArchive: Uint8Array | null = null;
-    if (scan.sourceKind !== "url" && !scan.archiveKey && !scan.archiveStorageId) {
+    // storage of record. Finalize already downloaded and validated them in
+    // this same invocation and handed the bytes over, so they are not fetched
+    // again; a pipeline started without them (a future worker) falls back to
+    // the slice rows. Anything with none of the three shapes has nothing to
+    // scan.
+    let sliceArchive: Uint8Array | null = preloadedArchive ?? null;
+    if (!sliceArchive && scan.sourceKind !== "url" && !scan.archiveKey && !scan.archiveStorageId) {
       const sliceRows = await data.chunks.listWithUrls(scanId);
       if (!sliceRows.length) throw new Error("scan has no uploaded archive to scan");
       // Defensive re-check of finalize's contiguity verdict: gaps read as an

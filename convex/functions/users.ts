@@ -41,8 +41,10 @@ export const getByCustomer = internalQuery({
 export const getBySubscription = internalQuery({
   args: { subscriptionId: v.string() },
   handler: async (ctx, { subscriptionId }) => {
-    const rows = await ctx.db.query("users").collect();
-    return rows.find((r) => r.dodoSubscriptionId === subscriptionId) ?? null;
+    return ctx.db
+      .query("users")
+      .withIndex("by_dodo_subscription", (q) => q.eq("dodoSubscriptionId", subscriptionId))
+      .unique();
   },
 });
 

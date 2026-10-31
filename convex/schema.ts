@@ -37,7 +37,8 @@ export default defineSchema({
   })
     .index("by_clerk", ["clerkId"])
     .index("by_email", ["email"])
-    .index("by_dodo_customer", ["dodoCustomerId"]),
+    .index("by_dodo_customer", ["dodoCustomerId"])
+    .index("by_dodo_subscription", ["dodoSubscriptionId"]),
 
   scans: defineTable({
     id: v.string(), // legacy cuid PK (URL surfaces /scan/{id})
@@ -59,6 +60,11 @@ export default defineSchema({
   })
     .index("by_owner_created", ["ownerId", "createdAt"])
     .index("by_status", ["status", "createdAt"])
+    // Reaper + health census: stale rows in one status without loading the
+    // whole status first (status is the prefix, updatedAt is the range).
+    .index("by_status_updated", ["status", "updatedAt"])
+    // Free-scan window and in-flight lookup: done/uploading rows for one owner.
+    .index("by_owner_status_created", ["ownerId", "status", "createdAt"])
     .index("by_owner_source", ["ownerId", "sourceName"])
     .index("by_legacy_id", ["id"]),
 
@@ -106,7 +112,11 @@ export default defineSchema({
     level: v.string(), // info|warn|error
     message: v.string(),
     meta: v.optional(v.record(v.string(), v.any())), // graph transport kinds
-  }).index("by_scan_ts", ["scanId", "ts"]),
+  })
+    .index("by_scan_ts", ["scanId", "ts"])
+    // Retention: age-ordered scan across all scans, so pruning never has to
+    // read the whole event table.
+    .index("by_ts", ["ts"]),
 
   waitlist_entries: defineTable({
     id: v.string(),

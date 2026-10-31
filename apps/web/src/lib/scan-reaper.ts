@@ -83,8 +83,9 @@ export async function reapStaleScans(now: Date = new Date()): Promise<ReaperSumm
 }
 
 /**
- * Transcript retention: events past `retentionDays` on *terminal* scans are
- * pruned. Running scans keep every event — that transcript is the live feed.
+ * Transcript retention: events past `retentionDays` are pruned. The repo's
+ * reaper (Convex `_health.reap`) settles anything older than ten minutes, so
+ * nothing live can reach this window; the prune is purely age-based.
  * Default window is 90 days; `0` disables the call (never prune).
  */
 export async function pruneScanEvents(

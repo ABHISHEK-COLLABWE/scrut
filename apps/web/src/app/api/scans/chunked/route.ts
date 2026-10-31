@@ -317,13 +317,10 @@ async function finalize(req: Request) {
     throw err;
   }
 
-  // Accepted: the slices themselves are the storage of record. Storing the
-  // assembled blob here would be one more full-archive write per scan — plus
-  // the pipeline then had to read it back for extraction. Both retired: the
-  // pipeline streams these same slices onto its local disk and collects them
-  // in its cleanup. A crash between here and the pipeline start loses
-  // nothing — the row reads "queued", and the idempotent branch above still
-  // answers success without touching live slices.
+  // Accepted: the slices stay as the row's storage of record (a worker that
+  // starts later can still re-read them), but this invocation already holds
+  // the validated bytes — they are handed to the pipeline below instead of
+  // being downloaded a second time.
   await data.chunks.finalize(scanId, archive.byteLength);
 
   const dayStart = startOfUtcDay();
@@ -333,7 +330,7 @@ async function finalize(req: Request) {
   revalidateTag(scanListTag(ownerId));
   after(async () => {
     try {
-      await processScanJob({ scanId });
+      await processScanJob({ scanId, archive });
     } catch (err) {
       console.error(`[scan ${scanId}] pipeline threw`, err);
     } finally {
