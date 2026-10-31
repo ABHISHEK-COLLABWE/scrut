@@ -7,12 +7,11 @@ import LiveScanGraph from "@/components/LiveScanGraph";
 import { DashboardSidebar, GREEN_SOFT } from "@/components/DashboardSidebar";
 import { attackLabel, countByAttack, countBySeverity } from "@/components/chart-theme";
 import DashboardUploader from "@/components/DashboardUploader";
-import AnomaliesChart, { type AnomalyPoint } from "@/components/AnomaliesChart";
 import { compareFindings, remediationHeadline } from "@/lib/remediation";
 
 /* ------------------------------------------------------------------------ */
 /* The dashboard surface: light frame, left rail, the drop-your-.zip starter, */
-/* four metric cards, the threat-anomalies wave, and the findings table.      */
+/* four metric cards, and the findings table.                                */
 /* Every number is read off the scan history it is handed — no stand-in       */
 /* figures, which is why the fixture preview can screenshot this exact tree   */
 /* and the capture cannot drift from the product.                             */
@@ -168,17 +167,6 @@ export default function DashboardView(props: {
 
   const filesEver = completed.reduce((sum, s) => sum + filesOf(s.stats), 0);
 
-  // One point per completed scan for the anomaly chart.
-  const series: AnomalyPoint[] = completed
-    .slice(0, 12)
-    .map((s) => ({
-      id: s.id,
-      name: s.sourceName,
-      at: (s.finishedAt ?? s.createdAt).getTime(),
-      total: s.findings.length,
-      severe: s.findings.filter((f) => f.severity === "critical" || f.severity === "high").length,
-    }));
-
   // Compare only re-scans of the same project: diffing a different archive
   // or a URL scan against the last one would invent stability (or dire
   // regressions) out of unrelated files.
@@ -302,12 +290,6 @@ export default function DashboardView(props: {
               headline={patchHeadline}
               caption={comparison ? "Since the previous scan of this project" : "Compare after a re-scan of the same project"}
             />
-          </div>
-
-          {/* Threat anomalies — the wave over real finished scans, range-
-              tabbable, parked just above the findings. */}
-          <div className="mb-4" id="anomalies">
-            <AnomaliesChart series={series} nowMs={nowMs} />
           </div>
 
           {/* Findings — the payload, and the example's data-table slot. The
