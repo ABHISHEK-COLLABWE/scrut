@@ -86,12 +86,15 @@ describe("chunked route wiring", () => {
       idx("ensureUser()"),
       idx("countCompletedScans(ownerId"),
       idx("arcjetUserGuard(req"),
-      idx("data.scans.create({"),
+      // Admission is the insert itself: the daily gate rides createGated, so
+      // parallel starts cannot all pass a separate count.
+      idx("data.scans.createGated(fresh"),
     ];
     for (let i = 0; i < order.length; i++) expect(order[i]).toBeGreaterThan(-1);
     for (let i = 1; i < order.length; i++) {
       expect(order[i]).toBeGreaterThan(order[i - 1]);
     }
+    expect(route).toContain("dailyLimit: FREE_SCANS_PER_DAY");
     // The row opens as "uploading" — chunks land only while it says so.
     expect(route).toContain('status: "uploading",');
   });
@@ -152,35 +155,56 @@ describe("chunked route wiring", () => {
     // already landed, its duplicate bytes are collected and the route answers
     // ok without touching the row. Convex has no unique constraint to lean
     // on — the serializable mutation IS the guard.
-    expect(route).toContain("if (duplicate) return NextResponse.json({ ok: true, duplicate: true });");
+    expect(route).toContain('if (landed === "duplicate") return NextResponse.json({ ok: true, duplicate: true });');
+    // A slice that lost the last-wins race against a newer init is refused.
+    expect(route).toContain('if (landed === "rejected")');
     expect(chunksFn).toContain('withIndex("by_scan_seq"');
     expect(chunksFn).toContain("if (existing) {");
-    expect(chunksFn).toContain("{ duplicate: true }");
+    expect(chunksFn).toContain('status: "duplicate" as const');
   });
 
   it("finalize validates like the single-body POST before queueing", () => {
-    const magic = route.lastIndexOf("if (archive[0] !== ZIP_MAGIC[0]");
-    const preflight = route.lastIndexOf("await preflightZip(archive)");
-    const queued = route.lastIndexOf("await data.chunks.finalize(scanId, archive.byteLength);");
+    const magic = route.lastIndexOf("if (head[0] !== ZIP_MAGIC[0]");
+    const preflight = route.lastIndexOf("await preflightZipFile(zipPath)");
+    const queued = route.lastIndexOf("await data.chunks.finalize(scanId, archiveSize);");
     const pipeline = route.lastIndexOf("await processScanJob(");
     expect(magic).toBeGreaterThan(-1);
     expect(preflight).toBeGreaterThan(magic);
     expect(queued).toBeGreaterThan(preflight);
+    // Only the finalize that actually moved uploading → queued starts a
+    // pipeline; the loser answers like an idempotent retry.
+    expect(route).toContain("if (!finalized.ok) {");
     // The pipeline fires after the response — queued at click, scanned to 300s.
     expect(pipeline).toBeGreaterThan(queued);
-    // The validated bytes travel with the job: the pipeline must not download
-    // the same archive a second time.
-    expect(route).toContain("processScanJob({ scanId, archive })");
+    // The validated archive travels by PATH: the pipeline reads the same file
+    // finalize streamed and validated, never re-downloading the slices.
+    expect(route).toContain("processScanJob({ scanId, archivePath: zipPath })");
     expect(route).toContain("UnsafeArchiveError");
     expect(route).toContain("Archive too large (max ${MAX_UPLOAD_MB} MB).");
+    // The loser of a finalize race collects its own assembled copy.
+    const loser = route.slice(route.indexOf("if (!finalized.ok) {"));
+    expect(loser).toContain("await discardZip();");
   });
 
-  it("assembly reads the slices once, in order, and refuses gaps", () => {
+  it("assembly streams each slice to disk — never twice the archive in RAM", () => {
     expect(route).toContain("data.chunks.listWithUrls(scanId)");
-    expect(route).toContain("Buffer.concat(parts.map");
+    expect(route).toContain("const zipPath = await scratchArchivePath(scanId);");
+    expect(route).toContain("createWriteStream(zipPath)");
+    expect(route).toContain("await streamPipeline(");
+    expect(route).toContain("{ end: false }");
+    expect(route).not.toContain("Buffer.concat(parts");
+    expect(route).not.toContain("Promise.all(\n    chunks.map");
     // A missing middle slice is a restart, not a corrupt zip.
     expect(route).toContain("c.seq !== i");
     expect(route).toContain("c.size !== CHUNK_SIZE_BYTES");
+    // Running total is checked while streaming, not only after the fact.
+    expect(route).toContain("received > MAX_BYTES");
+    // Transfers keep the uploader's three-wide window; only the bytes are
+    // local, so assembly does not serialize the round trips.
+    expect(route).toContain("const WINDOW = 3;");
+    // Scratch paths are unique per invocation, so two finalizes never write
+    // the same file.
+    expect(pipelineFile).toContain("${scanId}-${randomUUID()}.zip");
   });
 
   it("atomic rejects clean up the abandoned row; stray slices never outlive it", () => {
@@ -205,10 +229,10 @@ describe("chunked route wiring", () => {
   });
 
   it("chunked archives are never stored as a row blob — slices are the storage of record", () => {
-    // The travel-once contract: finalize validates the assembled buffer but
-    // records only its size, so the ~31 MB blob write (and the pipeline's
-    // re-read of it) are gone from every scan.
-    expect(route).toContain("await data.chunks.finalize(scanId, archive.byteLength);");
+    // The travel-once contract: finalize validates the assembled archive on
+    // disk but records only its size, so the ~31 MB blob write (and the
+    // pipeline's re-read of it) are gone from every scan.
+    expect(route).toContain("await data.chunks.finalize(scanId, archiveSize);");
     expect(route).not.toContain("data: { archive, archiveBytes");
     // The idempotent branch answers, it does not collect.
     expect(route).not.toContain("chunks.list(scanId)");

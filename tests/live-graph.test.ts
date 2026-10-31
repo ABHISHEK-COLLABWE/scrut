@@ -84,6 +84,24 @@ describe("the stream pump keeps up", () => {
   });
 });
 
+describe("the stream pump loses nothing", () => {
+  it("re-reads the boundary millisecond instead of skipping same-ms steps", () => {
+    // Two pipeline steps can share a timestamp. A `ts > lastTs` tail would
+    // drop the second one forever; the tail re-reads the boundary and drops
+    // only ids this stream already sent at it.
+    expect(stream).toContain("data.events.listAfter(id, new Date(lastTs.getTime() - 1))");
+    expect(stream).toContain("boundaryIds.has(e.id)");
+    expect(stream).toContain("boundaryIds = new Set([e.id])");
+  });
+
+  it("one owner cannot stack unlimited long-lived streams", () => {
+    // Each open pins an invocation for five minutes and polls the two hottest
+    // reads — an unthrottled loop here is the app's most expensive traffic.
+    expect(stream).toContain("rateLimit(`events:${ownerId}`");
+    expect(stream).toContain("tooMany(rl.retryAfterSec");
+  });
+});
+
 describe("the drawn confirm stream stays drawing-paced", () => {
   const pipeline = read("../apps/web/src/lib/pipeline/index.ts");
 

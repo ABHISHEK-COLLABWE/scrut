@@ -66,6 +66,10 @@ export default defineSchema({
     // Free-scan window and in-flight lookup: done/uploading rows for one owner.
     .index("by_owner_status_created", ["ownerId", "status", "createdAt"])
     .index("by_owner_source", ["ownerId", "sourceName"])
+    // Archive sweep: terminal rows still pointing at an S3 object. Documents
+    // without the field are absent from this index, so a key range matches
+    // only rows that actually still have bytes to collect.
+    .index("by_status_archive", ["status", "archiveKey"])
     .index("by_legacy_id", ["id"]),
 
   scan_chunks: defineTable({

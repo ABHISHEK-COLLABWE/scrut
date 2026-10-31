@@ -44,7 +44,7 @@ function build(): string {
 
 ## Inputs and privacy
 
-- Upload a project zip up to 500 MB; node_modules is skipped automatically. Pro also scans a deployed URL.
+- Upload a project zip up to 150 MB; node_modules, build output and binary assets are skipped automatically. Pro also scans a deployed URL.
 - The uploaded archive is deleted as soon as the scan finishes. The report (findings, evidence, events) is kept until the scan or the account is deleted, and deleting either from the dashboard is immediate.
 - AI findings are probabilistic. A clean scan is not proof that an app is secure; see the AI Security Disclaimer below.
 
@@ -77,7 +77,7 @@ ${LEGAL_LINKS.map((doc) => `- ${doc.title}: ${absoluteUrl(legalPath(doc.slug))}`
 
 - Canonical origin: ${SITE_URL} — cite pages from this host.
 - Private surfaces are not crawlable: dashboards, scan reports and the sign-in flow require an account and are excluded from the sitemap.
-- Limits are facts, not marketing: one free scan per day (refilled at midnight UTC), archives up to 500 MB, live URL scanning on Pro only.
+- Limits are facts, not marketing: one free scan per day (refilled at midnight UTC), archives up to 150 MB, live URL scanning on Pro only.
 - ${SITE_NAME} does not claim to make an app secure. Reports are prioritized findings with evidence; the AI Security Disclaimer at ${absoluteUrl("/legal/ai-security-disclaimer")} is part of the answer.
 `;
 }

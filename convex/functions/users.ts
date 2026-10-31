@@ -77,15 +77,22 @@ export const ensureUser = internalMutation({
       await ctx.db.patch(existing._id, profile);
       return existing.id;
     }
-    const byEmail = await ctx.db
-      .query("users")
-      .withIndex("by_email", (q) => q.eq("email", a.email))
-      .unique();
-    if (byEmail) {
-      // Account recovery: the Clerk identity changed but the address is the
-      // same person. Adopt the new id rather than splitting their history.
-      await ctx.db.patch(byEmail._id, { ...profile, clerkId: a.clerkId });
-      return byEmail.id;
+    // Account recovery: the Clerk identity changed but the address is the
+    // same person. Only a VERIFIED address proves that — an unverified one is
+    // a string the person typed, and adopting on it would hand whoever claims
+    // the victim's address their scans and plan. Multiple rows for one address
+    // (an earlier unverified claim) are ambiguous: none is adopted, and the
+    // caller gets its own row instead of a thrown `.unique()`.
+    if (a.emailVerifiedAt !== undefined) {
+      const byEmail = await ctx.db
+        .query("users")
+        .withIndex("by_email", (q) => q.eq("email", a.email))
+        .collect();
+      const match = byEmail.length === 1 ? byEmail[0] : undefined;
+      if (match) {
+        await ctx.db.patch(match._id, { ...profile, clerkId: a.clerkId });
+        return match.id;
+      }
     }
     const id = crypto.randomUUID();
     await ctx.db.insert("users", {

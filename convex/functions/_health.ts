@@ -27,15 +27,18 @@ const CANNED_FAILURE = "scan interrupted — the worker died mid-run; start it a
 export const census = internalQuery({
   args: {},
   handler: async (ctx) => {
+    // Capped for the same reason as scans:health:ping — a probe must not be
+    // the load. The numbers are a floor at the cap, which is all "is anything
+    // backing up" needs.
     const [queued, running] = await Promise.all([
       ctx.db
         .query("scans")
         .withIndex("by_status", (q) => q.eq("status", "queued"))
-        .collect(),
+        .take(1000),
       ctx.db
         .query("scans")
         .withIndex("by_status", (q) => q.eq("status", "running"))
-        .collect(),
+        .take(1000),
     ]);
     // (status, updatedAt) ascending: the first row is the oldest heartbeat.
     const oldest = await ctx.db

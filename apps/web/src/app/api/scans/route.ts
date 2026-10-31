@@ -7,7 +7,7 @@ import { processScanJob } from "@/lib/pipeline";
 import {
   FREE_SCANS_PER_DAY,
   PAYWALL_ENABLED,
-  nextUtcDayStart,
+  freeLimitBody,
   startOfUtcDay,
 } from "@/lib/trials";
 import { getOwnerId, ensureUser, hasUnlimitedScans, hasLiveUrlScans } from "@/lib/auth";
@@ -22,7 +22,7 @@ import {
   URL_SCAN_TOKEN_COST,
 } from "@/lib/arcjet";
 import { effectiveUploadMb } from "@/lib/upload-limit";
-import { validateTargetUrl } from "@/lib/url-target";
+import { assertPublicHost, validateTargetUrl } from "@/lib/url-target";
 
 export const runtime = "nodejs";
 // The scan itself runs after the response, inside this invocation's lifetime.
@@ -135,18 +135,15 @@ export async function POST(req: Request) {
   const unlimited = PAYWALL_ENABLED ? await hasUnlimitedScans() : true;
   const trialsLeft = Math.max(0, FREE_SCANS_PER_DAY - usedToday);
   if (PAYWALL_ENABLED && !unlimited && trialsLeft <= 0) {
-    return NextResponse.json(
-      {
-        error: "free_limit_reached",
-        message:
-          FREE_SCANS_PER_DAY === 1
-            ? "Free accounts get 1 scan a day. Your next scan unlocks at midnight UTC."
-            : `Free accounts get ${FREE_SCANS_PER_DAY} scans a day. Your next scan unlocks at midnight UTC.`,
-        resetsAt: nextUtcDayStart().toISOString(),
-      },
-      { status: 402 }
-    );
+    return NextResponse.json(freeLimitBody(), { status: 402 });
   }
+  // The check above is the cheap exit — it refuses before any upload bytes are
+  // read. Admission itself is decided inside the insert: this gate rides the
+  // create mutation, so parallel requests cannot all pass a separate count.
+  const gate =
+    PAYWALL_ENABLED && !unlimited
+      ? { since: dayStart, dailyLimit: FREE_SCANS_PER_DAY }
+      : null;
 
   let form: FormData;
   try {
@@ -197,6 +194,10 @@ export async function POST(req: Request) {
     let target: URL;
     try {
       target = validateTargetUrl(String(pastedUrl));
+      // The literal-host check above cannot see a public name that resolves
+      // privately, so the address is resolved here too — and refused before
+      // any row exists.
+      await assertPublicHost(target.hostname);
     } catch (err) {
       return badRequest(err instanceof Error ? err.message : "That URL cannot be scanned.");
     }
@@ -206,12 +207,15 @@ export async function POST(req: Request) {
     const urlFlagged = await arcjetContentGuard(req, target.toString());
     if (urlFlagged) return urlFlagged;
     const sourceName = target.toString().slice(0, 200);
-    const scan = await createScan({
+    const created = await createScan({
       ownerId,
       sourceName,
       sourceKind: "url",
       archive: new Uint8Array(0),
+      gate,
     });
+    if (!created.ok) return NextResponse.json(freeLimitBody(), { status: 402 });
+    const scan = created.scan;
     after(async () => {
       try {
         await processScanJob({ scanId: scan.id });
@@ -257,7 +261,12 @@ export async function POST(req: Request) {
       // extractor re-runs the same checks — this is the early exit, not the
       // only gate.
       try {
-        await preflightZip(archive);
+        const preflight = await preflightZip(archive);
+        if (preflight.entries === 0) {
+          return badRequest(
+            "No scannable source files found — that archive is all assets, dependencies or build output."
+          );
+        }
       } catch (err) {
         if (err instanceof UnsafeArchiveError) return badRequest(err.message);
         return badRequest("That file is not a valid .zip archive.");
@@ -316,9 +325,9 @@ export async function POST(req: Request) {
     return badRequest(NO_ROOM, 507);
   }
 
-  let scan: Awaited<ReturnType<typeof createScan>>;
+  let created: Awaited<ReturnType<typeof createScan>>;
   try {
-    scan = await createScan({ ownerId, sourceName, sourceKind, archive });
+    created = await createScan({ ownerId, sourceName, sourceKind, archive, gate });
   } catch (err) {
     if (err instanceof ArchiveStoreError) {
       console.error("[scans] archive store rejected the upload", err);
@@ -327,6 +336,8 @@ export async function POST(req: Request) {
     console.error("[scans] could not store the uploaded archive", err);
     return badRequest(NO_ROOM, 507);
   }
+  if (!created.ok) return NextResponse.json(freeLimitBody(), { status: 402 });
+  const scan = created.scan;
 
   // Kick the pipeline off after the response is flushed. `after()` keeps this
   // invocation alive until the work settles, which is what makes a real scan

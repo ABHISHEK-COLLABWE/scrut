@@ -1,16 +1,20 @@
 import { createWriteStream } from "node:fs";
 import { mkdir, stat } from "node:fs/promises";
+import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { resolve, sep } from "node:path";
-import type { Entry } from "yauzl";
+import type { Entry, ZipFile } from "yauzl";
+import { isScannableEntry } from "../scan-scope";
 import {
   formatMb,
   MAX_ENTRIES,
   MAX_FILE_SIZE,
   MAX_PATH_DEPTH,
   MAX_PATH_LENGTH,
+  MAX_SCAN_FILE_SIZE,
   PER_FILE_RATIO_FLOOR,
   MAX_COMPRESSION_RATIO,
+  scratchBytes,
   uncompressedBudget,
 } from "../zip-limits";
 
@@ -32,6 +36,14 @@ interface CheckState {
   bytes: number;
   budget: number;
   files: number;
+  skippedFiles: number;
+  skippedBytes: number;
+}
+
+/** Per-entry verdict: validate everything, extract only what is scannable. */
+interface Assessment {
+  target: string;
+  extract: boolean;
 }
 
 /** Unix file-type bits from the external attributes, when the zip came from Unix. */
@@ -45,10 +57,15 @@ function fileTypeOf(entry: Entry): number {
 }
 
 /**
- * Validate one entry against the limits and charge its declared size to the
- * budget. Returns the resolved absolute target for a regular file.
+ * Validate one entry and decide whether it is worth extracting.
+ *
+ * Every entry gets the path/type checks — a traversal name is refused whether
+ * or not we intended to write it. Entries no consumer can read (dependency
+ * trees, build output, media, generated bundles, anything over
+ * MAX_SCAN_FILE_SIZE) are skipped: not decompressed, not charged to the disk
+ * budget, counted as "skipped" for the transcript.
  */
-function assessEntry(entry: Entry, destRoot: string, state: CheckState): string {
+function assessEntry(entry: Entry, destRoot: string, state: CheckState): Assessment {
   const name = entry.fileName;
 
   // NUL truncates paths in the syscall layer; backslashes are a Windows
@@ -84,7 +101,13 @@ function assessEntry(entry: Entry, destRoot: string, state: CheckState): string 
   }
 
   if (name.endsWith("/")) {
-    return target;
+    return { target, extract: false };
+  }
+
+  if (!isScannableEntry(name, entry.uncompressedSize, MAX_SCAN_FILE_SIZE)) {
+    state.skippedFiles++;
+    state.skippedBytes += entry.uncompressedSize;
+    return { target, extract: false };
   }
 
   if (entry.uncompressedSize > MAX_FILE_SIZE) {
@@ -109,10 +132,37 @@ function assessEntry(entry: Entry, destRoot: string, state: CheckState): string 
   if (state.bytes > state.budget) {
     throw new UnsafeArchiveError(
       `archive expands past the ${formatMb(state.budget)} limit for an upload this size — ` +
-        `a zip this size may not expand past ${MAX_COMPRESSION_RATIO}x; exclude build output and media`
+        `the upload plus what it extracts must fit the scan's scratch disk; exclude build output and media`
     );
   }
-  return target;
+  return { target, extract: true };
+}
+
+/**
+ * Count an entry's real bytes and refuse to write past what its central
+ * directory declared.
+ *
+ * `assessEntry` charges the *declared* size to the archive budget, so a header
+ * that understates its payload buys an unbounded write into /tmp. A well-formed
+ * archive never expands past its own declaration, which makes the declaration
+ * the strictest ceiling available — anything above it is a lie, not a quirk.
+ */
+function byteCap(name: string, declared: number): Transform {
+  let written = 0;
+  return new Transform({
+    transform(chunk: Buffer, _encoding, callback) {
+      written += chunk.byteLength;
+      if (written > declared) {
+        callback(
+          new UnsafeArchiveError(
+            `${name.slice(0, 120)} is larger than its header declares — refusing to extract it`
+          )
+        );
+        return;
+      }
+      callback(null, chunk);
+    },
+  });
 }
 
 /**
@@ -125,46 +175,85 @@ function assessEntry(entry: Entry, destRoot: string, state: CheckState): string 
  */
 const PREFLIGHT_ROOT = resolve("/archive-preflight");
 
+/** Walk the central directory without writing anything, shared by both preflights. */
+function checkCentralDirectory(
+  zipfile: ZipFile,
+  budget: number
+): Promise<{ entries: number; bytes: number; skippedFiles: number; skippedBytes: number }> {
+  return new Promise((res, rej) => {
+    if (zipfile.entryCount > MAX_ENTRIES) {
+      zipfile.close();
+      return rej(
+        new UnsafeArchiveError(`archive has ${zipfile.entryCount} entries (limit ${MAX_ENTRIES})`)
+      );
+    }
+
+    const state: CheckState = { bytes: 0, budget, files: 0, skippedFiles: 0, skippedBytes: 0 };
+    let closed = false;
+    const fail = (e: Error) => {
+      if (closed) return;
+      closed = true;
+      zipfile.close();
+      rej(e);
+    };
+
+    zipfile.on("entry", (entry: Entry) => {
+      try {
+        const { extract } = assessEntry(entry, PREFLIGHT_ROOT, state);
+        if (extract) state.files++;
+        zipfile.readEntry();
+      } catch (e) {
+        fail(e as Error);
+      }
+    });
+    zipfile.on("end", () => {
+      if (closed) return;
+      closed = true;
+      res({
+        entries: state.files,
+        bytes: state.bytes,
+        skippedFiles: state.skippedFiles,
+        skippedBytes: state.skippedBytes,
+      });
+    });
+    zipfile.on("error", () => fail(new UnsafeArchiveError("That file is not a valid .zip archive.")));
+    zipfile.readEntry();
+  });
+}
+
 export async function preflightZip(
   archive: Buffer
-): Promise<{ entries: number; bytes: number }> {
+): Promise<{ entries: number; bytes: number; skippedFiles: number; skippedBytes: number }> {
   const yauzl = await import("yauzl");
-  const budget = uncompressedBudget(archive.byteLength);
+  const budget = uncompressedBudget(archive.byteLength, scratchBytes());
 
   return new Promise((res, rej) => {
     yauzl.fromBuffer(archive, { lazyEntries: true, autoClose: true }, (err, zipfile) => {
       if (err || !zipfile) return rej(new UnsafeArchiveError("That file is not a valid .zip archive."));
-      if (zipfile.entryCount > MAX_ENTRIES) {
-        return rej(
-          new UnsafeArchiveError(`archive has ${zipfile.entryCount} entries (limit ${MAX_ENTRIES})`)
-        );
-      }
+      checkCentralDirectory(zipfile, budget).then(res, rej);
+    });
+  });
+}
 
-      const state: CheckState = { bytes: 0, budget, files: 0 };
-      let closed = false;
-      const fail = (e: Error) => {
-        if (closed) return;
-        closed = true;
-        zipfile.close();
-        rej(e);
-      };
+/**
+ * Same checks, reading the archive from disk.
+ *
+ * The chunked intake assembles slices straight onto /tmp (holding a 150 MB
+ * upload in memory twice was the old ceiling), so by preflight time the zip
+ * exists only as a file. The budget is computed from its real byte size, which
+ * is what the extractor will also see.
+ */
+export async function preflightZipFile(
+  zipPath: string
+): Promise<{ entries: number; bytes: number; skippedFiles: number; skippedBytes: number }> {
+  const yauzl = await import("yauzl");
+  const { size } = await stat(zipPath);
+  const budget = uncompressedBudget(size, scratchBytes());
 
-      zipfile.on("entry", (entry: Entry) => {
-        try {
-          assessEntry(entry, PREFLIGHT_ROOT, state);
-          if (!entry.fileName.endsWith("/")) state.files++;
-          zipfile.readEntry();
-        } catch (e) {
-          fail(e as Error);
-        }
-      });
-      zipfile.on("end", () => {
-        if (closed) return;
-        closed = true;
-        res({ entries: state.files, bytes: state.bytes });
-      });
-      zipfile.on("error", () => fail(new UnsafeArchiveError("That file is not a valid .zip archive.")));
-      zipfile.readEntry();
+  return new Promise((res, rej) => {
+    yauzl.open(zipPath, { lazyEntries: true, autoClose: true }, (err, zipfile) => {
+      if (err || !zipfile) return rej(new UnsafeArchiveError("That file is not a valid .zip archive."));
+      checkCentralDirectory(zipfile, budget).then(res, rej);
     });
   });
 }
@@ -173,7 +262,7 @@ export async function extractZip(
   zipPath: string,
   destDir: string,
   signal?: AbortSignal
-): Promise<{ files: number; bytes: number }> {
+): Promise<{ files: number; bytes: number; skippedFiles: number; skippedBytes: number }> {
   await mkdir(destDir, { recursive: true });
   // Resolve once and compare against the resolved root. `resolve(destDir, name)`
   // always returns an absolute path, so testing it against a relative destDir
@@ -182,7 +271,7 @@ export async function extractZip(
   const destRoot = resolve(destDir);
   const yauzl = await import("yauzl");
   const { size: archiveBytes } = await stat(zipPath);
-  const budget = uncompressedBudget(archiveBytes);
+  const budget = uncompressedBudget(archiveBytes, scratchBytes());
 
   return new Promise((res, rej) => {
     yauzl.open(zipPath, { lazyEntries: true, autoClose: true }, (err, zipfile) => {
@@ -193,7 +282,7 @@ export async function extractZip(
         );
       }
 
-      const state: CheckState = { bytes: 0, budget, files: 0 };
+      const state: CheckState = { bytes: 0, budget, files: 0, skippedFiles: 0, skippedBytes: 0 };
       let closed = false;
 
       const onAbort = () => {
@@ -219,23 +308,39 @@ export async function extractZip(
       zipfile.on("entry", (entry: Entry) => {
         if (closed) return;
 
-        let target: string;
+        let assessment: Assessment;
         try {
-          target = assessEntry(entry, destRoot, state);
+          assessment = assessEntry(entry, destRoot, state);
         } catch (e) {
           return fail(e as Error);
         }
+        const { target, extract } = assessment;
 
-        if (entry.fileName.endsWith("/")) {
+        if (!extract) {
           return zipfile.readEntry();
         }
 
         zipfile.openReadStream(entry, async (err2, readStream) => {
           if (err2 || !readStream) return fail(err2 ?? new Error("cannot read entry"));
+
+          // yauzl starts flowing the entry the moment it hands it back, so a
+          // header that lies can error before the await below returns. An
+          // `error` event with no listener is an uncaught exception that kills
+          // the function, so one is attached before anything is awaited.
+          let streamError: Error | null = null;
+          readStream.on("error", (e: Error) => {
+            streamError = e;
+          });
+
           try {
             await mkdir(target.slice(0, target.lastIndexOf(sep)), { recursive: true });
+            if (streamError) throw streamError;
             state.files++;
-            await pipeline(readStream, createWriteStream(target));
+            await pipeline(
+              readStream,
+              byteCap(entry.fileName, entry.uncompressedSize),
+              createWriteStream(target)
+            );
             zipfile.readEntry();
           } catch (e) {
             fail(e as Error);
@@ -247,7 +352,12 @@ export async function extractZip(
         signal?.removeEventListener("abort", onAbort);
         if (!closed) {
           closed = true;
-          res({ files: state.files, bytes: state.bytes });
+          res({
+            files: state.files,
+            bytes: state.bytes,
+            skippedFiles: state.skippedFiles,
+            skippedBytes: state.skippedBytes,
+          });
         }
       });
       zipfile.on("error", fail);

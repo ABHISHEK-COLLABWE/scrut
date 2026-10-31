@@ -130,3 +130,36 @@ describe("auth mirror: ensureUser fills the name", () => {
     expect(flat(auth)).toContain("name: user.fullName ??");
   });
 });
+
+describe("auth mirror: email adoption", () => {
+  const usersFn = readFileSync(
+    new URL("../convex/functions/users.ts", import.meta.url),
+    "utf8"
+  );
+  const ensure = usersFn.slice(
+    usersFn.indexOf("export const ensureUser"),
+    usersFn.indexOf("export const claimCustomer")
+  );
+
+  it("only lets a verified address merge another account's history", () => {
+    // An unverified address is a string the person typed. Adopting on it
+    // would hand whoever claims the victim's address their scans and plan.
+    expect(ensure).toContain("if (a.emailVerifiedAt !== undefined) {");
+    const verifyAt = ensure.indexOf("a.emailVerifiedAt !== undefined");
+    const adoptAt = ensure.indexOf('withIndex("by_email"');
+    expect(adoptAt).toBeGreaterThan(verifyAt);
+  });
+
+  it("adopts only an unambiguous match", () => {
+    // Two rows can share an address when an earlier unverified claim created
+    // one; picking either would be guessing, and `.unique()` over two rows
+    // throws — so the lookup collects and requires exactly one.
+    expect(ensure).toContain("byEmail.length === 1");
+    const emailLookup = ensure.slice(
+      ensure.indexOf('withIndex("by_email"'),
+      ensure.indexOf("byEmail.length === 1")
+    );
+    expect(emailLookup).toContain(".collect()");
+    expect(emailLookup).not.toContain(".unique()");
+  });
+});

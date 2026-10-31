@@ -39,6 +39,14 @@ const UPLOAD_MB = positiveNumber("MAX_UPLOAD_MB", 500);
 /** Largest single entry. Big enough for an asset or a lockfile, not a bomb. */
 export const MAX_FILE_SIZE = positiveNumber("MAX_ZIP_FILE_MB", 250) * 1024 * 1024;
 
+/**
+ * Largest entry worth putting on disk for scanning. Above this the extractor
+ * skips the entry instead of refusing the archive: the lint pass reads at most
+ * 4 MB per file and the malware pass 512 KB, so a bigger file is disk cost
+ * with no analysis behind it. Lockfiles and manifests fit comfortably.
+ */
+export const MAX_SCAN_FILE_SIZE = positiveNumber("MAX_ZIP_EXTRACT_MB", 16) * 1024 * 1024;
+
 /** Total bytes extraction may put on disk. The real bomb guard. */
 export const MAX_TOTAL_UNCOMPRESSED =
   positiveNumber("MAX_ZIP_UNCOMPRESSED_MB", UPLOAD_MB * 2) * 1024 * 1024;
@@ -75,6 +83,26 @@ export const MAX_COMPRESSION_RATIO = Math.floor(positiveNumber("MAX_ZIP_RATIO", 
 /** Ratio checks only bite once an archive is big enough to be worth expanding. */
 export const RATIO_CHECK_FLOOR = 32 * 1024 * 1024;
 
+/**
+ * Writable scratch a serverless function gets. The zip and the tree extracted
+ * from it live there at the same time (the extractor streams out of the zip,
+ * it does not delete it first), so the archive's size comes out of this
+ * budget — a 500 MB upload under a 1 GB uncompressed allowance would fill 512
+ * MB of disk long before it hit the allowance.
+ */
+export const SCRATCH_DISK_BYTES = 512 * 1024 * 1024;
+
+/** Slack for the runtime, event logs and filesystem overhead. */
+export const SCRATCH_SAFETY_BYTES = 32 * 1024 * 1024;
+
+/**
+ * The scratch figure that applies here: capped on Vercel, unbounded
+ * elsewhere (self-hosted volumes are sized by whoever runs them).
+ */
+export function scratchBytes(): number {
+  return process.env.VERCEL ? SCRATCH_DISK_BYTES : Infinity;
+}
+
 /** A single entry is never worth more than this out of a ratio-limited budget. */
 export const PER_FILE_RATIO_FLOOR = 8 * 1024 * 1024;
 
@@ -87,11 +115,18 @@ export const MAX_PATH_DEPTH = 32;
 /**
  * How many uncompressed bytes this archive may produce in total.
  *
- * Whichever binds first: the configured absolute ceiling, or 50x what was
- * actually uploaded (never below the floor, so tiny archives are not rejected
- * for being efficient).
+ * Whichever binds first: the configured absolute ceiling, 50x what was
+ * uploaded (never below the floor, so tiny archives are not rejected for
+ * being efficient), or the scratch disk left once the zip itself is on it.
  */
-export function uncompressedBudget(compressedBytes: number): number {
+export function uncompressedBudget(
+  compressedBytes: number,
+  scratchBytesAvailable: number = Infinity
+): number {
   const ratioBudget = Math.max(RATIO_CHECK_FLOOR, compressedBytes * MAX_COMPRESSION_RATIO);
-  return Math.min(MAX_TOTAL_UNCOMPRESSED, ratioBudget);
+  const diskRoom = Math.max(
+    0,
+    scratchBytesAvailable - SCRATCH_SAFETY_BYTES - compressedBytes
+  );
+  return Math.min(MAX_TOTAL_UNCOMPRESSED, ratioBudget, diskRoom);
 }

@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { isPrivateHostname, validateTargetUrl } from "../apps/web/src/lib/url-target";
+import {
+  assertPublicHost,
+  isPrivateHostname,
+  validateTargetUrl,
+} from "../apps/web/src/lib/url-target";
 
 /**
  * The URL guard is a trust boundary: a private address that slipped through
@@ -33,5 +37,56 @@ describe("url-target SSRF guard", () => {
     expect(isPrivateHostname("localhost")).toBe(true);
     expect(isPrivateHostname("metadata.google.internal")).toBe(true);
     expect(isPrivateHostname("example.com")).toBe(false);
+  });
+});
+
+/**
+ * A hostname is only half the check: `attacker.example` is public text that can
+ * resolve to 10.0.0.5. The resolver is injected here so the test never depends
+ * on what DNS says today.
+ */
+describe("assertPublicHost", () => {
+  it("refuses a public name that resolves to a private address", async () => {
+    await expect(
+      assertPublicHost("internal.example.com", async () => [{ address: "10.0.0.5" }])
+    ).rejects.toThrow(/public/i);
+  });
+
+  it("refuses when ANY answer is private — round-robin is not a bypass", async () => {
+    await expect(
+      assertPublicHost("mixed.example.com", async () => [
+        { address: "93.184.216.34" },
+        { address: "::1" },
+      ])
+    ).rejects.toThrow(/public/i);
+  });
+
+  it("refuses an empty answer: nothing to vouch for the host", async () => {
+    await expect(assertPublicHost("empty.example.com", async () => [])).rejects.toThrow(/public/i);
+  });
+
+  it("refuses a literal private host without asking DNS", async () => {
+    let asked = false;
+    await expect(
+      assertPublicHost("127.0.0.1", async () => {
+        asked = true;
+        return [];
+      })
+    ).rejects.toThrow(/public/i);
+    expect(asked).toBe(false);
+  });
+
+  it("surfaces a lookup failure as an honest message", async () => {
+    await expect(
+      assertPublicHost("gone.example.com", async () => {
+        throw new Error("ENOTFOUND");
+      })
+    ).rejects.toThrow(/could not be resolved/i);
+  });
+
+  it("accepts a name whose answers are all public", async () => {
+    await expect(
+      assertPublicHost("example.com", async () => [{ address: "93.184.216.34" }])
+    ).resolves.toBeUndefined();
   });
 });

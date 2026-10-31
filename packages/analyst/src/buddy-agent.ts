@@ -1,12 +1,15 @@
 import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { createHash, randomBytes } from "node:crypto";
+import { lookup } from "node:dns/promises";
 import { z } from "zod";
 import type { Finding, RepoMap } from "@vibesec/core";
 import {
   BlueTeamAssessmentSchema,
   JudgeReportSchema,
   SEVERITY_ORDER,
+  isBlockedHostname,
+  isPrivateIp,
   normalizeRaw,
   riskScore,
 } from "@vibesec/core";
@@ -376,11 +379,17 @@ async function runTool(
         // 307. `redirect: "follow"` is not an option — it issues the request
         // to whatever the Location names, so a target answering
         // `Location: http://169.254.169.254/` would be probed from inside our
-        // network. Validate every hop before it is fetched.
-        let current = new URL(`${ctx.targetUrl}${safe}`);
+        // network. Every hop is checked by name AND by resolved address before
+        // it is fetched: a lexical check alone lets a public name that
+        // resolves privately through.
+        let current: URL = new URL(`${ctx.targetUrl}${safe}`);
         let res: Response | null = null;
         let blockedAt: string | null = null;
         for (let hop = 0; hop <= MAX_PROBE_REDIRECTS; hop++) {
+          if (!(await isPublicTarget(current))) {
+            blockedAt = current.hostname;
+            break;
+          }
           res = await fetch(current, {
             method,
             redirect: "manual",
@@ -390,18 +399,20 @@ async function runTool(
           if (res.status < 300 || res.status >= 400) break;
           const location = res.headers.get("location");
           if (!location) break;
-          const next = new URL(location, current);
-          if (isInternalTarget(next.hostname)) { blockedAt = next.hostname; break; }
-          current = next;
+          current = new URL(location, current);
         }
         if (blockedAt) {
-          log.push(`http_probe: ${method} ${safe} → redirect to ${blockedAt} refused (internal address)`);
+          log.push(`http_probe: ${method} ${safe} → ${blockedAt} refused (internal address)`);
           break;
         }
-        const body = isInternalTarget(current.hostname)
-          ? "(internal address — body withheld)"
-          : (await readSnippet(res!, MAX_PROBE_BODY_BYTES)).replace(/\s+/g, " ").slice(0, 140);
-        log.push(`http_probe: ${method} ${safe} → ${res!.status} ${res!.headers.get("content-type") ?? ""} | ${body}`);
+        if (!res) {
+          log.push(`http_probe: ${method} ${safe} → no response`);
+          break;
+        }
+        const body = (await readSnippet(res, MAX_PROBE_BODY_BYTES))
+          .replace(/\s+/g, " ")
+          .slice(0, 140);
+        log.push(`http_probe: ${method} ${safe} → ${res.status} ${res.headers.get("content-type") ?? ""} | ${body}`);
         break;
       }
       case "finish":
@@ -432,16 +443,19 @@ const MAX_PROBE_BODY_BYTES = 4 * 1024;
  */
 const MAX_READ_BYTES = 1024 * 1024;
 
-function isInternalTarget(hostname: string): boolean {
-  const host = hostname.toLowerCase();
-  return (
-    host === "localhost" ||
-    /^127\.|^10\.|^192\.168\.|^169\.254\.|^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
-    host.endsWith(".local") ||
-    host.endsWith(".internal") ||
-    host.startsWith("[") ||
-    /^::1$|^f[cd]/.test(host)
-  );
+/**
+ * A host we may send a request to: no blocked name, and every DNS answer is
+ * public unicast. Resolution is re-done per hop — the redirect target is the
+ * attacker's choice, so its name must be checked no matter who chose the first.
+ */
+async function isPublicTarget(url: URL): Promise<boolean> {
+  if (isBlockedHostname(url.hostname)) return false;
+  try {
+    const answers = await lookup(url.hostname, { all: true, verbatim: true });
+    return answers.length > 0 && answers.every((a) => !isPrivateIp(a.address));
+  } catch {
+    return false;
+  }
 }
 
 /** Reads at most `limit` bytes of a response body, then hangs up. */

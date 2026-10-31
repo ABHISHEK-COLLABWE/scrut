@@ -139,3 +139,50 @@ describe("archive wiring", () => {
     expect(schema).toContain('archiveStorageId: v.optional(v.id("_storage"))');
   });
 });
+
+describe("archive sweep", () => {
+  const sweep = "../apps/web/src/app/api/cron/archive-sweep/route.ts";
+
+  it("fails closed: no secret means no endpoint", async () => {
+    const route = await src(sweep);
+    expect(route).toContain("process.env.CRON_SECRET");
+    expect(route).toContain("timingSafeEqual");
+    // The 503 must come before any database read: an unset secret can never
+    // reach the work list.
+    expect(route.indexOf("cron_secret_unset")).toBeLessThan(route.indexOf("listArchiveKeys("));
+    expect(route).toContain("401");
+  });
+
+  it("deletes the object before clearing the pointer, so a failure retries", async () => {
+    const route = await src(sweep);
+    const remove = route.indexOf("deleteArchive(row.archiveKey)");
+    const clear = route.indexOf("clearArchive(row.id)");
+    expect(remove).toBeGreaterThan(-1);
+    expect(clear).toBeGreaterThan(remove);
+  });
+
+  it("sweeps only terminal rows that still hold a key", async () => {
+    // A live run's object is still its input; the reaper fails stale rows
+    // first, and only then are their keys collectable.
+    const fn = await src("../convex/functions/scans.ts");
+    const query = fn.slice(
+      fn.indexOf("export const listArchiveKeys"),
+      fn.indexOf("export const updateStatus")
+    );
+    expect(query).toContain('["done", "failed"]');
+    expect(query).toContain('gte("archiveKey", "")');
+    expect(query).toContain(".take(perStatus)");
+    const schema = await src("../convex/schema.ts");
+    expect(schema).toContain('.index("by_status_archive", ["status", "archiveKey"])');
+  });
+
+  it("is scheduled alongside the daily health ping", async () => {
+    const vercel = JSON.parse(
+      await readFile(new URL("../apps/web/vercel.json", import.meta.url), "utf8")
+    ) as { crons: Array<{ path: string; schedule: string }> };
+    expect(vercel.crons).toContainEqual({
+      path: "/api/cron/archive-sweep",
+      schedule: "30 6 * * *",
+    });
+  });
+});

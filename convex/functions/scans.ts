@@ -1,5 +1,6 @@
 import { v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
+import type { MutationCtx } from "../_generated/server";
 import { internalMutation, internalQuery } from "../_generated/server";
 
 /**
@@ -23,32 +24,75 @@ const statusFields = {
   archiveBytes: v.optional(v.number()),
 };
 
+const createArgs = {
+  ownerId: v.string(),
+  sourceName: v.string(),
+  sourceKind: v.string(),
+  status: v.string(),
+  archiveKey: v.optional(v.string()),
+  archiveStorageId: v.optional(v.id("_storage")),
+  archiveBytes: v.optional(v.number()),
+};
+
+type CreateArgs = {
+  ownerId: string;
+  sourceName: string;
+  sourceKind: string;
+  status: string;
+  archiveKey?: string;
+  archiveStorageId?: Id<"_storage">;
+  archiveBytes?: number;
+};
+
+async function insertScan(ctx: MutationCtx, a: CreateArgs) {
+  const now = Date.now();
+  const id = crypto.randomUUID();
+  const docId = await ctx.db.insert("scans", {
+    id,
+    ownerId: a.ownerId,
+    status: a.status,
+    sourceName: a.sourceName,
+    sourceKind: a.sourceKind,
+    archiveKey: a.archiveKey,
+    archiveStorageId: a.archiveStorageId,
+    archiveBytes: a.archiveBytes,
+    createdAt: now,
+    updatedAt: now,
+  });
+  return { docId, id };
+}
+
 export const create = internalMutation({
-  args: {
-    ownerId: v.string(),
-    sourceName: v.string(),
-    sourceKind: v.string(),
-    status: v.string(),
-    archiveKey: v.optional(v.string()),
-    archiveStorageId: v.optional(v.id("_storage")),
-    archiveBytes: v.optional(v.number()),
-  },
+  args: createArgs,
+  handler: async (ctx, a) => insertScan(ctx, a),
+});
+
+/**
+ * Create a scan only if the owner's daily allowance is unspent.
+ *
+ * The routes used to count `done` rows and then insert — a read-then-act that
+ * N parallel POSTs all passed, so the free plan's one-scan-a-day became however
+ * many requests the client could fire. Convex mutations are serializable, so
+ * the count and the insert below cannot interleave: the second caller sees the
+ * first caller's row.
+ *
+ * `status: "failed"` rows are excluded — a failed run is not a scan the owner
+ * got, and the paywall message has always counted only successful ones.
+ */
+export const createGated = internalMutation({
+  args: { ...createArgs, since: v.number(), dailyLimit: v.number() },
   handler: async (ctx, a) => {
-    const now = Date.now();
-    const id = crypto.randomUUID();
-    const docId = await ctx.db.insert("scans", {
-      id,
-      ownerId: a.ownerId,
-      status: a.status,
-      sourceName: a.sourceName,
-      sourceKind: a.sourceKind,
-      archiveKey: a.archiveKey,
-      archiveStorageId: a.archiveStorageId,
-      archiveBytes: a.archiveBytes,
-      createdAt: now,
-      updatedAt: now,
-    });
-    return { docId, id };
+    const started = await ctx.db
+      .query("scans")
+      .withIndex("by_owner_created", (q) =>
+        q.eq("ownerId", a.ownerId).gte("createdAt", a.since)
+      )
+      .order("desc")
+      .take(200);
+    const used = started.filter((row) => row.status !== "failed").length;
+    if (used >= a.dailyLimit) return { ok: false as const, used };
+    const { id } = await insertScan(ctx, a);
+    return { ok: true as const, id, used };
   },
 });
 
@@ -205,6 +249,38 @@ export const findStale = internalQuery({
   },
 });
 
+/**
+ * Terminal rows still pointing at an S3 object.
+ *
+ * The pipeline clears the archive in its `finally`, so a key surviving on a
+ * done/failed row means the worker died between the upload and the cleanup.
+ * Convex storage is collected by the reaper, which owns `_storage`; an S3
+ * object is invisible to it, so a web cron deletes those and clears the
+ * pointer. Ordering is by key, and every visited row is cleared, so batches
+ * make progress instead of re-reading the same rows forever.
+ */
+export const listArchiveKeys = internalQuery({
+  args: { limit: v.optional(v.number()) },
+  handler: async (ctx, { limit }) => {
+    const perStatus = Math.ceil(Math.min(limit ?? 100, 200) / 2);
+    const out: Array<{ id: string; archiveKey: string }> = [];
+    for (const status of ["done", "failed"]) {
+      // Rows without the field are absent from the index, so the empty-string
+      // range covers exactly the rows that still hold an object key.
+      const rows = await ctx.db
+        .query("scans")
+        .withIndex("by_status_archive", (q) =>
+          q.eq("status", status).gte("archiveKey", "")
+        )
+        .take(perStatus);
+      for (const row of rows) {
+        if (row.archiveKey) out.push({ id: row.id, archiveKey: row.archiveKey });
+      }
+    }
+    return out;
+  },
+});
+
 export const updateStatus = internalMutation({
   args: { id: v.string(), ...statusFields },
   handler: async (ctx, a) => {
@@ -273,18 +349,6 @@ export const clearArchive = internalMutation({
       updatedAt: Date.now(),
     });
     return true;
-  },
-});
-
-/** Free-allowance gate uses the same "done today" read as the Postgres query. */
-export const countDoneSince = internalQuery({
-  args: { ownerId: v.string(), since: v.number() },
-  handler: async (ctx, { ownerId, since }) => {
-    const rows = await ctx.db
-      .query("scans")
-      .withIndex("by_owner_created", (q) => q.eq("ownerId", ownerId))
-      .collect();
-    return rows.filter((r) => r.status === "done" && r.createdAt >= since).length;
   },
 });
 

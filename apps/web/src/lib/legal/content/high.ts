@@ -392,7 +392,7 @@ export const HIGH_DOCS: Record<
       {
         heading: "Service limits",
         bullets: [
-          "Uploads up to 500 MB; files that cannot be parsed are skipped.",
+          "Uploads up to 150 MB; files that cannot be parsed are skipped.",
           "Scans are subject to per-account and per-IP rate limits to prevent abuse.",
           "AI stages have timeouts and may fall back or fail if a model provider is unavailable.",
           "Live URL scans are available on Pro and limited to public HTTP(S) targets.",

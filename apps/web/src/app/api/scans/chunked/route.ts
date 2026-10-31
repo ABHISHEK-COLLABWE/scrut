@@ -1,14 +1,18 @@
 import { NextResponse, after } from "next/server";
 import { revalidateTag } from "next/cache";
+import { createWriteStream } from "node:fs";
+import { open, rm, stat } from "node:fs/promises";
+import { Readable } from "node:stream";
+import { pipeline as streamPipeline } from "node:stream/promises";
 import { data } from "@vibesec/db";
-import { processScanJob } from "@/lib/pipeline";
-import { preflightZip, UnsafeArchiveError } from "@/lib/pipeline/extract";
+import { processScanJob, scratchArchivePath } from "@/lib/pipeline";
+import { preflightZipFile, UnsafeArchiveError } from "@/lib/pipeline/extract";
 import { getOwnerId, ensureUser, hasUnlimitedScans } from "@/lib/auth";
 import { scanListTag, countCompletedScans } from "@/lib/scans";
 import {
   FREE_SCANS_PER_DAY,
   PAYWALL_ENABLED,
-  nextUtcDayStart,
+  freeLimitBody,
   startOfUtcDay,
 } from "@/lib/trials";
 import { clientIp, rateLimit, tooMany } from "@/lib/rate-limit";
@@ -99,17 +103,7 @@ async function init(req: Request) {
   const unlimited = PAYWALL_ENABLED ? await hasUnlimitedScans() : true;
   const trialsLeft = Math.max(0, FREE_SCANS_PER_DAY - usedToday);
   if (PAYWALL_ENABLED && !unlimited && trialsLeft <= 0) {
-    return NextResponse.json(
-      {
-        error: "free_limit_reached",
-        message:
-          FREE_SCANS_PER_DAY === 1
-            ? "Free accounts get 1 scan a day. Your next scan unlocks at midnight UTC."
-            : `Free accounts get ${FREE_SCANS_PER_DAY} scans a day. Your next scan unlocks at midnight UTC.`,
-        resetsAt: nextUtcDayStart().toISOString(),
-      },
-      { status: 402 }
-    );
+    return NextResponse.json(freeLimitBody(), { status: 402 });
   }
 
   let declared: { name?: unknown; size?: unknown };
@@ -130,6 +124,14 @@ async function init(req: Request) {
     return badRequest(`Archive too large (max ${MAX_UPLOAD_MB} MB).`, 413);
   }
 
+  // Identity's durable scan budget: the chunked start costs the same token
+  // as the single-body one. Charged once here, never per chunk — a slow
+  // upload must not multiply the price of one scan. Paid BEFORE the sweep
+  // below: a start that is refused for budget must not destroy the upload it
+  // would have replaced.
+  const overBudget = await arcjetUserGuard(req, ownerId, { requested: 1 });
+  if (overBudget) return overBudget;
+
   // One in-flight upload at a time — and LAST WINS: starting a new upload
   // cancels any half-finished one instead of locking the account for its
   // staleness window. The old resume contract is gone (chunks now travel in
@@ -141,13 +143,10 @@ async function init(req: Request) {
     await data.scans.deleteOne(inflight.id, ownerId).catch(() => {});
   }
 
-  // Identity's durable scan budget: the chunked start costs the same token
-  // as the single-body one. Charged once here, never per chunk — a slow
-  // upload must not multiply the price of one scan.
-  const overBudget = await arcjetUserGuard(req, ownerId, { requested: 1 });
-  if (overBudget) return overBudget;
-
-  const scan = await data.scans.create({
+  // The row is what claims the day's slot, so the claim rides the insert: a
+  // separate count above can be passed by parallel starts, and the abandoned
+  // upload is still the visitor's one scan for the day.
+  const fresh = {
     ownerId,
     sourceName: name.slice(0, 200),
     sourceKind: "zip",
@@ -155,7 +154,16 @@ async function init(req: Request) {
     archiveKey: null,
     archiveStorageId: null,
     archiveBytes: 0,
-  });
+  };
+  const created =
+    PAYWALL_ENABLED && !unlimited
+      ? await data.scans.createGated(fresh, {
+          since: dayStart,
+          dailyLimit: FREE_SCANS_PER_DAY,
+        })
+      : { ok: true as const, scan: await data.scans.create(fresh) };
+  if (!created.ok) return NextResponse.json(freeLimitBody(), { status: 402 });
+  const scan = created.scan;
 
   revalidateTag(scanListTag(ownerId));
   return NextResponse.json({
@@ -221,14 +229,19 @@ async function chunk(req: Request) {
   // of this shape: no re-reading or re-writing of the assembled archive.
   const storageId = await data.chunks.put(part);
   // Idempotent on (scanId, seq): a retried slice whose first delivery DID land
-  // is answered ok after the mutation collects the duplicate's bytes.
-  const duplicate = await data.chunks.add({
+  // is answered ok after the mutation collects the duplicate's bytes. A slice
+  // whose row was swept (a newer init won) is refused and its bytes collected
+  // by the same mutation — never inserted against a scan that is gone.
+  const landed = await data.chunks.add({
     scanId,
     seq: seqRaw,
     storageId,
     size: part.byteLength,
   });
-  if (duplicate) return NextResponse.json({ ok: true, duplicate: true });
+  if (landed === "rejected") {
+    return badRequest("This upload was already finalized.", 409);
+  }
+  if (landed === "duplicate") return NextResponse.json({ ok: true, duplicate: true });
   return NextResponse.json({ ok: true, landed: seqRaw });
 }
 
@@ -278,24 +291,71 @@ async function finalize(req: Request) {
     await dropUpload();
     return badRequest("Pieces of the upload are missing — start the scan again.");
   }
-  const parts = await Promise.all(
-    chunks.map(async (c) => {
-      if (!c.url) throw new Error("slice expired");
-      const res = await fetch(c.url);
-      if (!res.ok) throw new Error(`slice ${c.seq} unreadable (${res.status})`);
-      return new Uint8Array(await res.arrayBuffer());
-    })
-  ).catch(() => null);
-  if (!parts) {
+
+  // Assemble on disk, one slice at a time. The old Promise.all held every
+  // slice and then Buffer.concat's full copy — about twice the archive in
+  // RAM, which capped real uploads well under the configured ceiling. One
+  // slice of headroom is all the assembly needs now.
+  //
+  // The path is unique per invocation: two finalize requests racing on one
+  // scan id each stream their own copy, and only the winner's file reaches
+  // the pipeline.
+  const zipPath = await scratchArchivePath(scanId);
+  const discardZip = () => rm(zipPath, { force: true }).catch(() => {});
+  try {
+    const out = createWriteStream(zipPath);
+    let finishErr: Error | null = null;
+    const finished = new Promise<void>((resolve) => {
+      out.once("finish", resolve);
+      out.once("error", (err) => {
+        finishErr = err;
+        resolve();
+      });
+    });
+    let received = 0;
+    try {
+      // Same three-wide window the uploader uses: three slices in flight keep
+      // the transfers parallel without ever holding the whole archive.
+      const WINDOW = 3;
+      for (let start = 0; start < chunks.length; start += WINDOW) {
+        const group = chunks.slice(start, start + WINDOW);
+        const parts = await Promise.all(
+          group.map(async (c) => {
+            if (!c.url) throw new Error("slice expired");
+            const res = await fetch(c.url);
+            if (!res.ok || !res.body) {
+              throw new Error(`slice ${c.seq} unreadable (${res.status})`);
+            }
+            return Buffer.from(await res.arrayBuffer());
+          })
+        );
+        for (const part of parts) {
+          received += part.byteLength;
+          if (received > MAX_BYTES) throw new Error("archive too large");
+          await streamPipeline(Readable.from(part), out, { end: false });
+        }
+      }
+      out.end();
+      await finished;
+      if (finishErr) throw finishErr;
+    } catch (err) {
+      out.destroy();
+      throw err;
+    }
+  } catch {
+    await discardZip();
     await dropUpload();
     return badRequest("Pieces of the upload expired — start the scan again.");
   }
-  const archive = Buffer.concat(parts.map((p) => Buffer.from(p)));
-  if (archive.byteLength > MAX_BYTES) {
+
+  const { size: archiveSize } = await stat(zipPath);
+  if (archiveSize > MAX_BYTES) {
+    await discardZip();
     await dropUpload();
     return badRequest(`Archive too large (max ${MAX_UPLOAD_MB} MB).`, 413);
   }
-  if (archive.byteLength < 22) {
+  if (archiveSize < 22) {
+    await discardZip();
     await dropUpload();
     return badRequest("That archive looks empty.");
   }
@@ -303,13 +363,29 @@ async function finalize(req: Request) {
   // Everything the single-archive POST checks, checked here before the row
   // can become a real scan: magic bytes first (cheap), the central-directory
   // preflight second (a bomb refuses for the price of a header parse).
-  if (archive[0] !== ZIP_MAGIC[0] || archive[1] !== ZIP_MAGIC[1]) {
+  const head = Buffer.alloc(4);
+  const fh = await open(zipPath, "r");
+  try {
+    await fh.read(head, 0, 4, 0);
+  } finally {
+    await fh.close();
+  }
+  if (head[0] !== ZIP_MAGIC[0] || head[1] !== ZIP_MAGIC[1]) {
+    await discardZip();
     await dropUpload();
     return badRequest("That file is not a valid .zip archive.");
   }
   try {
-    await preflightZip(archive);
+    const preflight = await preflightZipFile(zipPath);
+    if (preflight.entries === 0) {
+      await discardZip();
+      await dropUpload();
+      return badRequest(
+        "No scannable source files found — that archive is all assets, dependencies or build output."
+      );
+    }
   } catch (err) {
+    await discardZip();
     if (err instanceof UnsafeArchiveError) {
       await dropUpload();
       return badRequest(err.message);
@@ -318,10 +394,23 @@ async function finalize(req: Request) {
   }
 
   // Accepted: the slices stay as the row's storage of record (a worker that
-  // starts later can still re-read them), but this invocation already holds
-  // the validated bytes — they are handed to the pipeline below instead of
-  // being downloaded a second time.
-  await data.chunks.finalize(scanId, archive.byteLength);
+  // starts later can still re-read them), but this invocation already has the
+  // validated archive on disk — it is handed to the pipeline instead of being
+  // downloaded a second time.
+  //
+  // The transition is the admission decision, not a side effect: two finalize
+  // requests racing each other both pass the check above, and only the one
+  // whose mutation actually moved `uploading → queued` may start a pipeline.
+  // Two pipelines on one scan id share one work directory, so the loser would
+  // be reading files the winner had already deleted.
+  const finalized = await data.chunks.finalize(scanId, archiveSize);
+  if (!finalized.ok) {
+    // Another finalize won (or the row moved on). Answer like the idempotent
+    // branch above: the slices are the live storage, so nothing is collected
+    // — but this invocation's assembled copy is not the live one.
+    await discardZip();
+    return NextResponse.json({ ok: true, scanId, sourceName: scan.sourceName, sourceKind: "zip" });
+  }
 
   const dayStart = startOfUtcDay();
   const usedToday = await countCompletedScans(ownerId, dayStart);
@@ -330,7 +419,7 @@ async function finalize(req: Request) {
   revalidateTag(scanListTag(ownerId));
   after(async () => {
     try {
-      await processScanJob({ scanId, archive });
+      await processScanJob({ scanId, archivePath: zipPath });
     } catch (err) {
       console.error(`[scan ${scanId}] pipeline threw`, err);
     } finally {

@@ -83,14 +83,14 @@ describe("buildZip", () => {
     const repeated = Buffer.from("const a = 1;\n".repeat(2000));
 
     const { archive } = buildZip([
-      { path: "p/random.bin", data: random },
+      { path: "p/random.txt", data: random },
       { path: "p/repeated.js", data: repeated },
     ]);
     // Compression must actually be doing something on the repetitive file.
     expect(archive.byteLength).toBeLessThan(random.byteLength + repeated.byteLength);
 
     const out = await extract(archive);
-    expect(Buffer.from(await readFile(join(out, "p/random.bin")))).toEqual(random);
+    expect(Buffer.from(await readFile(join(out, "p/random.txt")))).toEqual(random);
     expect(Buffer.from(await readFile(join(out, "p/repeated.js")))).toEqual(repeated);
   });
 

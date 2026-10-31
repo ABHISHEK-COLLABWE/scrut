@@ -1,4 +1,5 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
@@ -23,6 +24,7 @@ import { probePublicTarget, validateTargetUrl } from "../url-target.js";
 import { purgeSupersededRuns } from "../scans.js";
 import type { PresenceRecommendation } from "../presence.js";
 import { extractZip } from "./extract.js";
+import { formatMb } from "../zip-limits.js";
 import { buildRepoMap } from "./repomap.js";
 
 /**
@@ -59,6 +61,16 @@ const UPLOAD_DIR = process.env.UPLOAD_DIR?.trim()
   : join(tmpdir(), "loopguard");
 const WORK_DIR = join(UPLOAD_DIR, "work");
 
+/**
+ * A scratch path for one assembled archive. Unique per call: two finalize
+ * requests racing on one scan id each stream their own copy, and only the
+ * winner's file is handed to the pipeline.
+ */
+export async function scratchArchivePath(scanId: string): Promise<string> {
+  await mkdir(WORK_DIR, { recursive: true });
+  return join(WORK_DIR, `${scanId}-${randomUUID()}.zip`);
+}
+
 export interface ScanJobData {
   scanId: string;
   /**
@@ -67,6 +79,12 @@ export interface ScanJobData {
    * same invocation, so the bytes are still in memory.
    */
   archive?: Uint8Array;
+  /**
+   * Archive already assembled on disk by a caller that streamed it there
+   * instead of buffering it. Preferred over `archive`: a 150 MB upload must
+   * not pass through memory to be scanned.
+   */
+  archivePath?: string;
 }
 
 type EmitFn = (
@@ -80,7 +98,7 @@ export async function processScanJob(
   jobData: ScanJobData,
   signal?: AbortSignal
 ): Promise<void> {
-  const { scanId, archive: preloadedArchive } = jobData;
+  const { scanId, archive: preloadedArchive, archivePath: preloadedPath } = jobData;
   const workdir = join(WORK_DIR, scanId);
   let zipPath: string | null = null;
   // Set once the row is read; the object outlives the try block, so its key has
@@ -147,7 +165,13 @@ export async function processScanJob(
     // the slice rows. Anything with none of the three shapes has nothing to
     // scan.
     let sliceArchive: Uint8Array | null = preloadedArchive ?? null;
-    if (!sliceArchive && scan.sourceKind !== "url" && !scan.archiveKey && !scan.archiveStorageId) {
+    if (
+      !preloadedPath &&
+      !sliceArchive &&
+      scan.sourceKind !== "url" &&
+      !scan.archiveKey &&
+      !scan.archiveStorageId
+    ) {
       const sliceRows = await data.chunks.listWithUrls(scanId);
       if (!sliceRows.length) throw new Error("scan has no uploaded archive to scan");
       // Defensive re-check of finalize's contiguity verdict: gaps read as an
@@ -196,32 +220,43 @@ export async function processScanJob(
     // never existed as a separate blob), object storage for bucket-installed
     // scans, or Convex storage for single-body posts. Same bytes from this
     // point on; only the source differs.
-    let storedArchive: Uint8Array | null = null;
-    if (!sliceArchive && scan.archiveStorageId) {
-      const url = await data.scans.archiveUrl(scanId);
-      if (!url) throw new Error("the uploaded archive is no longer available — start the scan again");
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(`the uploaded archive could not be read (${res.status})`);
-      storedArchive = new Uint8Array(await res.arrayBuffer());
+    let bufferArchive: Uint8Array | null = null;
+    if (preloadedPath) {
+      // Ingestion streamed the assembled archive to disk and validated it
+      // there; scanning reads it from that path, so the upload never has to
+      // exist in memory whole.
+      zipPath = preloadedPath;
+    } else {
+      let storedArchive: Uint8Array | null = null;
+      if (!sliceArchive && scan.archiveStorageId) {
+        const url = await data.scans.archiveUrl(scanId);
+        if (!url) throw new Error("the uploaded archive is no longer available — start the scan again");
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`the uploaded archive could not be read (${res.status})`);
+        storedArchive = new Uint8Array(await res.arrayBuffer());
+      }
+      bufferArchive =
+        sliceArchive ??
+        storedArchive ??
+        (scan.archiveKey ? await getArchive(scan.archiveKey) : new Uint8Array(0));
+      await mkdir(WORK_DIR, { recursive: true });
+      zipPath = join(WORK_DIR, `${scanId}.zip`);
+      await writeFile(zipPath, Buffer.from(bufferArchive));
     }
-    const archiveBytes = sliceArchive
-      ? sliceArchive
-      : storedArchive
-        ? storedArchive
-        : scan.archiveKey
-          ? await getArchive(scan.archiveKey)
-          : new Uint8Array(0);
-    await mkdir(WORK_DIR, { recursive: true });
-    zipPath = join(WORK_DIR, `${scanId}.zip`);
-    await writeFile(zipPath, Buffer.from(archiveBytes));
 
     // 2. Extract (zip-slip and decompression-bomb hardened). Skipped for URL
     // scans: there is no code to unpack.
     if (scan.sourceKind === "url") {
       emit("SCANNER", "info", "Remote target scan — skipping archive extraction and static scanners");
     } else {
-      const { files } = await extractZip(zipPath, workdir, signal);
-      emit("SCANNER", "info", `Extracted ${files} files`);
+      const { files, skippedFiles, skippedBytes } = await extractZip(zipPath, workdir, signal);
+      emit(
+        "SCANNER",
+        "info",
+        skippedFiles > 0
+          ? `Extracted ${files} scannable file(s) — skipped ${skippedFiles} binary/generated file(s) (${formatMb(skippedBytes)})`
+          : `Extracted ${files} files`
+      );
     }
 
     // 3. Repo map (empty for URL scans; the analyst's file tools find nothing,
@@ -356,10 +391,13 @@ export async function processScanJob(
     if (process.env.ENABLE_LIVE_DAST === "1") {
       emit("RT-01", "info", "Live DAST: booting your app and attacking the running instance");
       try {
+        // DAST is opt-in and sandbox-hosted, so reading the archive back for
+        // it is an edge case; the normal path keeps it on disk.
+        const dastArchive = bufferArchive ?? new Uint8Array(await readFile(zipPath));
         const dast = await runLiveDast(
           workdir,
           signal,
-          archiveBytes.byteLength > 0 ? archiveBytes : undefined
+          dastArchive.byteLength > 0 ? dastArchive : undefined
         );
         if (dast) {
           for (const w of dast.warnings) emit("RT-01", "warn", w);

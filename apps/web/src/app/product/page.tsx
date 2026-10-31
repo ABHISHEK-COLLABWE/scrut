@@ -15,13 +15,13 @@ import {
  * /product — what the scanner actually does, in the order a visitor uses it
  * (drop a project in, get probed, ship a fix), then the real dashboard as
  * proof. Facts only: every claim here maps to a real capability — zips up to
- * 500 MB with node_modules skipped, the deterministic scanners plus the AI
+ * 150 MB with node_modules skipped, the deterministic scanners plus the AI
  * red team, and the prioritized report with a fix per finding.
  */
 
 const TITLE = "Security scanning for AI-built apps — Secura";
 const DESCRIPTION =
-  "Upload a project up to 500 MB or scan a live URL. Secura runs secret, static-analysis and dependency scanners plus an AI red team, and returns a ranked report with a fix for every finding.";
+  "Upload a project up to 150 MB or scan a live URL. Secura runs secret, static-analysis and dependency scanners plus an AI red team, and returns a ranked report with a fix for every finding.";
 
 export const metadata: Metadata = pageMetadata({
   path: "/product",
@@ -33,7 +33,7 @@ const STEPS = [
   {
     n: "01",
     title: "Drop your project in",
-    body: "Bring the zip of the app you just built — projects up to 500 MB, and node_modules is skipped automatically.",
+    body: "Bring the zip of the app you just built — projects up to 150 MB, and node_modules, build output and binary assets are skipped automatically.",
   },
   {
     n: "02",

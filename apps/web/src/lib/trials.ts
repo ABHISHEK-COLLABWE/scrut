@@ -26,6 +26,25 @@ export function nextUtcDayStart(now: Date | number = new Date()): Date {
   return new Date(startOfUtcDay(now).getTime() + 24 * 60 * 60 * 1000);
 }
 
+/**
+ * The 402 payload every intake path answers with once the day is spent —
+ * the early check and the atomic admission gate refuse with the same words.
+ */
+export function freeLimitBody(): {
+  error: "free_limit_reached";
+  message: string;
+  resetsAt: string;
+} {
+  return {
+    error: "free_limit_reached",
+    message:
+      FREE_SCANS_PER_DAY === 1
+        ? "Free accounts get 1 scan a day. Your next scan unlocks at midnight UTC."
+        : `Free accounts get ${FREE_SCANS_PER_DAY} scans a day. Your next scan unlocks at midnight UTC.`,
+    resetsAt: nextUtcDayStart().toISOString(),
+  };
+}
+
 export function trialsLeftInfo(usedToday: number): {
   left: number;
   limit: number;

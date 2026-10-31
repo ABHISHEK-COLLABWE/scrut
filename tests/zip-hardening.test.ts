@@ -3,8 +3,10 @@ import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { crc32 } from "../apps/web/src/lib/zip.js";
-import { extractZip, preflightZip } from "../apps/web/src/lib/pipeline/extract.js";
+import { crc32, SKIP_SEGMENTS as ZIP_SKIP_SEGMENTS } from "../apps/web/src/lib/zip.js";
+import { extractZip, preflightZip, preflightZipFile } from "../apps/web/src/lib/pipeline/extract.js";
+import { isScannableEntry, SKIP_SEGMENTS } from "../apps/web/src/lib/scan-scope.js";
+import { MAX_TOTAL_UNCOMPRESSED, SCRATCH_DISK_BYTES, uncompressedBudget } from "../apps/web/src/lib/zip-limits.js";
 
 /**
  * Hostile-archive regressions.
@@ -107,6 +109,17 @@ async function extractToTemp(archive: Buffer): Promise<{ dir: string; out: strin
   return { dir, out };
 }
 
+/** Every file under root, as forward-slash relative paths, sorted. */
+async function walk(root: string, prefix = ""): Promise<string[]> {
+  const paths: string[] = [];
+  for (const dirent of await readdir(join(root, prefix), { withFileTypes: true })) {
+    const rel = prefix ? `${prefix}/${dirent.name}` : dirent.name;
+    if (dirent.isDirectory()) paths.push(...(await walk(root, rel)));
+    else paths.push(rel);
+  }
+  return paths.sort();
+}
+
 describe("preflightZip", () => {
   it("accepts an ordinary project and reports its shape", async () => {
     const zip = makeZip([
@@ -116,18 +129,21 @@ describe("preflightZip", () => {
     await expect(preflightZip(zip)).resolves.toEqual({
       entries: 2,
       bytes: Buffer.byteLength("export const x = 1;\n") + Buffer.byteLength('{"name":"app"}'),
+      skippedFiles: 0,
+      skippedBytes: 0,
     });
   });
 
   it("refuses an entry that promises far more than it carries", async () => {
-    // ~20 bytes of deflate claiming 200 MB: the classic single-file bomb.
-    const zip = makeZip([{ name: "bomb.js", data: Buffer.alloc(64 * 1024), declaredSize: 200 * 1024 * 1024 }]);
+    // 64 KB of deflate claiming 10 MB: under the extraction cap, so it is a
+    // file the scanner would open — and its per-file ratio gives it away.
+    const zip = makeZip([{ name: "bomb.js", data: Buffer.alloc(64 * 1024), declaredSize: 10 * 1024 * 1024 }]);
     await expect(preflightZip(zip)).rejects.toThrow(/compression ratio|expands past/);
   });
 
   it("refuses a total that outruns the ratio budget even in small pieces", async () => {
     const entries = Array.from({ length: 40 }, (_, i) => ({
-      name: `part-${i}.bin`,
+      name: `part-${i}.js`,
       data: Buffer.alloc(64 * 1024),
       declaredSize: 7 * 1024 * 1024,
     }));
@@ -153,11 +169,51 @@ describe("preflightZip", () => {
   });
 });
 
+describe("preflightZipFile", () => {
+  it("applies the same verdict to an archive that only exists on disk", async () => {
+    const { dir } = await extractToTemp(
+      makeZip([{ name: "app/index.ts", data: Buffer.from("export const y = 2;\n") }])
+    );
+    await expect(preflightZipFile(join(dir, "in.zip"))).resolves.toEqual({
+      entries: 1,
+      bytes: Buffer.byteLength("export const y = 2;\n"),
+      skippedFiles: 0,
+      skippedBytes: 0,
+    });
+  });
+
+  it("refuses a bomb read from disk too", async () => {
+    const { dir } = await extractToTemp(
+      makeZip([{ name: "bomb.js", data: Buffer.alloc(64 * 1024), declaredSize: 10 * 1024 * 1024 }])
+    );
+    await expect(preflightZipFile(join(dir, "in.zip"))).rejects.toThrow(
+      /compression ratio|expands past/
+    );
+  });
+});
+
+describe("the extraction budget knows the scratch disk", () => {
+  it("reserves the archive's own bytes out of what extraction may write", () => {
+    // zip + tree share /tmp: at 400 MB in, only ~80 MB is left once the
+    // 32 MB safety margin is taken.
+    const budget = uncompressedBudget(400 * 1024 * 1024, SCRATCH_DISK_BYTES);
+    expect(budget).toBeLessThanOrEqual(80 * 1024 * 1024);
+    expect(budget).toBeGreaterThan(0);
+  });
+
+  it("leaves the configured allowance alone when no scratch cap applies", () => {
+    // Self-hosted: the absolute/ratio pair still governs, unchanged.
+    expect(uncompressedBudget(150 * 1024 * 1024)).toBe(
+      Math.min(MAX_TOTAL_UNCOMPRESSED, 150 * 1024 * 1024 * 50)
+    );
+  });
+});
+
 describe("extractZip hardening", () => {
   it("writes nothing when the archive is a bomb", async () => {
     const zip = makeZip([
       { name: "safe.js", data: Buffer.from("ok") },
-      { name: "bomb.bin", data: Buffer.alloc(64 * 1024), declaredSize: 240 * 1024 * 1024 },
+      { name: "bomb.js", data: Buffer.alloc(64 * 1024), declaredSize: 10 * 1024 * 1024 },
     ]);
     const { out } = await extractToTemp(zip);
     await expect(extractZip(join(out, "..", "in.zip"), out)).rejects.toThrow(/compression ratio|expands past/);
@@ -178,6 +234,21 @@ describe("extractZip hardening", () => {
     await expect(readdir(join(out, ".."))).resolves.toEqual(["in.zip", "out"]);
   });
 
+  it("refuses an entry that carries more bytes than its header declares", async () => {
+    // The header under-promises: preflight charges 10 bytes and sees a sane
+    // ratio, so only the streaming layer can catch the 4 KiB that actually
+    // arrive. yauzl's size validator normally fires first; byteCap in
+    // extract.ts is the local counter behind it, so either message is a
+    // refusal. Neither layer may let the bytes reach the disk.
+    const zip = makeZip([
+      { name: "liar.js", data: Buffer.alloc(4096, 0x41), declaredSize: 10 },
+    ]);
+    const { out } = await extractToTemp(zip);
+    await expect(extractZip(join(out, "..", "in.zip"), out)).rejects.toThrow(
+      /larger than its header declares|too many bytes in the stream/
+    );
+  });
+
   it("still extracts a normal project", async () => {
     const zip = makeZip([
       { name: "app/server.js", data: Buffer.from("console.log(1)\n") },
@@ -187,5 +258,100 @@ describe("extractZip hardening", () => {
     const result = await extractZip(join(out, "..", "in.zip"), out);
     expect(result.files).toBe(2);
     await expect(readdir(join(out, "app"))).resolves.toEqual([".env", "server.js"]);
+  });
+});
+
+describe("selective extraction", () => {
+  it("writes only entries a scanner can read", async () => {
+    const zip = makeZip([
+      { name: "app/src/main.ts", data: Buffer.from("export const ok = true;\n") },
+      { name: "app/node_modules/left-pad/index.js", data: Buffer.from("module.exports = 1") },
+      { name: "app/dist/bundle.js", data: Buffer.from("var bundled = 1;") },
+      { name: "app/.git/config", data: Buffer.from("[core]") },
+      { name: "app/public/logo.png", data: Buffer.from("89504e47") },
+      { name: "app/public/app.min.js", data: Buffer.from("var a=1;") },
+      { name: "app/public/app.js.map", data: Buffer.from("{}") },
+      { name: "app/public/font.woff2", data: Buffer.from("wOF2") },
+    ]);
+    const { out } = await extractToTemp(zip);
+    const result = await extractZip(join(out, "..", "in.zip"), out);
+
+    expect(result.files).toBe(1);
+    expect(result.skippedFiles).toBe(7);
+    await expect(walk(out)).resolves.toEqual(["app/src/main.ts"]);
+  });
+
+  it("skips an entry over the per-file scan cap instead of refusing the archive", async () => {
+    // 17 MB of .json is not a bomb (stored 1:1), and no scanner reads past
+    // 4 MB of a file anyway — so it is skipped, not charged to the budget.
+    // The size check runs before the ratio check, deliberately.
+    const zip = makeZip([
+      { name: "app/src/index.ts", data: Buffer.from("export {};\n") },
+      { name: "app/package-lock.json", data: Buffer.alloc(17 * 1024 * 1024) },
+    ]);
+    const { out } = await extractToTemp(zip);
+    const result = await extractZip(join(out, "..", "in.zip"), out);
+
+    expect(result.files).toBe(1);
+    expect(result.skippedFiles).toBe(1);
+    expect(result.skippedBytes).toBe(17 * 1024 * 1024);
+    await expect(walk(out)).resolves.toEqual(["app/src/index.ts"]);
+  });
+
+  it("does not charge skipped bytes to the disk budget", async () => {
+    // 40 MB of zeros is over the 16 MB scan cap, so it is skipped — and a
+    // skipped entry must not count against the 32 MB ratio floor either, or
+    // this tiny archive would be refused as if it were a bomb.
+    const zip = makeZip([
+      { name: "app/src/index.ts", data: Buffer.from("export {};\n") },
+      { name: "app/package-lock.json", data: Buffer.alloc(40 * 1024 * 1024) },
+    ]);
+    const { out } = await extractToTemp(zip);
+    const result = await extractZip(join(out, "..", "in.zip"), out);
+
+    expect(result.files).toBe(1);
+    expect(result.skippedFiles).toBe(1);
+  });
+
+  it("reports zero scannable entries for an all-assets archive", async () => {
+    const zip = makeZip([
+      { name: "site/logo.png", data: Buffer.from([0x89, 0x50, 0x4e, 0x47]) },
+      { name: "site/node_modules/x/index.js", data: Buffer.from("x") },
+    ]);
+    await expect(preflightZip(zip)).resolves.toEqual({
+      entries: 0,
+      bytes: 0,
+      skippedFiles: 2,
+      skippedBytes: 5,
+    });
+  });
+});
+
+describe("isScannableEntry", () => {
+  const MAX = 16 * 1024 * 1024;
+
+  it("keeps source and text formats the scanners can parse", () => {
+    expect(isScannableEntry("src/app.ts", 100, MAX)).toBe(true);
+    expect(isScannableEntry("public/logo.svg", 100, MAX)).toBe(true);
+    expect(isScannableEntry("app/package-lock.json", 100, MAX)).toBe(true);
+  });
+
+  it("turns away dependencies, build output, media and generated bundles", () => {
+    expect(isScannableEntry("app/node_modules/x/index.js", 100, MAX)).toBe(false);
+    expect(isScannableEntry("app/dist/main.js", 100, MAX)).toBe(false);
+    expect(isScannableEntry("public/logo.png", 100, MAX)).toBe(false);
+    expect(isScannableEntry("public/font.woff2", 100, MAX)).toBe(false);
+    expect(isScannableEntry("public/app.min.js", 100, MAX)).toBe(false);
+    expect(isScannableEntry("public/app.js.map", 100, MAX)).toBe(false);
+    expect(isScannableEntry("app/huge.json", MAX + 1, MAX)).toBe(false);
+  });
+});
+
+describe("one scope list for the packer and the extractor", () => {
+  it("zip.ts re-exports the list scan-scope.ts owns", () => {
+    // They used to disagree — the packer skipped node_modules, the extractor
+    // wrote everything — so a folder upload and a zip of the same folder
+    // produced different trees on disk.
+    expect(ZIP_SKIP_SEGMENTS).toBe(SKIP_SEGMENTS);
   });
 });

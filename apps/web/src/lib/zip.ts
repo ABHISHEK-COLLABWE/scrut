@@ -1,4 +1,5 @@
 import { deflateRawSync } from "node:zlib";
+import { shouldSkipPath } from "./scan-scope";
 import {
   formatMb,
   MAX_COMPRESSION_RATIO,
@@ -76,25 +77,7 @@ export function safeEntryPath(raw: string): string | null {
 }
 
 /** Directories and junk that should never make the trip to the scanner. */
-const SKIP_SEGMENTS = new Set([
-  "node_modules",
-  ".git",
-  ".next",
-  "dist",
-  "build",
-  "coverage",
-  ".cache",
-  ".venv",
-  "venv",
-  "__pycache__",
-  ".turbo",
-  ".parcel-cache",
-]);
-
-export function shouldSkipPath(path: string): boolean {
-  return path.split("/").some((segment) => SKIP_SEGMENTS.has(segment));
-}
-
+export { shouldSkipPath, SKIP_SEGMENTS } from "./scan-scope";
 export interface BuildZipResult {
   archive: Buffer;
   fileCount: number;

@@ -1,5 +1,6 @@
 import { data } from "@vibesec/db";
 import { getOwnerId, ownsResource } from "@/lib/auth";
+import { rateLimit, tooMany } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 // The stream must be able to live as long as the scan itself, else the viewer
@@ -34,6 +35,15 @@ export async function GET(
   const scan = await data.scans.get(id);
   if (!scan || !ownsResource(scan.ownerId, ownerId)) {
     return new Response("not found", { status: 404 });
+  }
+
+  // Each open pins an invocation for up to five minutes and polls the two
+  // hottest reads every 1.2s, so an owner looping this endpoint would multiply
+  // the app's most expensive traffic. Process-local like every other limit
+  // here: a real cap per instance, a best-effort one across them.
+  const rl = rateLimit(`events:${ownerId}`, 20, 10 * 60 * 1000);
+  if (!rl.ok) {
+    return tooMany(rl.retryAfterSec, "Too many live streams opened. Reload in a moment.");
   }
 
   const encoder = new TextEncoder();
@@ -100,6 +110,12 @@ export async function GET(
         send("event", toEvent(e));
         lastTs = e.ts;
       }
+      // Several steps can land in the same millisecond. A `ts > lastTs` tail
+      // would skip the second one forever, so the tail re-reads the boundary
+      // millisecond and drops only the rows already sent at it.
+      let boundaryIds = new Set(
+        past.filter((e) => e.ts.getTime() === lastTs.getTime()).map((e) => e.id)
+      );
 
       send("status", {
         status: scan.status,
@@ -125,15 +141,21 @@ export async function GET(
         void (async () => {
           try {
             const [fresh, status] = await Promise.all([
-              // `gt` on the last seen timestamp is enough because the pipeline
-              // writes one row at a time; ties are resolved by the status check
-              // below finishing the stream.
-              data.events.listAfter(id, lastTs),
+              // `lastTs - 1` re-reads the boundary millisecond; the id set
+              // below removes what this stream already sent from it.
+              data.events.listAfter(id, new Date(lastTs.getTime() - 1)),
               data.scans.get(id),
             ]);
             for (const e of fresh) {
+              const ts = e.ts.getTime();
+              if (ts === lastTs.getTime()) {
+                if (boundaryIds.has(e.id)) continue;
+                boundaryIds.add(e.id);
+              } else if (ts > lastTs.getTime()) {
+                lastTs = e.ts;
+                boundaryIds = new Set([e.id]);
+              }
               send("event", toEvent(e));
-              lastTs = e.ts;
             }
             if (!status) return;
             scan.status = status.status;

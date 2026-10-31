@@ -239,6 +239,53 @@ async function put(bytes: Uint8Array, contentType = "application/zip"): Promise<
   return json.storageId;
 }
 
+export interface ScanCreateInput {
+  ownerId: string;
+  sourceName: string;
+  sourceKind: string;
+  status?: string;
+  archiveKey?: string | null;
+  archiveStorageId?: string | null;
+  archiveBytes?: number | null;
+}
+
+function scanCreateArgs(input: ScanCreateInput) {
+  return {
+    ownerId: input.ownerId,
+    sourceName: input.sourceName,
+    sourceKind: input.sourceKind,
+    status: input.status ?? "queued",
+    archiveKey: input.archiveKey ?? undefined,
+    archiveStorageId: (input.archiveStorageId ?? undefined) as
+      | Id<"_storage">
+      | undefined,
+    archiveBytes: input.archiveBytes ?? undefined,
+  };
+}
+
+/** What the create mutation inserted — no worker has touched the row yet. */
+function createdScanRow(id: string, input: ScanCreateInput): ScanRow {
+  const now = new Date();
+  return {
+    id,
+    ownerId: input.ownerId,
+    status: input.status ?? "queued",
+    sourceName: input.sourceName,
+    sourceKind: input.sourceKind,
+    archiveKey: input.archiveKey ?? null,
+    archiveStorageId: input.archiveStorageId ?? null,
+    archiveBytes: input.archiveBytes ?? null,
+    riskScore: null,
+    verdictSummary: null,
+    stats: null,
+    error: null,
+    startedAt: null,
+    finishedAt: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
 export const data = {
   users: {
     async getByClerk(clerkId: string): Promise<UserRow | null> {
@@ -310,45 +357,28 @@ export const data = {
   },
 
   scans: {
-    async create(input: {
-      ownerId: string;
-      sourceName: string;
-      sourceKind: string;
-      status?: string;
-      archiveKey?: string | null;
-      archiveStorageId?: string | null;
-      archiveBytes?: number | null;
-    }): Promise<ScanRow> {
-      const res = await m(internal.functions.scans.create, {
-        ownerId: input.ownerId,
-        sourceName: input.sourceName,
-        sourceKind: input.sourceKind,
-        status: input.status ?? "queued",
-        archiveKey: input.archiveKey ?? undefined,
-        archiveStorageId: (input.archiveStorageId ?? undefined) as
-          | Id<"_storage">
-          | undefined,
-        archiveBytes: input.archiveBytes ?? undefined,
+    async create(input: ScanCreateInput): Promise<ScanRow> {
+      const res = await m(internal.functions.scans.create, scanCreateArgs(input));
+      return createdScanRow(res.id, input);
+    },
+    /**
+     * Create a scan only if the owner's day window still has room.
+     *
+     * Refusal comes from the same serializable mutation that inserts, so N
+     * parallel starts cannot all pass the count. `used` is the pre-insert
+     * count the mutation saw.
+     */
+    async createGated(
+      input: ScanCreateInput,
+      gate: { since: Date; dailyLimit: number }
+    ): Promise<{ ok: true; scan: ScanRow } | { ok: false; used: number }> {
+      const res = await m(internal.functions.scans.createGated, {
+        ...scanCreateArgs(input),
+        since: gate.since.getTime(),
+        dailyLimit: gate.dailyLimit,
       });
-      const now = new Date();
-      return {
-        id: res.id,
-        ownerId: input.ownerId,
-        status: input.status ?? "queued",
-        sourceName: input.sourceName,
-        sourceKind: input.sourceKind,
-        archiveKey: input.archiveKey ?? null,
-        archiveStorageId: input.archiveStorageId ?? null,
-        archiveBytes: input.archiveBytes ?? null,
-        riskScore: null,
-        verdictSummary: null,
-        stats: null,
-        error: null,
-        startedAt: null,
-        finishedAt: null,
-        createdAt: now,
-        updatedAt: now,
-      };
+      if (!res.ok) return { ok: false, used: res.used };
+      return { ok: true, scan: createdScanRow(res.id, input) };
     },
     async get(id: string): Promise<ScanRow | null> {
       const doc = await q(internal.functions.scans.get, { id });
@@ -410,6 +440,12 @@ export const data = {
         limit,
       });
       return rows.map(toScan);
+    },
+    /** Terminal rows still holding an S3 key — the archive sweep's work list. */
+    async listArchiveKeys(
+      limit = 100
+    ): Promise<Array<{ id: string; archiveKey: string }>> {
+      return q(internal.functions.scans.listArchiveKeys, { limit });
     },
     /** Download URL for the scan's stored archive; null when it has none. */
     async archiveUrl(id: string): Promise<string | null> {
@@ -479,12 +515,17 @@ export const data = {
 
   chunks: {
     put,
+    async discard(storageId: string): Promise<void> {
+      await m(internal.functions.chunks.discard, {
+        storageId: storageId as Id<"_storage">,
+      });
+    },
     async add(input: {
       scanId: string;
       seq: number;
       storageId: string;
       size: number;
-    }): Promise<boolean> {
+    }): Promise<"landed" | "duplicate" | "rejected"> {
       const res = await m(
         internal.functions.chunks.add,
         {
@@ -495,7 +536,7 @@ export const data = {
         },
         { skipQueue: true }
       );
-      return res.duplicate;
+      return res.status;
     },
     async list(scanId: string) {
       return q(internal.functions.chunks.list, { scanId });

@@ -14,6 +14,12 @@ import { internalMutation, internalQuery } from "../_generated/server";
  * Each accepted slice is also a heartbeat. The reaper deletes `uploading` rows
  * whose `updatedAt` is older than its budget, so without this touch a slow
  * upload of a large archive would be collected mid-flight.
+ *
+ * Returns the row so the caller can decide in the SAME transaction whether the
+ * slice may land: a chunk racing an init's "last wins" sweep would otherwise
+ * insert a metadata row and a blob for a scan that no longer exists, and
+ * nothing collects those (the scan delete and the reaper both start from the
+ * scan row).
  */
 async function touchUploading(ctx: MutationCtx, scanId: string, now: number) {
   const scan = await ctx.db
@@ -23,12 +29,27 @@ async function touchUploading(ctx: MutationCtx, scanId: string, now: number) {
   if (scan?.status === "uploading") {
     await ctx.db.patch(scan._id, { updatedAt: now });
   }
+  return scan;
 }
 
 /** Mint a one-blob upload URL. Bearer grant: whoever holds it can upload once. */
 export const uploadUrl = internalMutation({
   args: {},
   handler: async (ctx) => ctx.storage.generateUploadUrl(),
+});
+
+/**
+ * Collect a blob that never got attached to a row.
+ *
+ * Archives are uploaded before the scan insert, so an insert the day gate
+ * refuses — or one that throws — would otherwise leave the bytes in storage
+ * with nothing referencing them, and every collector starts from a row.
+ */
+export const discard = internalMutation({
+  args: { storageId: v.id("_storage") },
+  handler: async (ctx, { storageId }) => {
+    await ctx.storage.delete(storageId).catch(() => {});
+  },
 });
 
 export const add = internalMutation({
@@ -40,6 +61,14 @@ export const add = internalMutation({
   },
   handler: async (ctx, a) => {
     const now = Date.now();
+    // The row must still be THIS upload's live intake. A chunk that read the
+    // row just before init's "last wins" sweep deleted it would otherwise
+    // leave a blob and a metadata row no scan references.
+    const scan = await touchUploading(ctx, a.scanId, now);
+    if (!scan || scan.status !== "uploading") {
+      await ctx.storage.delete(a.storageId).catch(() => {});
+      return { status: "rejected" as const };
+    }
     const existing = await ctx.db
       .query("scan_chunks")
       .withIndex("by_scan_seq", (q) => q.eq("scanId", a.scanId).eq("seq", a.seq))
@@ -48,8 +77,7 @@ export const add = internalMutation({
       // A retried slice that already landed: the duplicate's bytes are
       // unreferenced, so collect them rather than leak.
       await ctx.storage.delete(a.storageId).catch(() => {});
-      await touchUploading(ctx, a.scanId, now);
-      return { duplicate: true };
+      return { status: "duplicate" as const };
     }
     await ctx.db.insert("scan_chunks", {
       id: crypto.randomUUID(),
@@ -59,8 +87,7 @@ export const add = internalMutation({
       size: a.size,
       createdAt: now,
     });
-    await touchUploading(ctx, a.scanId, now);
-    return { duplicate: false };
+    return { status: "landed" as const };
   },
 });
 
@@ -106,6 +133,12 @@ export const finalize = internalMutation({
       .withIndex("by_legacy_id", (q) => q.eq("id", scanId))
       .unique();
     if (!scan) return { ok: false, reason: "missing" as const };
+    // The transition is the concurrency guard, not a formality: the route's
+    // read-then-act let two concurrent finalizes both start a pipeline on one
+    // scan id, and both pipelines share one work directory — the first one to
+    // finish deletes the tree the second is still reading. Exactly one caller
+    // may see `uploading` here, because mutations are serializable.
+    if (scan.status !== "uploading") return { ok: false, reason: "not-uploading" as const };
     await ctx.db.patch(scan._id, {
       status: "queued",
       archiveBytes,

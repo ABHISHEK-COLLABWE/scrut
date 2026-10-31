@@ -208,9 +208,19 @@ export interface CreateScanInput {
   sourceName: string;
   sourceKind: "zip" | "folder" | "url";
   archive: Uint8Array;
+  /**
+   * The free-plan gate, applied inside the same mutation as the insert. Null
+   * when the caller already knows the account is unlimited — Pro, or while the
+   * paywall is switched off.
+   */
+  gate: { since: Date; dailyLimit: number } | null;
 }
 
-export async function createScan(input: CreateScanInput): Promise<ScanRecord> {
+export type CreateScanResult =
+  | { ok: true; scan: ScanRecord }
+  | { ok: false; reason: "free_limit" };
+
+export async function createScan(input: CreateScanInput): Promise<CreateScanResult> {
   // Object storage takes the archive out of the database's write path. The key
   // is random and minted before the row exists, so a failed insert leaves at
   // most an orphan object — never a row pointing at an object nobody wrote.
@@ -226,23 +236,51 @@ export async function createScan(input: CreateScanInput): Promise<ScanRecord> {
       ? await data.chunks.put(input.archive)
       : null;
 
-  let scan: ScanRow;
-  try {
-    scan = await data.scans.create({
-      ownerId: input.ownerId,
-      sourceName: input.sourceName,
-      sourceKind: input.sourceKind,
-      status: "queued",
-      archiveKey: key,
-      archiveStorageId: storageId,
-      archiveBytes: input.archive.byteLength,
-    });
-  } catch (err) {
+  // Both copies are collected on any path that does not end in a row.
+  const discardBlobs = async () => {
     if (key) {
-      await deleteArchive(key).catch((cleanupErr) =>
-        console.error("[scans] orphaned archive", key, cleanupErr)
+      await deleteArchive(key).catch((err) =>
+        console.error("[scans] orphaned archive", key, err)
       );
     }
+    if (storageId) await data.chunks.discard(storageId).catch(() => {});
+  };
+
+  let scan: ScanRow;
+  try {
+    if (input.gate) {
+      // Count-and-insert in one serializable mutation: N parallel starts
+      // cannot all pass the day check the way a separate count could.
+      const gated = await data.scans.createGated(
+        {
+          ownerId: input.ownerId,
+          sourceName: input.sourceName,
+          sourceKind: input.sourceKind,
+          status: "queued",
+          archiveKey: key,
+          archiveStorageId: storageId,
+          archiveBytes: input.archive.byteLength,
+        },
+        input.gate
+      );
+      if (!gated.ok) {
+        await discardBlobs();
+        return { ok: false, reason: "free_limit" };
+      }
+      scan = gated.scan;
+    } else {
+      scan = await data.scans.create({
+        ownerId: input.ownerId,
+        sourceName: input.sourceName,
+        sourceKind: input.sourceKind,
+        status: "queued",
+        archiveKey: key,
+        archiveStorageId: storageId,
+        archiveBytes: input.archive.byteLength,
+      });
+    }
+  } catch (err) {
+    await discardBlobs();
     throw err;
   }
   // The new row IS the project's current scan. Earlier terminal runs of the
@@ -255,7 +293,7 @@ export async function createScan(input: CreateScanInput): Promise<ScanRecord> {
     createdAt: scan.createdAt,
   }).catch((err) => console.error("[scans] supersede sweep failed:", err));
   dropScanList(scan.ownerId);
-  return toScan({ scan, findings: [], events: [] });
+  return { ok: true, scan: toScan({ scan, findings: [], events: [] }) };
 }
 
 /**
