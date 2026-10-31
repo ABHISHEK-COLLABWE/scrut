@@ -1299,31 +1299,3 @@ main:not(.landing) .font-display {
 @media (prefers-reduced-motion: reduce) {
   .scan-dot-live { animation: none; }
 }
-
-/* Threat Anomalies decorative layers: a breathing surf glow derived from the
-   real series — never a second dataset. The data line, severe line, dots,
-   and axis labels stay crisp and static; reduced-motion visitors keep the
-   glow layers but lose the motion. */
-@keyframes wave-breathe {
-  from {
-    opacity: 0.16;
-    transform: translateY(0px);
-  }
-  to {
-    opacity: 0.4;
-    transform: translateY(2.5px);
-  }
-}
-
-.svg-wave-soft {
-  animation: wave-breathe 5.5s ease-in-out infinite alternate;
-  will-change: opacity, transform;
-}
-
-.svg-wave-late {
-  animation-delay: -2.4s;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .svg-wave-soft { animation: none; }
-}
