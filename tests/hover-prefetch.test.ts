@@ -61,6 +61,14 @@ describe("hover-prefetch wiring", () => {
     new URL("../apps/web/src/components/DashboardUploader.tsx", import.meta.url),
     "utf8"
   );
+  const landing = readFileSync(
+    new URL("../apps/web/src/app/page.tsx", import.meta.url),
+    "utf8"
+  );
+  const header = readFileSync(
+    new URL("../apps/web/src/components/SiteHeader.tsx", import.meta.url),
+    "utf8"
+  );
   const config = readFileSync(
     new URL("../apps/web/next.config.mjs", import.meta.url),
     "utf8"
@@ -86,6 +94,20 @@ describe("hover-prefetch wiring", () => {
     // nothing read-only behind its hover to warm, and speculating a POST would
     // invent subscriptions. Keep the POST path prefetch-free.
     expect(uploader).not.toContain("router.prefetch");
+  });
+
+  it("the hero CTAs prefetch their destination on intent", () => {
+    // The filled CTA lands on the dynamic dashboard render; the ghost opens a
+    // full demo report. Both are read-only, so both are safe to speculate.
+    expect(landing).toContain(`import HoverPrefetchLink from "@/components/HoverPrefetchLink"`);
+    expect(landing).toContain(`<HoverPrefetchLink href="/dashboard" className="lf-btn lf-btn-dark">`);
+    expect(landing).toContain(`<HoverPrefetchLink href="/scan/demo" className="lf-btn lf-btn-ghost">`);
+  });
+
+  it("header route links prefetch, in-page anchors keep the plain Link", () => {
+    expect(header).toContain(`import HoverPrefetchLink from "./HoverPrefetchLink"`);
+    expect(header).toContain(`item.href.startsWith("/")`);
+    expect(header).toContain("<HoverPrefetchLink");
   });
 
   it("staleTimes keeps the prefetched dynamic payload alive", () => {
