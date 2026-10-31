@@ -1,6 +1,7 @@
 import Link from "next/link";
 import BrandMark from "./BrandMark";
 import AuthControls from "./AuthControls";
+import HoverPrefetchLink from "./HoverPrefetchLink";
 import MobileNav from "./MobileNav";
 
 /**
@@ -22,6 +23,8 @@ const NAV = [
   { label: "Live demo", href: "/scan/demo" },
   { label: "Dashboard", href: "/dashboard" },
 ];
+
+const NAV_ITEM = "transition-colors hover:text-[#0A0A0A]";
 
 export default function SiteHeader({
   overlay = false,
@@ -53,15 +56,27 @@ export default function SiteHeader({
 
         {items.length > 0 && (
           <nav className="ml-auto hidden items-center gap-8 text-[13.5px] text-[#5A6070] md:flex">
-            {items.map((item) => (
-              <Link
-                key={item.href}
-                href={item.href}
-                className="transition-colors hover:text-[#0A0A0A]"
-              >
-                {item.label}
-              </Link>
-            ))}
+            {items.map((item) =>
+              /* Route links warm on hover-intent; the landing swaps in
+                 in-page anchors ("#product"), which have nothing to prefetch. */
+              item.href.startsWith("/") ? (
+                <HoverPrefetchLink
+                  key={item.href}
+                  href={item.href}
+                  className={NAV_ITEM}
+                >
+                  {item.label}
+                </HoverPrefetchLink>
+              ) : (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={NAV_ITEM}
+                >
+                  {item.label}
+                </Link>
+              )
+            )}
           </nav>
         )}
 

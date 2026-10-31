@@ -9,10 +9,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@prisma/client": "^6.2.0"
+    "convex": "^1.49.0"
   },
   "devDependencies": {
-    "prisma": "^6.2.0",
     "typescript": "^5.7.0"
   }
 }

@@ -14,10 +14,10 @@ apps/web              Next.js UI + API, and the scan pipeline itself
   src/lib/pipeline    extract → repo map → scanners → analyst → persist
   src/lib/plain-english  deterministic what/why/fix text for every finding
   src/lib/zip         dependency-free ZIP writer for pasted folders
-packages/db           Prisma schema + client (Postgres)
+packages/db           Convex data layer + the client the app shares (the only datastore)
 packages/core         Shared types, zod schemas, normalize/dedupe, risk score
 packages/scanners     Secrets (binary or regex/entropy), Semgrep, lockfile advisories, Nuclei
-packages/analyst      Pluggable analyst: OpenRouter (Red/Blue/Judge), HackerBuddy-style
+packages/analyst      Pluggable analyst: gateway-backed (Red/Blue/Judge), HackerBuddy-style
                       agentic loop, and an offline heuristic fallback
 fixtures/vuln-app     Intentionally vulnerable demo target (NEVER deploy)
 ```
@@ -26,20 +26,21 @@ fixtures/vuln-app     Intentionally vulnerable demo target (NEVER deploy)
 
 1. `POST /api/scans` accepts a `.zip` **or** many files with relative paths (a
    pasted folder, zipped server-side by `src/lib/zip.ts`).
-2. The archive is stored on the `Scan` row and the response returns immediately.
+2. The archive is written to Convex storage (or an S3 bucket when one is
+   configured) and the response returns immediately.
 3. The pipeline runs *after* the response, inside the same invocation, via
-   `after()`. It reads the bytes back from the row, extracts them (zip-slip and
+   `after()`. It fetches the bytes back, extracts them (zip-slip and
    decompression-bomb hardened), maps the repo, runs the scanners, then the
    analyst.
-4. Every step is written to `ScanEvent` as it happens, and findings are written
-   to `Finding` — enriched with the plain-English layer, so the report can never
-   show a row that is only a CWE and a file path.
-5. The archive is then deleted from the row: uploaded source code is not kept.
-6. The report page replays the stored transcript and tails `ScanEvent` for new
+4. Every step is written to the `scan_events` table as it happens, and findings
+   are written to `findings` — enriched with the plain-English layer, so the
+   report can never show a row that is only a CWE and a file path.
+5. The archive is then deleted from storage: uploaded source code is not kept.
+6. The report page replays the stored transcript and tails `scan_events` for new
    rows. Status is polled from the database, so a pipeline that dies mid-scan
    still terminates the client's stream instead of leaving it open forever.
 
-**Why everything lives in Postgres:** on serverless there is no long-lived
+**Why everything lives in the database:** on serverless there is no long-lived
 process, and no in-memory state or pub/sub subscriber survives between
 invocations. Rows are the only thing that does, so they are both the live feed
 and the permanent record.
@@ -102,7 +103,7 @@ What is actually true of this codebase:
   platform, that path — and the Python pentester agents — become available;
   that is an infrastructure decision, not a code change.
 
-**No API key is required.** With `OPENROUTER_API_KEY` empty the offline analyst
+**No API key is required.** With `AI_API_KEY` empty the offline analyst
 runs and each finding still gets what/why/fix text derived from the scanner's own
 evidence. Findings the AI writes itself take precedence when it runs.
 
@@ -130,21 +131,26 @@ findings" is a line an archive is free to contain).
 
 ### Many models: the pool, the panel, and consensus
 
-The model list is **discovered from OpenRouter's live catalogue**, not
-hand-written. `packages/analyst/src/models.ts` keeps every model that is free
-(prompt and completion both zero) and actually usable for this work:
+The model list is **discovered from the provider's live roster**, not
+hand-written. The analyst talks to any OpenAI-compatible API; Groq
+(`GET /v1/models`, `POST /v1/chat/completions`) is the default target.
+`packages/analyst/src/models.ts` keeps every model the roster advertises and
+actually usable for this work when it:
 
-- has `structured_outputs` or `response_format`, so a strict JSON contract is realistic
-- emits text only — an audio or image model cannot answer a role prompt
-- passes `MODEL_MIN_CONTEXT` (default 100k), because the repo digest is ~60KB
-- is not the `openrouter/free` router, which hides which model answered
-- has not been marked expiring by the catalogue
+- is not priced (a listing with no price is kept — the gateway roster is the pool),
+  unless `MODEL_ALLOW_PRICED=1`, which Groq needs because it prices every chat
+  model per token while the free tier is quota-limited
+- declares `structured_outputs` or `response_format` when it declares parameters at all
+- is a chat model, not an embedding/audio/image endpoint
+- passes `MODEL_MIN_CONTEXT` (default 100k) when the roster reports a window
+- is not a router (`combo:`, `kilo-auto/`, …), which hides which model answered
+- has not been marked expiring by the roster
 
-What survives is then **ranked by `benchmarks.artificial_analysis.coding_index`**,
-so ordering reflects measured coding ability rather than anyone's opinion. As of
-this writing the catalogue holds 25 free models; only 12 can return structured
-JSON, and 8 clear the context bar — which is the honest ceiling on "use all the
-free models", and it moves on its own as OpenRouter adds and retires models.
+What survives is **ranked by `benchmarks.artificial_analysis.coding_index`** when
+the roster publishes it, then by context window. Groq's roster publishes
+neither, so the fallback order is alphabetical — an unhelpful default that pins
+fix. The pool moves on its own as the provider adds and retires models; no
+vendor id is baked into this repo.
 
 The red team then runs as a **panel**: several models enumerate attack paths
 independently, without seeing each other's work, and `consensus.ts` merges the
@@ -169,39 +175,42 @@ size of the whole usable free pool on most days) against your quota.
 
 ### Model selection, and why it is a chain
 
-`DEFAULT_MODEL_CHAIN` in `packages/analyst/src/openrouter.ts` lists models in
-preference order, and each one is checked against OpenRouter's live catalogue.
-A call walks the chain until a model answers with valid JSON:
+There is deliberately **no shipped id list**. `resolveChain` prefers an
+explicit pin (`AI_MODEL`, `AI_MODEL_<ROLE>`) and otherwise asks the gateway's
+roster, which is fetched live. A call walks that chain until a model answers
+with valid JSON:
 
 1. transient HTTP (429/5xx) → retry the same model with backoff, honouring `Retry-After`
 2. valid JSON that fails the zod schema → retry once with a repair instruction
 3. model unusable (retired, no credit, rate limited) → cool it down, move to the next
 
-The chain exists because of a real bug: this file used to default to a single
-hardcoded `google/gemini-2.0-flash-001`, which OpenRouter has since retired.
-Nothing in the deterministic test suite touched a model, so the product looked
-healthy — while the first person to configure a key would have found *every scan
-failing*, because an analyst error fails the scan it is part of.
+The chain exists because of a real bug: this layer used to default to a single
+hardcoded `google/gemini-2.0-flash-001`, which was later retired. Nothing in the
+deterministic test suite touched a model, so the product looked healthy — while
+the first person to configure a key would have found *every scan failing*,
+because an analyst error fails the scan it is part of. An empty static chain is
+the honest state now: if the roster is unreachable and no id is pinned, the
+error says so instead of trying a model nobody can vouch for.
 
 **Cost:** a `buddy`-mode scan spends about 11 calls (up to 8 recon turns + RT +
-BT + judge). `ANALYST_MODE=pipeline` cuts that to 3. Free-model allowances are
-per account, so budget accordingly.
+BT + judge). `ANALYST_MODE=pipeline` cuts that to 3. The free Groq tier has
+per-minute quotas, so budget accordingly.
 
 ### Verifying the models
 
 ```bash
 npm run models:doctor                          # what a scan will actually use, no API calls
 npm run models:doctor -- --probe               # plus one tiny completion per panel seat
-npm run verify:ai                              # checks every id still exists, runs all four roles
+AI_LIVE=1 npm run verify:ai                    # roster + all four roles, against Groq
 ```
 
-Both read `OPENROUTER_API_KEY` from the repo-root `.env`; the web app loads that
-same file in `next.config.mjs`, so an operator configuring the key in one place
-configures it everywhere (an app-local `apps/web/.env.local` still wins for the
-variables it defines).
+Both read `AI_BASE_URL` and `AI_API_KEY` from the repo-root `.env`; the web app
+loads that same file in `next.config.mjs`, so an operator configuring the
+provider in one place configures it everywhere (an app-local
+`apps/web/.env.local` still wins for the variables it defines).
 
 `models:doctor` prints the resolved state rather than the configured state:
-the catalogue and why entries were rejected, the ranked pool, the panel that
+the live roster and why entries were rejected, the ranked pool, the panel that
 `diversifyByFamily` actually seats (including seats that repeat a family), each
 role's chain, and whether every id still exists. It exits non-zero on a dead id
 or a rejected key, so it works as a pre-deploy check. Nothing about a scan
@@ -232,55 +241,54 @@ weights, because it re-derives the same blind spots. Independent verification is
 the cheapest accuracy win available:
 
 ```bash
-OPENROUTER_MODEL_RT=deepseek/deepseek-v4-flash-0731:free
-OPENROUTER_MODEL_BT=z-ai/glm-5.3-flash
+AI_MODEL_RT=model-a,model-b
+AI_MODEL_BT=model-c
 ```
 
-Precedence: `OPENROUTER_MODEL_<ROLE>` → explicit constructor argument →
-`OPENROUTER_MODEL` → built-in chain.
+Use ids that appear in the provider's `/v1/models` response — Groq uses flat
+ids such as `llama-3.3-70b-versatile`. Precedence:
+`AI_MODEL_<ROLE>` → explicit constructor argument → `AI_MODEL` → discovered
+roster.
+
+**Pin what you probe.** Groq's roster publishes no coding benchmarks or
+context windows, so discovery cannot rank it; `models:doctor -- --probe` is how
+you find which ids actually answer with valid JSON, then pin those four roles.
+`GET /api/health` reports the resolved base URL and `configured: false` means
+the analyst is running offline.
 
 ## Local dev
 
 ```bash
-cp .env.example .env      # defaults match the docker compose below
-docker compose up -d      # Postgres (Redis is no longer needed)
-npm install               # also generates the Prisma client
-npm run db:push           # create tables (uses DIRECT_URL)
+cp .env.example .env      # Convex URL + admin key are the only required values
+npx convex dev            # one-time browser login; pushes convex/ and watches it
+npm install
 npm run dev:web           # UI on :3000
 ```
 
-Two strings, two jobs. `DIRECT_URL` is the direct connection (Supabase port
-`5432`, TLS): the CLI needs it for DDL, and it is the runtime fallback.
-`DATABASE_URL` is the runtime connection when it points at a pooler — the app
-adds `pgbouncer=true&connection_limit=1` itself on any pooler host, so a hundred
-serverless instances do not become a hundred server backends. A direct URL in
-`DATABASE_URL` is ignored, so older setups keep the connection they had.
+`npx convex dev` creates a dev deployment on your Convex account, applies
+`convex/schema.ts` and every function in `convex/functions/`, regenerates
+`convex/_generated/`, and keeps watching both while it runs. It writes
+`CONVEX_DEPLOYMENT` and `CONVEX_URL` to the repository-root `.env.local`; copy
+that URL into the root `.env`, and add the **Development** deploy key from
+*Settings → Deploy keys* as `CONVEX_ADMIN_KEY`. (Next loads `apps/web/.env.local`
+and the root `.env`, not the root `.env.local`.)
 
-### Supabase
+Every function the app calls is **internal**, and requests authenticate with the
+admin key — knowing a deployment URL grants nothing on its own. That key is
+server-only: never prefix it with `NEXT_PUBLIC_`.
 
-Supabase is Postgres, so the app needs a connection string rather than the
-Supabase JS client — Prisma already owns the data layer.
+### Convex
 
-1. Create a project at <https://supabase.com/dashboard>. Save the database
-   password it asks for; it is not shown again.
-2. **Project settings → Database → Connection string** and copy two strings.
-   The **direct connection** (port `5432`) → `DIRECT_URL`, used by `db:push`.
-   The **transaction pooler** (port `6543`) → `DATABASE_URL`, used by the
-   running app. Both need `?sslmode=require` on the end — Supabase refuses
-   connections without TLS.
-3. Put both in `apps/web/.env.local` (runtime) and in the root `.env`
-   (CLI). `npm run db:push` then creates the tables.
-4. `npm run db:harden` — **do not skip this one** (it is a harmless no-op on a
-   plain Postgres). Supabase serves the `public`
-   schema over its Data API to the `anon` and `authenticated` roles, and
-   `prisma db push` leaves those grants in place. The script enables row-level
-   security with no policies on all five tables, which denies every row to
-   those roles while the owner role Prisma connects as keeps working. Without
-   it, `"Scan".archive` — an uploaded project's source — is readable by anyone
-   holding the project's public anon key.
+Convex is the database and the file store; there is no separate Postgres and no
+ORM. The schema is `convex/schema.ts` (seven tables, with indexes replacing the
+old unique constraints and foreign keys), and the mutations that used to be
+transactions now do their checks inside a single serializable mutation.
 
-A free Supabase project pauses after a week without activity; `/api/health` runs
-`SELECT 1` and is already polled by the keep-alive cron described below.
+Uploaded archives use Convex storage by default. A `.zip` over the single-request
+body cap is sliced in the browser and each slice is stored as its own
+`_storage` object plus a `scan_chunks` row, so the backend never holds a
+megabyte-scale document. The pipeline reads the slices, assembles the archive,
+and the run's cleanup deletes every object and row it created.
 
 Scan the demo target:
 
@@ -342,51 +350,50 @@ presentation only; the API is the gate.
 This is an npm-workspaces monorepo, so the Next app is **not** at the repository
 root. That single fact drives the whole setup:
 
-1. Create a Postgres database (Supabase, Neon, or the Vercel Marketplace) and
-   copy its connection strings. For Supabase: `DIRECT_URL` is the direct
-   connection (5432) and `DATABASE_URL` the transaction pooler (6543), both
-   with `?sslmode=require` — see the Supabase section under Local dev.
+1. Create a Convex production deployment (`npx convex deploy`, or from the
+   Convex dashboard) and note its URL and production deploy key.
 2. Push this repository to GitHub, then import it in Vercel.
 3. **Set the project's Root Directory to `apps/web`.** Without this Vercel looks
    for a Next app at the root, finds none, and deploys something that cannot
    serve the app or its API routes. Vercel installs from the workspace root
 automatically, so the other packages build normally.
-4. Add the environment variables: `DIRECT_URL` (the direct connection string),
-   `DATABASE_URL` (the pooled one — see above) and `APP_URL` (your deployment
-   URL). Optionally `ARCJET_KEY` (below). Recommended in production:
+4. Add the environment variables: `CONVEX_URL` (the production deployment) and
+   `CONVEX_ADMIN_KEY` (its deploy key), plus `APP_URL` (your deployment URL).
+   Optionally `ARCJET_KEY` (below). Recommended in production:
    `ARCHIVE_S3_BUCKET`, `ARCHIVE_S3_REGION`, `ARCHIVE_S3_ACCESS_KEY_ID`,
    `ARCHIVE_S3_SECRET_ACCESS_KEY` (plus `ARCHIVE_S3_ENDPOINT` for R2/MinIO) so
-   uploaded archives go to object storage instead of Postgres — see
-   `.env.example`. Without them scans still work; the blobs just live on the row.
-5. Push the schema once against that database, then close the Data API off:
+   uploaded archives go to object storage instead of Convex storage — see
+   `.env.example`. Without them scans still work; archives live in Convex
+   storage until the run's cleanup deletes them.
+5. Deploy the functions and schema once against that deployment:
    ```bash
-   npm run db:push && npm run db:harden   # db:harden is a no-op off Supabase
+   npx convex deploy
    ```
 6. Verify `GET /api/health` returns `{"ok":true}`.
 
 Notes that matter for this target:
 
-- **Uploads are capped at `MAX_UPLOAD_MB` (default 4)** because serverless request
-  bodies are capped around 4.5 MB. Raising it needs direct-to-blob uploads.
-- **Scans are bounded by `maxDuration` (60s)** on the scan and event routes. That
-  is within every hosting plan's limit; a value above the plan's cap fails the
-  deploy.
+- **Uploads up to `MAX_UPLOAD_MB` (default 500).** Serverless request bodies are
+  capped around 4.5 MB, so a zip above 3.5 MB is sliced by the browser into
+  3.5 MB pieces (three in flight) and reassembled server-side; small zips keep
+  the single-request path.
+- **Scans are bounded by `maxDuration` (300s)** on the scan and event routes.
+  That is within every hosting plan's limit; a value above the plan's cap fails
+  the deploy.
 - **Don't set `ENABLE_LIVE_DAST=1`.** Spawning processes is not possible in a
   function, and executing uploaded code there would be wrong even if it were.
-- **Prisma needs the Linux engine target.** `binaryTargets` in
-  `packages/db/prisma/schema.prisma` includes `rhel-openssl-3.0.x` because Vercel
-  functions run on Amazon Linux. Without it the deploy succeeds and then every
-  query fails with "Query engine binary for current platform could not be found".
+- **Keep the admin key server-side.** `CONVEX_ADMIN_KEY` authenticates every
+  data write and read the app makes; it must never reach the browser bundle
+  (no `NEXT_PUBLIC_` prefix, no client component).
 
-## Keeping a free-tier database awake
+## Keeping the backend responsive
 
-Supabase pauses a free project after 7 days with no activity, and Neon suspends an
-idle one. A paused database takes the live site down *silently*: every page that
-reads scan data starts returning 500 until someone restores it by hand.
+`GET /api/health` runs a real round trip to Convex, so a request to it proves the
+data layer answers — not just that Next is serving pages. A backend that stops
+answering takes the live site down *silently*: every page that reads scan data
+starts returning 500 until someone notices.
 
-`GET /api/health` runs `SELECT 1` through Prisma, so a request to it is a real
-database connection — exactly the activity those providers count. Two schedulers
-hit it, deliberately overlapping:
+Two schedulers hit it, deliberately overlapping:
 
 | Scheduler | Cadence | Why it exists |
 | --- | --- | --- |
@@ -396,8 +403,8 @@ hit it, deliberately overlapping:
 Each covers the other's failure mode: GitHub disables scheduled workflows after 60
 days without repository activity, and Vercel's Hobby plan caps crons at once per
 day — an expression like `*/30 * * * *` **fails the deploy** with *"Hobby accounts
-are limited to daily cron jobs"*. A daily ping is already seven times more margin
-than the 7-day pause threshold needs.
+are limited to daily cron jobs"*. The daily ping proves the backend is live; the
+30-minute one is what notices within the hour.
 
 Two placement details that are easy to get wrong:
 
@@ -414,37 +421,30 @@ with alerting, a free uptime service checking every 5 minutes is the better tool
 
 ## Backups
 
-Supabase's free tier has **no automated backups** — the dashboard says "No
-backups" and means it. A dropped table would therefore be unrecoverable, so
-`.github/workflows/db-backup.yml` provides the equivalent for free: every night it
-runs `pg_dump` (custom format), encrypts the stream with `age`, and uploads one
-file to a private Cloudflare R2 bucket. Retention is an R2 lifecycle rule that
-deletes copies after 30 days.
-
-The database is ~40 MB, so thirty encrypted copies fit inside R2's 10 GB free
-tier, and the job costs roughly 60 of the 2,000 free Actions minutes a private
-repository gets each month.
-
-Setup is six Actions secrets (`DIRECT_URL` — the 5432 direct string, not the
-pooler — plus the five R2/age values listed at the top of the workflow file) and
-a bucket lifecycle rule. The private age key never leaves your machine: the
-workflow only holds the public recipient key.
-
-Restore, into a scratch database rather than production:
+Convex holds the data, so backups come from Convex. On-demand snapshots work on
+any plan:
 
 ```bash
-aws s3 cp s3://securo-db-backups/db-backups/2026-10-29.sqlc.age . \
-  --endpoint-url https://<account>.r2.cloudflarestorage.com
-age -d -i securo-backup-key.txt 2026-10-29.sqlc.age > restore.sqlc
-pg_restore --no-owner --no-privileges -d postgresql://... restore.sqlc
-npm run db:harden        # RLS and grants, if the target is a fresh project
+npx convex export --path securo-$(date +%F).zip
 ```
 
-A backup nobody has restored is a hope, not a backup — run that drill once after
-setup, and again whenever the schema changes substantially. The workflow fails
-loudly on an implausibly small dump and GitHub emails the owner when a scheduled
-run fails. What this does not give you is point-in-time recovery or a provider
-SLA; if either becomes a requirement, that is what Supabase Pro's backups buy.
+The zip carries every table as JSONL plus the `_storage` objects. Restore it into
+a **scratch** deployment (never production) with `npx convex import`:
+
+```bash
+npx convex deployment create securo-restore-drill   # or a dev deployment
+npx convex import --path securo-2026-10-31.zip
+```
+
+Treat the export like the production database: it holds account emails, findings
+and scan transcripts, so encrypt it at rest if you copy it anywhere. Archived
+uploads are not in it — the pipeline deletes those objects after each run.
+
+A backup nobody has restored is a hope, not a backup — run the drill once after
+setup, and again whenever the schema changes substantially. Convex's paid plans
+add scheduled backups and point-in-time restore; the free plan does not, so a
+cron of exports into private object storage is the free equivalent if the drill
+shows you need a tighter window.
 
 ## Safety notes
 

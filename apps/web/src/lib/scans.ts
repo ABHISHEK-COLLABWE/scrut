@@ -1,5 +1,11 @@
 import { revalidateTag, unstable_cache } from "next/cache";
-import { prisma, type Finding, type Scan, type ScanEvent } from "@vibesec/db";
+import {
+  data,
+  type EventRow,
+  type FindingRow,
+  type ScanRow,
+  type ScanWithChildren,
+} from "@vibesec/db";
 import { reviveScanDates } from "./scan-dates";
 import {
   archiveKey,
@@ -10,7 +16,7 @@ import {
 import { enrichFinding, type Finding as CoreFinding, type Severity, type Source } from "@vibesec/core";
 
 /**
- * Prisma-backed scan store — the replacement for the in-memory mock store.
+ * Convex-backed scan store — the replacement for the in-memory mock store.
  *
  * The record shape deliberately mirrors what the report UI already renders, so
  * every finding carries the plain-English trio and an attack type.
@@ -72,7 +78,7 @@ export interface EventRecord {
   meta: unknown;
 }
 
-function toFinding(f: Finding): FindingRecord {
+function toFinding(f: FindingRow): FindingRecord {
   // The worker writes the plain-English layer, but rows can legitimately be
   // missing it (an older scan, an analyst that returned only a title). Deriving
   // it again on read is cheap and makes the "readable report" promise hold for
@@ -119,7 +125,7 @@ function toFinding(f: Finding): FindingRecord {
   };
 }
 
-function toEvent(e: ScanEvent): EventRecord {
+function toEvent(e: EventRow): EventRecord {
   return {
     id: e.id,
     scanId: e.scanId,
@@ -131,20 +137,20 @@ function toEvent(e: ScanEvent): EventRecord {
   };
 }
 
-function toScan(scan: Scan & { findings: Finding[]; events: ScanEvent[] }): ScanRecord {
+function toScan(scan: ScanWithChildren): ScanRecord {
   return {
-    id: scan.id,
-    ownerId: scan.ownerId,
-    status: scan.status,
-    sourceName: scan.sourceName,
-    sourceKind: scan.sourceKind,
-    riskScore: scan.riskScore,
-    verdictSummary: scan.verdictSummary,
-    error: scan.error,
-    createdAt: scan.createdAt,
-    startedAt: scan.startedAt,
-    finishedAt: scan.finishedAt,
-    stats: scan.stats,
+    id: scan.scan.id,
+    ownerId: scan.scan.ownerId,
+    status: scan.scan.status,
+    sourceName: scan.scan.sourceName,
+    sourceKind: scan.scan.sourceKind,
+    riskScore: scan.scan.riskScore,
+    verdictSummary: scan.scan.verdictSummary,
+    error: scan.scan.error,
+    createdAt: scan.scan.createdAt,
+    startedAt: scan.scan.startedAt,
+    finishedAt: scan.scan.finishedAt,
+    stats: scan.scan.stats,
     findings: scan.findings.map(toFinding),
     events: scan.events.map(toEvent),
   };
@@ -172,34 +178,29 @@ export async function purgeSupersededRuns(keep: {
   createdAt: Date;
 }): Promise<number> {
   const target = normalizeProjectName(keep.sourceName);
-  const rows = await prisma.scan.findMany({
-    where: { ownerId: keep.ownerId, status: { in: ["done", "failed"] } },
-    select: { id: true, sourceName: true, createdAt: true, archiveKey: true },
-  });
+  const rows = await data.scans.list(keep.ownerId);
   const doomed = rows.filter(
     (r) =>
       r.id !== keep.id &&
+      (r.status === "done" || r.status === "failed") &&
       r.createdAt < keep.createdAt &&
       normalizeProjectName(r.sourceName) === target
   );
   const ids = doomed.map((r) => r.id);
   if (ids.length === 0) return 0;
-  const removed = await prisma.scan
-    .deleteMany({ where: { id: { in: ids }, ownerId: keep.ownerId } })
-    .then((r) => r.count);
+  // The mutation refuses rows that are no longer terminal or that belong to a
+  // different owner, and hands back the S3 keys it orphaned.
+  const keys = await data.scans.deleteTerminal(ids, keep.ownerId);
   // A terminal run normally cleared its object already; a key surviving here
   // belongs to a run that died before its cleanup, so drop it with the row.
   await Promise.all(
-    doomed
-      .map((r) => r.archiveKey)
-      .filter((key): key is string => Boolean(key))
-      .map((key) =>
-        deleteArchive(key).catch((err) =>
-          console.error("[scans] orphaned archive", key, err)
-        )
+    keys.map((key) =>
+      deleteArchive(key).catch((err) =>
+        console.error("[scans] orphaned archive", key, err)
       )
+    )
   );
-  return removed;
+  return ids.length;
 }
 
 export interface CreateScanInput {
@@ -213,25 +214,28 @@ export async function createScan(input: CreateScanInput): Promise<ScanRecord> {
   // Object storage takes the archive out of the database's write path. The key
   // is random and minted before the row exists, so a failed insert leaves at
   // most an orphan object — never a row pointing at an object nobody wrote.
-  // URL scans carry an empty archive and stay on the row (and are null either
-  // way): there is nothing to store.
+  // URL scans carry an empty archive and store nothing.
+  //
+  // Without S3 the bytes go to Convex storage: a Convex document field caps at
+  // 1 MiB, so multi-megabyte archives cannot live inline on the scan row.
   const key =
     archiveStoreConfigured() && input.archive.byteLength > 0 ? archiveKey() : null;
   if (key) await putArchive(key, input.archive);
+  const storageId =
+    !key && input.archive.byteLength > 0
+      ? await data.chunks.put(input.archive)
+      : null;
 
-  let scan;
+  let scan: ScanRow;
   try {
-    scan = await prisma.scan.create({
-      data: {
-        ownerId: input.ownerId,
-        sourceName: input.sourceName,
-        sourceKind: input.sourceKind,
-        status: "queued",
-        archiveKey: key,
-        archive: key ? null : Buffer.from(input.archive),
-        archiveBytes: input.archive.byteLength,
-      },
-      include: { findings: true, events: true },
+    scan = await data.scans.create({
+      ownerId: input.ownerId,
+      sourceName: input.sourceName,
+      sourceKind: input.sourceKind,
+      status: "queued",
+      archiveKey: key,
+      archiveStorageId: storageId,
+      archiveBytes: input.archive.byteLength,
     });
   } catch (err) {
     if (key) {
@@ -251,7 +255,7 @@ export async function createScan(input: CreateScanInput): Promise<ScanRecord> {
     createdAt: scan.createdAt,
   }).catch((err) => console.error("[scans] supersede sweep failed:", err));
   dropScanList(scan.ownerId);
-  return toScan(scan);
+  return toScan({ scan, findings: [], events: [] });
 }
 
 /**
@@ -261,27 +265,13 @@ export async function createScan(input: CreateScanInput): Promise<ScanRecord> {
  * lookup, and scan ids are guessable.
  */
 export async function getScan(id: string): Promise<ScanRecord | null> {
-  const scan = await prisma.scan.findUnique({
-    where: { id },
-    include: {
-      findings: true,
-      events: { orderBy: { ts: "asc" } },
-    },
-  });
+  const scan = await data.scans.getWithChildren(id);
   return scan ? toScan(scan) : null;
 }
 
 /** Newest first. The archive blob is never selected here — it is megabytes. */
 export async function listScans(ownerId: string): Promise<ScanRecord[]> {
-  const scans = await prisma.scan.findMany({
-    where: { ownerId },
-    orderBy: { createdAt: "desc" },
-    take: 100,
-    include: {
-      findings: true,
-      events: { orderBy: { ts: "asc" } },
-    },
-  });
+  const scans = await data.scans.listWithChildren(ownerId, 100);
   return scans.map(toScan);
 }
 
@@ -322,13 +312,7 @@ export async function countCompletedScans(
   ownerId: string,
   since?: Date
 ): Promise<number> {
-  return prisma.scan.count({
-    where: {
-      ownerId,
-      status: "done",
-      ...(since ? { createdAt: { gte: since } } : {}),
-    },
-  });
+  return data.scans.countCompleted(ownerId, since);
 }
 
 export interface DisputeInput {
@@ -348,11 +332,9 @@ export async function deleteFinding(input: {
   findingId: string;
   ownerId: string;
 }): Promise<boolean> {
-  const { count } = await prisma.finding.deleteMany({
-    where: { id: input.findingId, scan: { ownerId: input.ownerId } },
-  });
-  if (count > 0) dropScanList(input.ownerId);
-  return count > 0;
+  const deleted = await data.findings.deleteOne(input.findingId, input.ownerId);
+  if (deleted) dropScanList(input.ownerId);
+  return deleted;
 }
 
 /**
@@ -370,27 +352,15 @@ export async function deleteScan(input: {
   scanId: string;
   ownerId: string;
 }): Promise<DeleteScanResult> {
-  const scan = await prisma.scan.findFirst({
-    where: { id: input.scanId, ownerId: input.ownerId },
-    select: { status: true, archiveKey: true },
-  });
-  if (!scan) return "missing";
-  if (scan.status === "queued" || scan.status === "running") return "running";
-
-  // The status is repeated in the delete so a scan that started in between the
-  // read and the write is not removed mid-run.
-  const { count } = await prisma.scan.deleteMany({
-    where: {
-      id: input.scanId,
-      ownerId: input.ownerId,
-      status: { in: ["done", "failed"] },
-    },
-  });
-  if (count === 0) return "missing";
-  // The row cascaded its findings and events; the object has no foreign key.
-  if (scan.archiveKey) {
-    await deleteArchive(scan.archiveKey).catch((err) =>
-      console.error("[scans] orphaned archive", scan.archiveKey, err)
+  // Ownership and the terminal-status guard are both inside the mutation, so a
+  // scan that started between a read and the delete is never removed mid-run.
+  const res = await data.scans.deleteOne(input.scanId, input.ownerId);
+  if (!res.ok) return res.reason === "running" ? "running" : "missing";
+  // The row took its findings, events and Convex-stored archive with it; an S3
+  // object has no foreign key, so it goes here.
+  if (res.archiveKey) {
+    await deleteArchive(res.archiveKey).catch((err) =>
+      console.error("[scans] orphaned archive", res.archiveKey, err)
     );
   }
   dropScanList(input.ownerId);
@@ -406,11 +376,9 @@ export async function deleteScan(input: {
  * dashboard, it does not delete the history that produced it.
  */
 export async function deleteAllFindings(input: { ownerId: string }): Promise<number> {
-  const { count } = await prisma.finding.deleteMany({
-    where: { scan: { ownerId: input.ownerId } },
-  });
-  if (count > 0) dropScanList(input.ownerId);
-  return count;
+  const removed = await data.findings.deleteAllForOwner(input.ownerId);
+  if (removed > 0) dropScanList(input.ownerId);
+  return removed;
 }
 
 /**
@@ -420,16 +388,12 @@ export async function deleteAllFindings(input: { ownerId: string }): Promise<num
  * mismatched owner updates zero rows instead of the wrong report.
  */
 export async function disputeFinding(input: DisputeInput): Promise<boolean> {
-  const finding = await prisma.finding.findUnique({
-    where: { id: input.findingId },
-    include: { scan: { select: { ownerId: true } } },
-  });
-  if (!finding || finding.scan.ownerId !== input.ownerId) return false;
-
-  await prisma.finding.update({
-    where: { id: input.findingId },
-    data: { disputed: true, disputeReason: input.reason.slice(0, 500) },
-  });
-  dropScanList(input.ownerId);
-  return true;
+  // Ownership is checked inside the mutation; a mismatched owner writes nothing.
+  const disputed = await data.findings.dispute(
+    input.findingId,
+    input.ownerId,
+    input.reason.slice(0, 500)
+  );
+  if (disputed) dropScanList(input.ownerId);
+  return disputed;
 }

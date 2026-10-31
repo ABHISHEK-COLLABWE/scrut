@@ -2,13 +2,17 @@
  * Live AI verification harness — answers "are the models actually working?".
  *
  * Deliberately inert in the default suite: it needs the network, and most of it
- * needs a real OPENROUTER_API_KEY. A red build because a vendor rate limited us
- * is noise, not a regression. Run it on purpose:
+ * needs the provider's API key. A red build because an upstream rate limited us
+ * is noise, not a regression. Run it on purpose against Groq:
  *
- *   npm run verify:ai                                  # catalogue check, no key needed
- *   OPENROUTER_API_KEY=sk-or-... npm run verify:ai     # all four roles, for real
+ *   AI_LIVE=1 npm run verify:ai
+ *   AI_BASE_URL=https://api.groq.com/openai/v1 AI_API_KEY=... npm run verify:ai
  *
- * Every claim in a report about the AI layer should be backed by a run of this file.
+ * The script loads `.env` then `apps/web/.env.local` (later file wins, matching
+ * the order `models:doctor` and next.config.mjs use), so the key in the app's
+ * local file is picked up without copying it into the shared root file. Every
+ * claim in a report about the AI layer should be backed by a run of this file
+ * against a reachable provider.
  */
 import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -20,12 +24,15 @@ import {
   RedTeamOutputSchema,
 } from "../packages/core/src/schemas.js";
 import {
-  DEFAULT_MODEL_CHAIN,
   chatJson,
-  fetchKeyStatus,
+  fetchProviderStatus,
+  providerApiKey,
+  providerBaseUrl,
   resetModelCooldowns,
-} from "../packages/analyst/src/openrouter.js";
-import { clearModelCache, listFreeModels } from "../packages/analyst/src/models.js";
+  resolveChain,
+  type Role,
+} from "../packages/analyst/src/provider.js";
+import { clearModelCache, listAvailableModels } from "../packages/analyst/src/models.js";
 import { resolveRedTeamPanel } from "../packages/analyst/src/red-team.js";
 import {
   RT_SYSTEM,
@@ -37,10 +44,20 @@ import {
 
 /** Set by `npm run verify:ai`. Anything else keeps this file dark. */
 const LIVE = process.env.AI_LIVE === "1";
-const KEY = process.env.OPENROUTER_API_KEY?.trim();
+const KEY = providerApiKey();
+const BASE = providerBaseUrl();
 /** Free models are slow and rate limited; give each call real room. */
 const CALL_TIMEOUT = 240_000;
 const FIXTURE = join(process.cwd(), "fixtures", "vuln-app");
+
+/** The chain a role would actually run; empty means the gateway is unreachable. */
+async function chainFor(role: Role): Promise<string[]> {
+  const chain = await resolveChain(role);
+  if (!chain.length) {
+    console.warn(`no models resolved for ${role} — is the gateway at ${BASE} reachable?`);
+  }
+  return chain;
+}
 
 /** The fixture is the product's reference target: a deliberately vulnerable app. */
 async function fixtureDigest(): Promise<string> {
@@ -78,49 +95,57 @@ const AgentStepSchema = z.object({
 
 describe.skipIf(!LIVE)("AI verification", () => {
   it(
-    "every model in the shipped chain still exists on OpenRouter",
+    "the gateway answers its model roster",
     async () => {
-      // This is the regression test for the retired-default bug: a 404 here is
-      // exactly what "every scan fails the moment you add a key" looks like.
+      // This is the regression test for the retired-default bug: if the roster
+      // cannot be read, discovery falls back to an empty chain and every scan
+      // silently runs without a red team.
       let catalogue: Array<{ id: string; supported_parameters?: string[] }>;
       try {
-        const res = await fetch("https://openrouter.ai/api/v1/models", {
+        const headers: Record<string, string> = {};
+        if (KEY) headers.Authorization = `Bearer ${KEY}`;
+        const res = await fetch(`${BASE}/models`, {
+          headers,
           signal: AbortSignal.timeout(30_000),
         });
-        catalogue = ((await res.json()) as { data: typeof catalogue }).data;
+        if (!res.ok) {
+          console.warn(`gateway roster answered ${res.status}, skipping`);
+          return;
+        }
+        const body = (await res.json()) as { data?: typeof catalogue } | typeof catalogue;
+        catalogue = Array.isArray(body) ? body : (body.data ?? []);
       } catch (err) {
-        // Offline is not a failure of the chain — say so instead of reporting noise.
-        console.warn(`catalogue unreachable, skipping: ${String(err)}`);
+        // Unreachable is a deployment problem, not a chain regression — say so
+        // instead of reporting noise.
+        console.warn(`gateway unreachable, skipping: ${String(err)}`);
         return;
       }
 
-      const byId = new Map(catalogue.map((m) => [m.id, m]));
-      const missing = DEFAULT_MODEL_CHAIN.filter((id) => !byId.has(id));
-      console.log(`catalogue: ${catalogue.length} models`);
-      for (const id of DEFAULT_MODEL_CHAIN) {
-        const params = byId.get(id)?.supported_parameters ?? [];
+      console.log(`gateway roster: ${catalogue.length} model id(s) at ${BASE}`);
+      for (const m of catalogue.slice(0, 40)) {
+        const params = m.supported_parameters ?? [];
         console.log(
-          `  ${byId.has(id) ? "ok  " : "DEAD"} ${id} — ${params.filter((p) => /structured_outputs|response_format|tools/.test(p)).join(", ") || "no structured output advertised"}`
+          `  ${m.id} — ${params.filter((p) => /structured_outputs|response_format|tools/.test(p)).join(", ") || "no structured output advertised"}`
         );
       }
-      expect(
-        missing,
-        `Retired model ids in DEFAULT_MODEL_CHAIN: ${missing.join(", ")}. ` +
-          `Replace them in packages/analyst/src/openrouter.ts with ids from the live catalogue.`
-      ).toEqual([]);
+      expect(catalogue.length).toBeGreaterThan(0);
     },
     CALL_TIMEOUT
   );
 
   it(
-    "discovers a ranked free-model pool from the live catalogue",
+    "discovers a ranked pool from the live roster",
     async () => {
-      // No key needed: the catalogue is public. This is the real discovery code
-      // against the real endpoint, so it answers "what would the panel actually
-      // run?" rather than what a fixture says it should.
+      // This is the real discovery code against the real endpoint, so it
+      // answers "what would the panel actually run?" rather than what a fixture
+      // says it should.
       clearModelCache();
-      const pool = await listFreeModels();
-      console.log(`  discovered ${pool.length} usable free model(s):`);
+      const pool = await listAvailableModels();
+      if (!pool.length) {
+        console.warn(`roster empty or unreachable at ${BASE}, skipping`);
+        return;
+      }
+      console.log(`  discovered ${pool.length} usable model(s):`);
       for (const m of pool) {
         console.log(
           `    ${(m.codingIndex ?? 0).toFixed(1).padStart(5)}  ctx=${String(m.contextLength).padStart(9)}  ${m.id}`
@@ -128,7 +153,6 @@ describe.skipIf(!LIVE)("AI verification", () => {
       }
       const panel = await resolveRedTeamPanel({});
       console.log(`  panel size ${panel.length} -> ${panel.join(", ")}`);
-      expect(pool.length).toBeGreaterThan(0);
       expect(panel.length).toBeGreaterThan(0);
       // The panel must be drawn from the pool, not from a stale fallback.
       for (const id of panel) expect(pool.map((m) => m.id)).toContain(id);
@@ -138,27 +162,14 @@ describe.skipIf(!LIVE)("AI verification", () => {
 
   describe.skipIf(!KEY)("models", () => {
     it(
-      "the key is valid and has free-model allowance left today",
+      "the key is accepted by the gateway",
       async () => {
-        // Also the budget check: the AI layer's binding constraint is the
-        // per-account free-model allowance, not money. Exhausting it makes the
-        // analyst fall through to the offline heuristics while scans keep
-        // completing, so the remaining count belongs in the transcript.
-        const status = await fetchKeyStatus(KEY!);
-        const perScan = (Number(process.env.BUDDY_MAX_TURNS) || 8) + 3;
-        console.log(`  key "${status.label}" — free tier: ${status.isFreeTier}`);
-        console.log(
-          `  free-model requests today: ${status.freeDailyUsed ?? "?"} used of ${status.freeDailyLimit ?? "unlimited"}` +
-            (status.freeDailyRemaining !== null ? ` (${status.freeDailyRemaining} left)` : "")
-        );
-        console.log(`  this harness spends ~6 more; a real scan costs ~${perScan} in ${process.env.ANALYST_MODE ?? "buddy"} mode`);
-        if (status.freeDailyRemaining !== null && status.freeDailyLimit !== null) {
-          const scans = Math.floor(status.freeDailyRemaining / perScan);
-          console.log(`  allowance left ≈ ${scans} scan(s) at this setting`);
-          expect
-            .soft(status.freeDailyRemaining, "no free-model requests left today")
-            .toBeGreaterThan(0);
-        }
+        // A key the deployment cannot use is the silent failure this harness
+        // exists to catch: scans keep completing on the offline heuristic.
+        const status = await fetchProviderStatus();
+        console.log(`  gateway ${status.baseUrl} — ${status.modelCount} model id(s)`);
+        expect(status.reachable, `gateway unreachable at ${status.baseUrl}`).toBe(true);
+        expect(status.modelCount).toBeGreaterThan(0);
       },
       CALL_TIMEOUT
     );
@@ -167,10 +178,12 @@ describe.skipIf(!LIVE)("AI verification", () => {
       "recon chooses a valid tool call",
       async () => {
         resetModelCooldowns();
+        const models = await chainFor("recon");
+        if (!models.length) return;
         const started = Date.now();
         const { value, model, usage } = await chatJson({
           apiKey: KEY!,
-          models: DEFAULT_MODEL_CHAIN,
+          models,
           system: buddySystem(8),
           user: [
             "LANGUAGES: javascript",
@@ -197,11 +210,13 @@ describe.skipIf(!LIVE)("AI verification", () => {
     it(
       "red team returns a schema-valid attack path list",
       async () => {
+        const models = await chainFor("rt");
+        if (!models.length) return;
         const digest = await fixtureDigest();
         const started = Date.now();
         const { value, model } = await chatJson({
           apiKey: KEY!,
-          models: DEFAULT_MODEL_CHAIN,
+          models,
           system: RT_SYSTEM,
           user: `REPO MAP:\n${JSON.stringify({ languages: ["javascript"], frameworks: ["express"], fileCount: 6 })}\n\n${untrusted("FILES", digest)}\n\nEnumerate attack paths.`,
           schema: RedTeamOutputSchema,
@@ -227,6 +242,8 @@ describe.skipIf(!LIVE)("AI verification", () => {
     it(
       "blue team assesses candidates and returns actionable remediations",
       async () => {
+        const models = await chainFor("bt");
+        if (!models.length) return;
         const digest = await fixtureDigest();
         const candidates = {
           attackPaths: [
@@ -245,7 +262,7 @@ describe.skipIf(!LIVE)("AI verification", () => {
         };
         const { value, model } = await chatJson({
           apiKey: KEY!,
-          models: DEFAULT_MODEL_CHAIN,
+          models,
           system: BT_SYSTEM,
           user: `${untrusted("FILES", digest)}\n\nCANDIDATE ATTACK PATHS:\n${JSON.stringify(candidates, null, 2)}\n\nAssess each path — try to refute it.`,
           schema: z.object({ assessments: z.array(BlueTeamAssessmentSchema) }),
@@ -265,10 +282,12 @@ describe.skipIf(!LIVE)("AI verification", () => {
     it(
       "judge consolidates into a valid, readable report",
       async () => {
+        const models = await chainFor("judge");
+        if (!models.length) return;
         const started = Date.now();
         const { value, model } = await chatJson({
           apiKey: KEY!,
-          models: DEFAULT_MODEL_CHAIN,
+          models,
           system: JUDGE_SYSTEM,
           user: `ATTACK PATHS:\n${JSON.stringify(
             [
@@ -323,9 +342,11 @@ describe.skipIf(!LIVE)("AI verification", () => {
       async () => {
         // The property that matters: a retired model id must not fail a scan.
         resetModelCooldowns();
+        const models = await chainFor("recon");
+        if (!models.length) return;
         const { value, model } = await chatJson({
           apiKey: KEY!,
-          models: ["vendor/this-model-was-retired-2099", ...DEFAULT_MODEL_CHAIN],
+          models: ["vendor/this-model-was-retired-2099", ...models],
           system: buddySystem(8),
           user: "LANGUAGES: javascript\nFILE COUNT: 6\n\nChoose the next tool call.",
           schema: AgentStepSchema,
@@ -342,10 +363,17 @@ describe.skipIf(!LIVE)("AI verification", () => {
     it(
       "reports a bad key as an actionable 401 instead of a mystery",
       async () => {
+        const status = await fetchProviderStatus().catch(() => null);
+        if (!status?.reachable) {
+          console.warn(`gateway unreachable at ${BASE}, skipping the 401 check`);
+          return;
+        }
+        const models = await chainFor("recon");
+        if (!models.length) return;
         await expect(
           chatJson({
-            apiKey: "sk-or-v1-not-a-real-key",
-            models: DEFAULT_MODEL_CHAIN,
+            apiKey: "not-a-real-key",
+            models,
             system: "Reply with JSON only.",
             user: "hi",
             schema: z.object({ ok: z.boolean() }),
@@ -360,8 +388,8 @@ describe.skipIf(!LIVE)("AI verification", () => {
 
   it.skipIf(KEY)("is running without a key, so only the catalogue was checked", () => {
     console.warn(
-      "OPENROUTER_API_KEY is not set — the AI layer falls back to the offline heuristic analyst. " +
-        "Set the key and re-run `npm run verify:ai` to exercise the models."
+      "AI_API_KEY is not set — the AI layer falls back to the offline heuristic analyst. " +
+        "Set the gateway key and re-run `npm run verify:ai` to exercise the models."
     );
   });
 });

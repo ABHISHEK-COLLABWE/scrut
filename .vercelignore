@@ -1,7 +1,7 @@
 # What a CLI deploy must never upload.
 #
 # `vercel deploy` reads THIS file, not .gitignore: without it the upload
-# contained the real .env (DATABASE_URL, OPENROUTER_API_KEY), .freebuff/ (a
+# contained the real .env (CONVEX_ADMIN_KEY, AI_API_KEY), .freebuff/ (a
 # Chrome profile and a 247 MB bundled Chrome for Testing app) and the local
 # build output — 1,826 files / 552 MB for an app whose source is ~140 files.
 # Git-based deploys are unaffected (they only see committed files).

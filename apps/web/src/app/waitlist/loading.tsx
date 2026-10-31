@@ -1,7 +1,7 @@
 /**
  * Instant navigation feedback for the waitlist page.
  *
- * Dynamic route (server render prisma + auth): a cold instance used to leave
+ * Dynamic route (server render + backend count): a cold instance used to leave
  * the click looking dead until the page streamed. Centered card skeleton to
  * match the page's first paint.
  */

@@ -5,7 +5,7 @@ import { config as loadEnv } from "dotenv";
 // Next loads env files from the app directory only, so the monorepo's shared
 // .env — the one `npm run models:doctor` and the README both point at — was
 // invisible to the server. The failure is silent by design: with no
-// OPENROUTER_API_KEY the analyst falls back to offline heuristics, the report
+// AI_API_KEY the analyst falls back to offline heuristics, the report
 // still renders, and /api/health is the only thing that admits the red team,
 // blue team and judge never ran.
 //

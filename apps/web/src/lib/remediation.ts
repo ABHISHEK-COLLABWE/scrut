@@ -12,7 +12,7 @@
  * every finding. No schema change, no extra query — one pass over two arrays.
  *
  * Deliberately structural types: this module is pure and unit-tested on its own,
- * so it must not pull in Prisma through `@/lib/scans`.
+ * so it must not pull in the data layer through `@/lib/scans`.
  */
 
 export interface ComparableFinding {

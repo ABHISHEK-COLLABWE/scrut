@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@vibesec/db";
+import { data } from "@vibesec/db";
 import { describeAnalystConfig } from "@vibesec/analyst";
 
 export const dynamic = "force-dynamic";
@@ -19,7 +19,10 @@ export const dynamic = "force-dynamic";
  */
 export async function GET() {
   const started = performance.now();
-  const dbOk = await prisma.$queryRaw`SELECT 1`.then(() => true).catch(() => false);
+  const dbOk = await data.health
+    .ping()
+    .then(() => true)
+    .catch(() => false);
   const dbMs = Math.round(performance.now() - started);
   return NextResponse.json(
     {

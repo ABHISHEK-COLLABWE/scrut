@@ -2,141 +2,124 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 
 /**
- * The database contract the product spec fixes: a per-account `Workspace`
- * table and a display `name` on the `User` mirror. These assertions pin the
- * schema file itself; applying it (Supabase) is `npm run db:push` +
- * `npm run db:harden` at deploy time. The hardening script's verification
- * list is pinned here too, so a future table cannot quietly skip its
- * RLS-enable line.
+ * The backend contract the product spec fixes. These assertions pin the Convex
+ * schema itself — the single definition the deployment enforces — so a field
+ * or index cannot quietly disappear from the shape every route and pipeline
+ * write depends on.
  */
 
-const schema = readFileSync(
-  new URL("../packages/db/prisma/schema.prisma", import.meta.url),
-  "utf8"
-);
-const hardening = readFileSync(
-  new URL("../packages/db/sql/supabase-hardening.sql", import.meta.url),
-  "utf8"
-);
-const auth = readFileSync(
-  new URL("../apps/web/src/lib/auth.ts", import.meta.url),
-  "utf8"
-);
-const hardenScript = readFileSync(
-  new URL("../scripts/harden-db.mjs", import.meta.url),
-  "utf8"
-);
+const schema = readFileSync(new URL("../convex/schema.ts", import.meta.url), "utf8");
+const auth = readFileSync(new URL("../apps/web/src/lib/auth.ts", import.meta.url), "utf8");
 
 /** Collapse runs of whitespace so assertions survive re-alignment. */
 const flat = (s: string) => s.replace(/\s+/g, " ");
 
-function modelBody(name: string): string {
-  const m = schema.match(new RegExp(`model ${name} \\{([\\s\\S]*?)\\n\\}`));
-  if (!m) throw new Error(`model ${name} not found in schema.prisma`);
+function tableBody(name: string): string {
+  const m = schema.match(new RegExp(`${name}: defineTable\\(\\{([\\s\\S]*?)\\n  \\}\\)`));
+  if (!m) throw new Error(`table ${name} not found in convex/schema.ts`);
   return m[1];
 }
 
-describe("db schema: Workspace", () => {
-  const ws = flat(modelBody("Workspace"));
+describe("convex schema: workspaces", () => {
+  const ws = flat(tableBody("workspaces"));
 
   it("carries the spec'd columns", () => {
-    expect(ws).toContain("id String @id @default(cuid())");
-    expect(ws).toContain("title String");
-    expect(ws).toContain("userId String");
+    expect(ws).toContain("id: v.string()");
+    expect(ws).toContain("title: v.string()");
+    expect(ws).toContain("userId: v.string()");
     // "message if needed" — optional payloads, not required writes.
-    expect(ws).toContain("message Json?");
-    expect(ws).toContain("fileData Json?");
-    expect(ws).toContain("createdAt DateTime @default(now())");
-    expect(ws).toContain("updatedAt DateTime @updatedAt");
+    expect(ws).toContain("message: v.optional(v.record(v.string(), v.any()))");
+    expect(ws).toContain("fileData: v.optional(v.record(v.string(), v.any()))");
+    expect(ws).toContain("createdAt: v.number()");
+    expect(ws).toContain("updatedAt: v.number()");
   });
 
-  it("scopes ownership through the User mirror, cascade on account deletion", () => {
-    // The same join seam as Scan.ownerId (User.clerkId) so access checks stay
-    // one `where` away — and a deleted account cannot leave its workspace
-    // holding someone else's files.
-    expect(ws).toContain(
-      "user User @relation(fields: [userId], references: [clerkId], onDelete: Cascade)"
-    );
-    expect(ws).toContain("@@index([userId])");
-  });
-
-  it("has the relation's back side on User", () => {
-    // Prisma refuses to generate a one-sided relation; both sides existing is
-    // part of the contract.
-    expect(flat(modelBody("User"))).toContain("workspaces Workspace[]");
+  it("scopes ownership through the User mirror", () => {
+    // Same join seam as scans.ownerId (users.clerkId), so access checks stay
+    // one index read away.
+    expect(schema).toContain('.index("by_user", ["userId"])');
   });
 });
 
-describe("db schema: ScanChunk", () => {
-  const chunk = flat(modelBody("ScanChunk"));
+describe("convex schema: scan_chunks", () => {
+  const chunk = flat(tableBody("scan_chunks"));
 
-  it("carries one slice of a chunked upload, keyed by scan + position", () => {
-    // The row-per-slice shape that makes big uploads fast: one small INSERT
-    // per chunk instead of concatenating the whole archive on every call.
-    expect(chunk).toContain("id String @id @default(cuid())");
-    expect(chunk).toContain("scanId String");
-    expect(chunk).toContain("seq Int");
-    expect(chunk).toContain("bytes Bytes");
-    expect(chunk).toContain("createdAt DateTime @default(now())");
+  it("keeps the slice bytes in storage, not the document", () => {
+    // A document field caps at ~1 MiB while the transport slices at 3.5 MiB,
+    // so the payload is a storage object and the row is bookkeeping only.
+    expect(chunk).toContain('storageId: v.id("_storage")');
+    expect(chunk).toContain("size: v.number()");
+    expect(chunk).toContain("seq: v.number()");
+    expect(chunk).not.toContain("bytes: v");
   });
 
-  it("is cascade-deleted with its scan and unique per position", () => {
-    // The scan row owns the slices: rejecting/deleting an upload must sweep
-    // its half-transferred megabytes with it, and the (scanId, seq) pair is
-    // what turns a re-delivered chunk into a no-op rather than corruption.
-    expect(chunk).toContain(
-      "scan Scan @relation(fields: [scanId], references: [id], onDelete: Cascade)"
-    );
-    expect(chunk).toContain("@@unique([scanId, seq])");
-  });
-
-  it("has the back side on Scan", () => {
-    expect(flat(modelBody("Scan"))).toContain("chunks ScanChunk[]");
+  it("is keyed by scan + position", () => {
+    // (scanId, seq) is what turns a re-delivered chunk into a no-op and what
+    // finalize reads in order; there is no database uniqueness in Convex, so
+    // the index plus a lookup inside one mutation is the whole guard.
+    expect(chunk).toContain("scanId: v.string()");
+    expect(schema).toContain('.index("by_scan_seq", ["scanId", "seq"])');
   });
 });
 
-describe("db schema: User", () => {
-  const user = flat(modelBody("User"));
+describe("convex schema: users", () => {
+  const user = flat(tableBody("users"));
 
-  it("adds the display name column", () => {
-    expect(user).toContain("name String?");
+  it("adds the display name field", () => {
+    expect(user).toContain("name: v.optional(v.string())");
   });
 
-  it("still carries the billing columns the spec did not remove", () => {
-    // The spec lists the profile subset; dropping Dodo's state here would
-    // strand every Pro account's entitlement.
-    expect(user).toContain('plan String @default("free")');
-    expect(user).toContain("planStatus String");
-    expect(user).toContain("planRenewsAt DateTime?");
-    expect(user).toContain("dodoCustomerId String?");
-    expect(user).toContain("clerkId String @unique");
+  it("still carries the billing state the spec did not remove", () => {
+    // Dropping Dodo's state here would strand every Pro account.
+    expect(user).toContain("plan: v.string()");
+    expect(user).toContain("planStatus: v.string()");
+    expect(user).toContain("planRenewsAt: v.optional(v.number())");
+    expect(user).toContain("planEventAt: v.optional(v.number())");
+    expect(user).toContain("dodoCustomerId: v.optional(v.string())");
+    expect(user).toContain("clerkId: v.string()");
+  });
+
+  it("makes the lookup keys indexes", () => {
+    // "Unique" lives in one serializable mutation (index read → .unique() →
+    // conditional write); the indexes are what keep those reads cheap.
+    expect(schema).toContain('.index("by_clerk", ["clerkId"])');
+    expect(schema).toContain('.index("by_email", ["email"])');
+    expect(schema).toContain('.index("by_dodo_customer", ["dodoCustomerId"])');
   });
 });
 
-describe("db hardening: Workspace is not reachable through the Data API", () => {
-  it("is RLS-enabled like every other table", () => {
-    const tables = [
-      "User",
-      "Scan",
-      "Finding",
-      "ScanEvent",
-      "WaitlistEntry",
-      "Workspace",
-      "ScanChunk",
-    ];
-    for (const t of tables) {
-      expect(hardening).toContain(`alter table "${t}" enable row level security;`);
+describe("convex schema: scans and findings", () => {
+  it("points the archive at storage instead of an inline column", () => {
+    const scan = flat(tableBody("scans"));
+    expect(scan).toContain('archiveStorageId: v.optional(v.id("_storage"))');
+    expect(scan).not.toContain("archive: v.bytes");
+  });
+
+  it("keeps the ownership and id lookups indexed", () => {
+    expect(schema).toContain('.index("by_owner_created", ["ownerId", "createdAt"])');
+    expect(schema).toContain('.index("by_legacy_id", ["id"])');
+  });
+
+  it("carries the finding fields every report row renders", () => {
+    const finding = flat(tableBody("findings"));
+    for (const field of [
+      "whatIsWrong",
+      "whyItMatters",
+      "howToFix",
+      "attackType",
+      "cwe",
+      "confidence",
+      "reasoning",
+      "exploitPath",
+      "remediation",
+      "models",
+      "corroboration",
+      "disputed",
+      "dedupeKey",
+    ]) {
+      expect(finding).toContain(field + ":");
     }
-    expect(flat(hardening)).toContain(
-      "array['User', 'Scan', 'Finding', 'ScanEvent', 'WaitlistEntry', 'Workspace', 'ScanChunk']"
-    );
-  });
-
-  it("is in the harden script's verification list", () => {
-    // pg_class in-list (postgres literals, appended) + the expected list (JS
-    // literals, alphabetized) — both must carry every table.
-    expect(flat(hardenScript)).toContain("'WaitlistEntry', 'Workspace', 'ScanChunk')");
-    expect(flat(hardenScript)).toContain('"Scan", "ScanChunk", "ScanEvent"');
+    expect(schema).toContain('.index("by_scan_dedupe", ["scanId", "dedupeKey"])');
   });
 });
 

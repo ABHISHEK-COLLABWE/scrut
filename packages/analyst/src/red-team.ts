@@ -22,7 +22,7 @@
  */
 import { RedTeamOutputSchema, type AttackPath } from "@vibesec/core";
 import type { AnalystEvent } from "./interface.js";
-import { chatJson } from "./openrouter.js";
+import { chatJson } from "./provider.js";
 import { diversifyByFamily, panelSize, resolveModelPool, runPanel } from "./models.js";
 import { mergeAttackPaths, type CorroboratedPath } from "./consensus.js";
 import { RT_SYSTEM } from "./prompts.js";
@@ -31,14 +31,14 @@ import { RT_SYSTEM } from "./prompts.js";
  * Which models form the panel.
  *
  * An explicit env list wins and is treated as the panel itself, so
- * `OPENROUTER_MODEL_RT=a,b,c` means "these three, answering independently".
+ * `AI_MODEL_RT=a,b,c` means "these three, answering independently".
  * Otherwise the panel is drawn from the discovered free pool, ranked by measured
  * coding ability, truncated to PANEL_SIZE.
  */
 export async function resolveRedTeamPanel(
   opts: { size?: number; signal?: AbortSignal } = {}
 ): Promise<string[]> {
-  const explicit = process.env.OPENROUTER_MODEL_RT?.trim() || process.env.OPENROUTER_MODEL?.trim();
+  const explicit = process.env.AI_MODEL_RT?.trim() || process.env.AI_MODEL?.trim();
   if (explicit) {
     return explicit
       .split(",")

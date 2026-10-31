@@ -1,0 +1,632 @@
+import { ConvexHttpClient } from "convex/browser";
+import type { FunctionReference } from "convex/server";
+import type { Doc, Id } from "../../../../convex/_generated/dataModel.js";
+import { internal } from "../../../../convex/_generated/api.js";
+
+/**
+ * The Convex data layer.
+ *
+ * Every call is an internal Convex function reached with the deployment's admin
+ * key — server-to-server only, never from a browser. Nothing here is a public
+ * query or mutation, so knowing the deployment URL is not enough to read or
+ * write anyone's data.
+ *
+ * Dates: Convex stores ms-epoch numbers; the app's interfaces still speak Date
+ * because the report UI calls `getTime()` on them. Conversion happens here,
+ * once, at the seam.
+ */
+
+export interface UserRow {
+  id: string;
+  clerkId: string;
+  email: string;
+  firstName: string | null;
+  lastName: string | null;
+  name: string | null;
+  imageUrl: string | null;
+  role: string;
+  plan: string;
+  planStatus: string;
+  planRenewsAt: Date | null;
+  planEventAt: Date | null;
+  dodoCustomerId: string | null;
+  dodoSubscriptionId: string | null;
+  emailVerifiedAt: Date | null;
+  createdAt: Date;
+}
+
+export interface ScanRow {
+  id: string;
+  ownerId: string;
+  status: string;
+  sourceName: string;
+  sourceKind: string;
+  archiveKey: string | null;
+  archiveStorageId: string | null;
+  archiveBytes: number | null;
+  riskScore: number | null;
+  verdictSummary: string | null;
+  stats: unknown;
+  error: string | null;
+  startedAt: Date | null;
+  finishedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface FindingRow {
+  id: string;
+  scanId: string;
+  severity: string;
+  title: string;
+  whatIsWrong: string | null;
+  whyItMatters: string | null;
+  howToFix: string | null;
+  attackType: string | null;
+  cwe: string | null;
+  path: string | null;
+  lines: string | null;
+  source: string;
+  confidence: number | null;
+  reasoning: string | null;
+  exploitPath: string | null;
+  remediation: string | null;
+  dedupeKey: string;
+  models: string[];
+  corroboration: number | null;
+  disputed: boolean;
+  disputeReason: string | null;
+}
+
+export interface EventRow {
+  id: string;
+  scanId: string;
+  ts: Date;
+  agent: string;
+  level: string;
+  message: string;
+  meta: unknown;
+}
+
+export interface ScanWithChildren {
+  scan: ScanRow;
+  findings: FindingRow[];
+  events: EventRow[];
+}
+
+const ms = (n: number | undefined | null): Date | null => (n == null ? null : new Date(n));
+const msOrNow = (n: number) => new Date(n);
+
+function toUser(doc: Doc<"users">): UserRow {
+  return {
+    id: doc.id,
+    clerkId: doc.clerkId,
+    email: doc.email,
+    firstName: doc.firstName ?? null,
+    lastName: doc.lastName ?? null,
+    name: doc.name ?? null,
+    imageUrl: doc.imageUrl ?? null,
+    role: doc.role,
+    plan: doc.plan,
+    planStatus: doc.planStatus,
+    planRenewsAt: ms(doc.planRenewsAt),
+    planEventAt: ms(doc.planEventAt),
+    dodoCustomerId: doc.dodoCustomerId ?? null,
+    dodoSubscriptionId: doc.dodoSubscriptionId ?? null,
+    emailVerifiedAt: ms(doc.emailVerifiedAt),
+    createdAt: msOrNow(doc.createdAt),
+  };
+}
+
+export function toScan(doc: Doc<"scans">): ScanRow {
+  return {
+    id: doc.id,
+    ownerId: doc.ownerId,
+    status: doc.status,
+    sourceName: doc.sourceName,
+    sourceKind: doc.sourceKind,
+    archiveKey: doc.archiveKey ?? null,
+    archiveStorageId: doc.archiveStorageId ?? null,
+    archiveBytes: doc.archiveBytes ?? null,
+    riskScore: doc.riskScore ?? null,
+    verdictSummary: doc.verdictSummary ?? null,
+    stats: doc.stats ?? null,
+    error: doc.error ?? null,
+    startedAt: ms(doc.startedAt),
+    finishedAt: ms(doc.finishedAt),
+    createdAt: msOrNow(doc.createdAt),
+    updatedAt: msOrNow(doc.updatedAt),
+  };
+}
+
+export function toFinding(doc: Doc<"findings">): FindingRow {
+  return {
+    id: doc.id,
+    scanId: doc.scanId,
+    severity: doc.severity,
+    title: doc.title,
+    whatIsWrong: doc.whatIsWrong ?? null,
+    whyItMatters: doc.whyItMatters ?? null,
+    howToFix: doc.howToFix ?? null,
+    attackType: doc.attackType ?? null,
+    cwe: doc.cwe ?? null,
+    path: doc.path ?? null,
+    lines: doc.lines ?? null,
+    source: doc.source,
+    confidence: doc.confidence ?? null,
+    reasoning: doc.reasoning ?? null,
+    exploitPath: doc.exploitPath ?? null,
+    remediation: doc.remediation ?? null,
+    dedupeKey: doc.dedupeKey,
+    models: doc.models,
+    corroboration: doc.corroboration ?? null,
+    disputed: doc.disputed,
+    disputeReason: doc.disputeReason ?? null,
+  };
+}
+
+export function toEvent(doc: Doc<"scan_events">): EventRow {
+  return {
+    id: doc.id,
+    scanId: doc.scanId,
+    ts: msOrNow(doc.ts),
+    agent: doc.agent,
+    level: doc.level,
+    message: doc.message,
+    meta: doc.meta ?? null,
+  };
+}
+
+function adminClient(): ConvexHttpClient {
+  const url = process.env.CONVEX_URL ?? process.env.NEXT_PUBLIC_CONVEX_URL;
+  const key = process.env.CONVEX_ADMIN_KEY;
+  if (!url) {
+    throw new Error("CONVEX_URL is not set — cannot reach the Convex backend.");
+  }
+  if (!key) {
+    throw new Error("CONVEX_ADMIN_KEY is not set — server-side Convex calls require it.");
+  }
+  const client = new ConvexHttpClient(url);
+  // setAdminAuth is runtime-public but @internal in the 1.49 typings.
+  (client as unknown as { setAdminAuth(token: string): void }).setAdminAuth(key);
+  return client;
+}
+
+const globalForConvex = globalThis as unknown as { convex?: ConvexHttpClient };
+
+function db(): ConvexHttpClient {
+  if (!globalForConvex.convex) globalForConvex.convex = adminClient();
+  return globalForConvex.convex;
+}
+
+type InternalQuery = FunctionReference<"query", "internal", any, any>;
+type InternalMutation = FunctionReference<"mutation", "internal", any, any>;
+
+/**
+ * ConvexHttpClient's typings accept public references only. Every function the
+ * app calls is internal — the same wire call, authorized by the deploy key
+ * instead of a browser session — so the visibility is erased here, once.
+ */
+function q<F extends InternalQuery>(fn: F, args: F["_args"]): Promise<F["_returnType"]> {
+  return db().query(fn as unknown as FunctionReference<"query">, args) as Promise<
+    F["_returnType"]
+  >;
+}
+
+function m<F extends InternalMutation>(
+  fn: F,
+  args: F["_args"],
+  options?: { skipQueue?: boolean }
+): Promise<F["_returnType"]> {
+  return db().mutation(
+    fn as unknown as FunctionReference<"mutation">,
+    args,
+    options as never
+  ) as Promise<F["_returnType"]>;
+}
+
+/** One-shot upload to Convex storage; returns the storage id. */
+async function put(bytes: Uint8Array, contentType = "application/zip"): Promise<string> {
+  const url = await m(internal.functions.chunks.uploadUrl, {});
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "content-type": contentType },
+    body: new Blob([bytes as unknown as ArrayBuffer], { type: contentType }),
+  });
+  if (!res.ok) throw new Error(`Convex storage upload failed (${res.status})`);
+  const json = (await res.json()) as { storageId?: string };
+  if (!json.storageId) throw new Error("Convex storage returned no storageId");
+  return json.storageId;
+}
+
+export const data = {
+  users: {
+    async getByClerk(clerkId: string): Promise<UserRow | null> {
+      const doc = await q(internal.functions.users.getByClerk, { clerkId });
+      return doc ? toUser(doc) : null;
+    },
+    async getByCustomer(customerId: string): Promise<UserRow | null> {
+      const doc = await q(internal.functions.users.getByCustomer, { customerId });
+      return doc ? toUser(doc) : null;
+    },
+    async getBySubscription(subscriptionId: string): Promise<UserRow | null> {
+      const doc = await q(internal.functions.users.getBySubscription, {
+        subscriptionId,
+      });
+      return doc ? toUser(doc) : null;
+    },
+    async ensure(input: {
+      clerkId: string;
+      email: string;
+      firstName?: string | null;
+      lastName?: string | null;
+      name?: string | null;
+      imageUrl?: string | null;
+      emailVerifiedAt?: Date | null;
+    }): Promise<string> {
+      return m(internal.functions.users.ensureUser, {
+        clerkId: input.clerkId,
+        email: input.email,
+        firstName: input.firstName ?? undefined,
+        lastName: input.lastName ?? undefined,
+        name: input.name ?? undefined,
+        imageUrl: input.imageUrl ?? undefined,
+        emailVerifiedAt: input.emailVerifiedAt?.getTime(),
+      });
+    },
+    async claimCustomer(clerkId: string, customerId: string): Promise<string | null> {
+      const res = await m(internal.functions.users.claimCustomer, {
+        clerkId,
+        customerId,
+      });
+      return res.linked;
+    },
+    async clearCustomer(clerkId: string, customerId: string): Promise<boolean> {
+      const res = await m(internal.functions.users.clearCustomer, {
+        clerkId,
+        customerId,
+      });
+      return res.cleared;
+    },
+    async applyPlan(input: {
+      clerkId: string;
+      plan: string;
+      planStatus: string;
+      planRenewsAt?: Date | null;
+      planEventAt?: Date | null;
+      dodoCustomerId?: string | null;
+      dodoSubscriptionId?: string | null;
+    }): Promise<"applied" | "stale" | "missing"> {
+      return m(internal.functions.users.applyPlan, {
+        clerkId: input.clerkId,
+        plan: input.plan,
+        planStatus: input.planStatus,
+        planRenewsAt: input.planRenewsAt?.getTime(),
+        planEventAt: input.planEventAt?.getTime(),
+        dodoCustomerId: input.dodoCustomerId ?? undefined,
+        dodoSubscriptionId: input.dodoSubscriptionId ?? undefined,
+      });
+    },
+  },
+
+  scans: {
+    async create(input: {
+      ownerId: string;
+      sourceName: string;
+      sourceKind: string;
+      status?: string;
+      archiveKey?: string | null;
+      archiveStorageId?: string | null;
+      archiveBytes?: number | null;
+    }): Promise<ScanRow> {
+      const res = await m(internal.functions.scans.create, {
+        ownerId: input.ownerId,
+        sourceName: input.sourceName,
+        sourceKind: input.sourceKind,
+        status: input.status ?? "queued",
+        archiveKey: input.archiveKey ?? undefined,
+        archiveStorageId: (input.archiveStorageId ?? undefined) as
+          | Id<"_storage">
+          | undefined,
+        archiveBytes: input.archiveBytes ?? undefined,
+      });
+      const now = new Date();
+      return {
+        id: res.id,
+        ownerId: input.ownerId,
+        status: input.status ?? "queued",
+        sourceName: input.sourceName,
+        sourceKind: input.sourceKind,
+        archiveKey: input.archiveKey ?? null,
+        archiveStorageId: input.archiveStorageId ?? null,
+        archiveBytes: input.archiveBytes ?? null,
+        riskScore: null,
+        verdictSummary: null,
+        stats: null,
+        error: null,
+        startedAt: null,
+        finishedAt: null,
+        createdAt: now,
+        updatedAt: now,
+      };
+    },
+    async get(id: string): Promise<ScanRow | null> {
+      const doc = await q(internal.functions.scans.get, { id });
+      return doc ? toScan(doc) : null;
+    },
+    async getWithChildren(id: string): Promise<ScanWithChildren | null> {
+      const res = await q(internal.functions.scans.getWithChildren, { id });
+      if (!res) return null;
+      return {
+        scan: toScan(res.scan),
+        findings: res.findings.map(toFinding),
+        events: res.events.map(toEvent),
+      };
+    },
+    async list(ownerId: string, limit = 100): Promise<ScanRow[]> {
+      const rows = await q(internal.functions.scans.listByOwner, {
+        ownerId,
+        limit,
+      });
+      return rows.map(toScan);
+    },
+    async listWithChildren(ownerId: string, limit = 100): Promise<ScanWithChildren[]> {
+      const rows = await q(internal.functions.scans.listByOwnerWithChildren, {
+        ownerId,
+        limit,
+      });
+      return rows.map(
+        (r: {
+          scan: Doc<"scans">;
+          findings: Doc<"findings">[];
+          events: Doc<"scan_events">[];
+        }) => ({
+          scan: toScan(r.scan),
+          findings: r.findings.map(toFinding),
+          events: r.events.map(toEvent),
+        })
+      );
+    },
+    async countCompleted(ownerId: string, since?: Date): Promise<number> {
+      return q(internal.functions.scans.countCompleted, {
+        ownerId,
+        since: since?.getTime(),
+      });
+    },
+    async countByStatus(status: string): Promise<number> {
+      return q(internal.functions.scans.countByStatus, { status });
+    },
+    async oldestUpdatedAt(status: string): Promise<Date | null> {
+      const n = await q(internal.functions.scans.oldestUpdatedAt, { status });
+      return ms(n);
+    },
+    async findUploading(ownerId: string): Promise<ScanRow | null> {
+      const doc = await q(internal.functions.scans.findUploadingByOwner, {
+        ownerId,
+      });
+      return doc ? toScan(doc) : null;
+    },
+    async findStale(statuses: string[], before: Date, limit = 200): Promise<ScanRow[]> {
+      const rows = await q(internal.functions.scans.findStale, {
+        statuses,
+        updatedBefore: before.getTime(),
+        limit,
+      });
+      return rows.map(toScan);
+    },
+    /** Download URL for the scan's stored archive; null when it has none. */
+    async archiveUrl(id: string): Promise<string | null> {
+      return q(internal.functions.scans.archiveUrl, { id });
+    },
+    /** Delete the stored archive (blob and pointers) after a terminal run. */
+    async clearArchive(id: string): Promise<boolean> {
+      return m(internal.functions.scans.clearArchive, { id });
+    },
+    async updateStatus(
+      id: string,
+      patch: {
+        status?: string;
+        error?: string | null;
+        riskScore?: number | null;
+        verdictSummary?: string | null;
+        stats?: Record<string, unknown>;
+        startedAt?: Date | null;
+        finishedAt?: Date | null;
+        archiveKey?: string | null;
+        archiveStorageId?: string | null;
+        archiveBytes?: number;
+      }
+    ): Promise<boolean> {
+      return m(internal.functions.scans.updateStatus, {
+        id,
+        ...(patch.status !== undefined ? { status: patch.status } : {}),
+        ...(patch.error !== undefined ? { error: patch.error } : {}),
+        ...(patch.riskScore !== undefined ? { riskScore: patch.riskScore } : {}),
+        ...(patch.verdictSummary !== undefined
+          ? { verdictSummary: patch.verdictSummary }
+          : {}),
+        ...(patch.stats !== undefined ? { stats: patch.stats } : {}),
+        ...(patch.startedAt !== undefined ? { startedAt: patch.startedAt?.getTime() ?? null } : {}),
+        ...(patch.finishedAt !== undefined
+          ? { finishedAt: patch.finishedAt?.getTime() ?? null }
+          : {}),
+        ...(patch.archiveKey !== undefined ? { archiveKey: patch.archiveKey } : {}),
+        ...(patch.archiveStorageId !== undefined
+          ? { archiveStorageId: (patch.archiveStorageId as Id<"_storage"> | null) }
+          : {}),
+        ...(patch.archiveBytes !== undefined ? { archiveBytes: patch.archiveBytes } : {}),
+      });
+    },
+    async deleteTerminal(ids: string[], ownerId: string): Promise<string[]> {
+      if (!ids.length) return [];
+      return m(internal.functions.scans.deleteTerminal, { ids, ownerId });
+    },
+    async deleteOne(
+      id: string,
+      ownerId?: string
+    ): Promise<{ ok: boolean; reason: string; archiveKey?: string | null }> {
+      return m(internal.functions.scans.deleteOne, { id, ownerId });
+    },
+    async failStale(ids: string[], error: string): Promise<number> {
+      if (!ids.length) return 0;
+      return m(internal.functions.scans.failStale, { ids, error });
+    },
+    async deleteManyStale(ids: string[], expectedStatus: string): Promise<number> {
+      if (!ids.length) return 0;
+      return m(internal.functions.scans.deleteManyStale, {
+        ids,
+        expectedStatus,
+      });
+    },
+  },
+
+  chunks: {
+    put,
+    async add(input: {
+      scanId: string;
+      seq: number;
+      storageId: string;
+      size: number;
+    }): Promise<boolean> {
+      const res = await m(
+        internal.functions.chunks.add,
+        {
+          scanId: input.scanId,
+          seq: input.seq,
+          storageId: input.storageId as Id<"_storage">,
+          size: input.size,
+        },
+        { skipQueue: true }
+      );
+      return res.duplicate;
+    },
+    async list(scanId: string) {
+      return q(internal.functions.chunks.list, { scanId });
+    },
+    async listWithUrls(scanId: string) {
+      return q(internal.functions.chunks.listWithUrls, { scanId });
+    },
+    async finalize(scanId: string, archiveBytes: number) {
+      return m(internal.functions.chunks.finalize, { scanId, archiveBytes });
+    },
+    async removeByScan(scanId: string): Promise<number> {
+      return m(internal.functions.chunks.removeByScan, { scanId });
+    },
+  },
+
+  findings: {
+    async replaceAll(
+      scanId: string,
+      findings: Array<{
+        severity: string;
+        title: string;
+        whatIsWrong?: string | null;
+        whyItMatters?: string | null;
+        howToFix?: string | null;
+        attackType?: string | null;
+        cwe?: string | null;
+        path?: string | null;
+        lines?: string | null;
+        source: string;
+        confidence?: number | null;
+        reasoning?: string | null;
+        exploitPath?: string | null;
+        remediation?: string | null;
+        dedupeKey: string;
+        models: string[];
+        corroboration?: number | null;
+      }>
+    ): Promise<number> {
+      return m(internal.functions.findings.replaceAll, {
+        scanId,
+        findings: findings.map((f) => ({
+          severity: f.severity,
+          title: f.title,
+          whatIsWrong: f.whatIsWrong ?? undefined,
+          whyItMatters: f.whyItMatters ?? undefined,
+          howToFix: f.howToFix ?? undefined,
+          attackType: f.attackType ?? undefined,
+          cwe: f.cwe ?? undefined,
+          path: f.path ?? undefined,
+          lines: f.lines ?? undefined,
+          source: f.source,
+          confidence: f.confidence ?? undefined,
+          reasoning: f.reasoning ?? undefined,
+          exploitPath: f.exploitPath ?? undefined,
+          remediation: f.remediation ?? undefined,
+          dedupeKey: f.dedupeKey,
+          models: f.models,
+          corroboration: f.corroboration ?? undefined,
+        })),
+      });
+    },
+    async get(id: string): Promise<FindingRow | null> {
+      const doc = await q(internal.functions.findings.getById, { id });
+      return doc ? toFinding(doc) : null;
+    },
+    async deleteOne(findingId: string, ownerId: string): Promise<boolean> {
+      return m(internal.functions.findings.deleteOne, { findingId, ownerId });
+    },
+    async deleteAllForOwner(ownerId: string): Promise<number> {
+      return m(internal.functions.findings.deleteAllForOwner, { ownerId });
+    },
+    async dispute(findingId: string, ownerId: string, reason: string): Promise<boolean> {
+      return m(internal.functions.findings.dispute, {
+        findingId,
+        ownerId,
+        reason,
+      });
+    },
+  },
+
+  events: {
+    async emit(
+      scanId: string,
+      agent: string,
+      level: string,
+      message: string,
+      meta?: Record<string, unknown>
+    ): Promise<boolean> {
+      return m(internal.functions.events.emit, {
+        scanId,
+        agent,
+        level,
+        message,
+        meta,
+      });
+    },
+    async listByScan(scanId: string): Promise<EventRow[]> {
+      const rows = await q(internal.functions.events.listByScan, { scanId });
+      return rows.map(toEvent);
+    },
+    async listAfter(scanId: string, after: Date): Promise<EventRow[]> {
+      const rows = await q(internal.functions.events.listAfter, {
+        scanId,
+        afterTs: after.getTime(),
+      });
+      return rows.map(toEvent);
+    },
+    async pruneOlderThan(cutoff: Date): Promise<number> {
+      return m(internal.functions.events.pruneOlderThan, {
+        cutoff: cutoff.getTime(),
+      });
+    },
+  },
+
+  waitlist: {
+    async upsert(email: string, source: string) {
+      return m(internal.functions.waitlist.upsert, { email, source });
+    },
+    async count(): Promise<number> {
+      return q(internal.functions.waitlist.countAll, {});
+    },
+  },
+
+  health: {
+    async ping() {
+      return q(internal.functions.health.ping, {});
+    },
+  },
+};
+
+export type DataLayer = typeof data;

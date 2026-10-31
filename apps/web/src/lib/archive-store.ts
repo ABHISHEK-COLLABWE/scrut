@@ -11,18 +11,17 @@ import {
  *
  * The archive is the visitor's source code, and it is only needed from upload
  * until the pipeline has extracted it — the pipeline clears it in `finally`.
- * Keeping those megabytes on the scan row costs a Postgres TOAST write and a
- * WAL record per upload, and it is the single worst write amplifier in the app.
- * Object storage takes that traffic out of the database entirely.
+ * Object storage takes those megabytes out of the backend's write path
+ * entirely; without a bucket they go to Convex storage, one slice at a time.
  *
  * Config is one bucket plus credentials:
  *
  *   ARCHIVE_S3_BUCKET, ARCHIVE_S3_REGION,
  *   ARCHIVE_S3_ACCESS_KEY_ID, ARCHIVE_S3_SECRET_ACCESS_KEY,
- *   ARCHIVE_S3_ENDPOINT (optional: R2, MinIO, Supabase Storage S3 gateway)
+ *   ARCHIVE_S3_ENDPOINT (optional: R2, MinIO, any S3-compatible gateway)
  *
- * Without a bucket the store stays on the row, so local dev and a deployment
- * that has not been provisioned yet keep working exactly as before.
+ * Without a bucket the store uses Convex storage, so local dev and a
+ * deployment that has not been provisioned yet keep working exactly as before.
  */
 
 export type ArchiveBackend = "s3" | "db";
@@ -76,7 +75,7 @@ function s3(): S3Client {
   if (!storeConfig) throw new Error("archive store is not configured");
   client ??= new S3Client({
     region: storeConfig.region,
-    // MinIO and the Supabase S3 gateway only speak path-style addressing.
+    // MinIO and most S3-compatible gateways only speak path-style addressing.
     ...(storeConfig.endpoint
       ? { endpoint: storeConfig.endpoint, forcePathStyle: true }
       : {}),
@@ -105,7 +104,11 @@ export async function putArchive(key: string, body: Uint8Array): Promise<void> {
         Body: body,
         ContentType: "application/zip",
         ContentLength: body.byteLength,
-      })
+      }),
+      // The object store used to be the one unbounded wait in the intel path:
+      // a hung endpoint strands a scan in "running" with nobody to flip it.
+      // Every call carries a hard ceiling now.
+      { abortSignal: AbortSignal.timeout(30_000) }
     );
   } catch (err) {
     throw new ArchiveStoreError("Could not store the uploaded archive.", { cause: err });
@@ -116,7 +119,8 @@ export async function putArchive(key: string, body: Uint8Array): Promise<void> {
 export async function getArchive(key: string): Promise<Uint8Array> {
   try {
     const res = await s3().send(
-      new GetObjectCommand({ Bucket: storeConfig!.bucket, Key: key })
+      new GetObjectCommand({ Bucket: storeConfig!.bucket, Key: key }),
+      { abortSignal: AbortSignal.timeout(30_000) }
     );
     if (!res.Body) throw new Error("empty object body");
     return await res.Body.transformToByteArray();

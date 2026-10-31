@@ -1,32 +1,40 @@
 /**
- * Discovers OpenRouter's free models from the live catalogue.
+ * Discovers the models the configured provider advertises.
  *
- * Why this exists rather than a hand-written list: a hardcoded model id is a
- * time bomb. This project already shipped one — `google/gemini-2.0-flash-001` —
- * that OpenRouter retired, and because the analyst runs inside the scan's try
- * block, adding an API key would have failed every scan.
+ * Why this exists rather than a hand-written list: hosted catalogues add and
+ * retire ids without notice, so a hardcoded model id is a time bomb. This
+ * project already shipped one — `google/gemini-2.0-flash-001` — that was
+ * retired, and because the analyst runs inside the scan's try block, adding a
+ * key would have failed every scan.
  *
- * The catalogue also carries far better signals than a human picking favourites:
- *   - `benchmarks.artificial_analysis.coding_index` — a measured coding score,
- *     so the pool is ordered by ability instead of guesswork
- *   - `architecture.output_modalities` — filters out audio/image models that
- *     cannot answer a JSON role prompt at all
- *   - `expiration_date` — the catalogue telling us a model is about to vanish
- *   - `supported_parameters` — whether structured/JSON output is available
+ * The roster is OpenAI-shaped: ids are dependable, but pricing, modality and
+ * benchmark metadata may be absent. The rules below therefore use only what a
+ * listing actually carries:
+ *   - `pricing` is enforced when present, unless MODEL_ALLOW_PRICED is set —
+ *     some providers (Groq) publish per-token prices for every model while the
+ *     free tier gates on quota, not on price, so rejecting priced rows would
+ *     empty the pool
+ *   - `supported_parameters` is enforced when present (JSON output)
+ *   - `context_length` is enforced when present
+ *   - `benchmarks...coding_index` ranks when present
  *
  * Cached per process for an hour. Any failure degrades to DEFAULT_MODEL_CHAIN,
- * so a catalogue outage can never take scanning down.
+ * so a gateway outage can never take scanning down.
  */
-import { DEFAULT_MODEL_CHAIN, type ModelListing } from "./openrouter.js";
+import {
+  DEFAULT_MODEL_CHAIN,
+  providerApiKey,
+  providerBaseUrl,
+  type ModelListing,
+} from "./provider.js";
 
-const CATALOGUE_URL = "https://openrouter.ai/api/v1/models";
 const CACHE_TTL_MS = 60 * 60 * 1000;
 
 export interface ModelInfo {
   id: string;
   name: string;
   contextLength: number;
-  /** Measured coding ability, when the catalogue has it. Higher is better. */
+  /** Measured coding ability, when the roster has it. Higher is better. */
   codingIndex: number | null;
   intelligenceIndex: number | null;
   structured: boolean;
@@ -47,21 +55,63 @@ export function clearModelCache(): void {
 
 const ZERO = new Set(["0", "0.0", "0.000000", ""]);
 
-/** True when both prompt and completion are free. */
-function isFree(m: ModelListing): boolean {
-  const p = m.pricing ?? {};
-  return ZERO.has(String(p.prompt ?? "")) && ZERO.has(String(p.completion ?? ""));
+/**
+ * True only when a listing states a non-zero price. Missing pricing means the
+ * gateway did not publish one — not that the model is paid.
+ */
+function isPriced(m: ModelListing): boolean {
+  const p = m.pricing;
+  if (!p) return false;
+  const paid = (v: string | undefined): boolean => {
+    const s = String(v ?? "");
+    return s !== "" && !ZERO.has(s);
+  };
+  return paid(p.prompt) || paid(p.completion);
 }
 
 /**
- * Why a catalogue entry was left out of the pool.
+ * Non-chat endpoints cannot answer a JSON role prompt. The extra patterns cover
+ * hosted rosters that publish safety, reward, parsing, retrieval and translation
+ * models alongside chat models with no metadata to distinguish them. `orpheus`
+ * and `sonic` are Groq's speech ids, which publish text output like a chat row.
+ */
+const NON_CHAT =
+  /(embed|whisper|tts|dall-?e|rerank|moderation|transcri|speech|audio|image|guard|safety|reward|parse|deplot|retriev|clip|calibration|translate|diffusion|vision|video|fuyu|kosmos|neva|vila|orpheus|sonic)/i;
+
+/**
+ * True when the operator opted into priced models.
+ *
+ * Groq lists a per-token price for every chat model because its metered plans
+ * bill that way; the free tier is limited by request quota, not by refusing
+ * priced ids. Without this switch that roster yields an empty pool and every
+ * scan falls back to heuristics.
+ */
+function allowPriced(): boolean {
+  return /^(1|true|yes|on)$/i.test((process.env.MODEL_ALLOW_PRICED ?? "").trim());
+}
+
+/**
+ * Routers and user-defined chains hide which model answered, which defeats the
+ * panel's corroboration count — one "model" could be three behind a `combo:`.
+ */
+function isRouter(id: string): boolean {
+  return (
+    /^combo:/i.test(id) ||
+    /^kilo-auto\//i.test(id) ||
+    /^openrouter\/free$/i.test(id) ||
+    /(^|\/)(auto|free)$/i.test(id)
+  );
+}
+
+/**
+ * Why a roster entry was left out of the pool.
  *
  * Reported rather than silently dropped: "7 usable models" is a number nobody
  * can act on, whereas "11 rejected for context length, 4 for missing JSON" tells
  * an operator exactly which setting would widen the pool and by how much.
  */
 export type RejectionReason =
-  | "not-free"
+  | "priced"
   | "router"
   | "no-json"
   | "non-text"
@@ -69,11 +119,11 @@ export type RejectionReason =
   | "expiring";
 
 export interface ModelSurvey {
-  /** Every catalogue entry considered. */
+  /** Every roster entry considered. */
   total: number;
-  /** Entries priced at zero for both prompt and completion. */
-  free: number;
-  /** The usable pool, best first — identical to `selectFreeModels`. */
+  /** Entries the gateway did not price (missing or zero). */
+  unpriced: number;
+  /** The usable pool, best first — identical to `selectAvailableModels`. */
   models: ModelInfo[];
   rejected: Record<RejectionReason, number>;
   /** The context floor this survey applied, so the report explains itself. */
@@ -81,20 +131,22 @@ export interface ModelSurvey {
 }
 
 /**
- * Filters the catalogue once and reports both what survived and what did not.
+ * Filters the roster once and reports both what survived and what did not.
  *
- * `selectFreeModels` is the same rules minus the bookkeeping, so there is one
- * implementation rather than a doctor that drifts from the scanner it describes.
+ * `selectAvailableModels` is the same rules minus the bookkeeping, so there is
+ * one implementation rather than a doctor that drifts from the scanner it
+ * describes.
  */
-export function surveyFreeModels(
+export function surveyAvailableModels(
   catalogue: ModelListing[],
   opts: { minContext?: number; now?: number } = {}
 ): ModelSurvey {
   const minContext = opts.minContext ?? (Number(process.env.MODEL_MIN_CONTEXT) || 100_000);
   const now = opts.now ?? Date.now();
+  const pricedAllowed = allowPriced();
 
   const rejected: Record<RejectionReason, number> = {
-    "not-free": 0,
+    priced: 0,
     router: 0,
     "no-json": 0,
     "non-text": 0,
@@ -102,45 +154,53 @@ export function surveyFreeModels(
     expiring: 0,
   };
   const picked: ModelInfo[] = [];
-  let free = 0;
+  let unpriced = 0;
 
   for (const m of catalogue) {
     if (!m?.id) continue;
-    if (!isFree(m)) {
-      rejected["not-free"]++;
-      continue;
+    if (isPriced(m)) {
+      if (!pricedAllowed) {
+        rejected.priced++;
+        continue;
+      }
+    } else {
+      unpriced++;
     }
-    free++;
-    // A router entry ("openrouter/free") picks a model for us, which defeats the
-    // point of a panel: we would not know which model produced which finding.
-    if (m.id.startsWith("openrouter/")) {
+    if (isRouter(m.id)) {
       rejected.router++;
       continue;
     }
 
-    const params = m.supported_parameters ?? [];
-    const structured = params.includes("structured_outputs");
-    const responseFormat = params.includes("response_format");
-    // Without one of these, JSON discipline rests entirely on the prompt. Still
-    // workable (we validate and repair), but not a model we choose deliberately.
-    if (!structured && !responseFormat) {
+    // Metadata is optional on the gateway's roster. Enforce a capability only
+    // when the listing actually states the parameters it supports.
+    const params = m.supported_parameters;
+    const structured = params?.includes("structured_outputs") ?? false;
+    const responseFormat = params?.includes("response_format") ?? false;
+    if (params?.length && !structured && !responseFormat) {
       rejected["no-json"]++;
       continue;
     }
 
-    // Text in, text out. A model that emits audio cannot answer a role prompt.
-    const outs = m.architecture?.output_modalities ?? ["text"];
-    if (!outs.includes("text") || outs.length > 1) {
+    if (NON_CHAT.test(m.id)) {
       rejected["non-text"]++;
       continue;
     }
 
-    if ((m.context_length ?? 0) < minContext) {
+    // Text in, text out — only when the listing declares modalities.
+    const outs = m.architecture?.output_modalities;
+    if (outs?.length && (!outs.includes("text") || outs.length > 1)) {
+      rejected["non-text"]++;
+      continue;
+    }
+
+    // An unknown window is not a rejection: the gateway only lists models it
+    // can route, and the digest is truncated by the caller regardless.
+    if ((m.context_length ?? 0) > 0 && (m.context_length ?? 0) < minContext) {
       rejected["small-context"]++;
       continue;
     }
 
-    // The catalogue tells us when a model is being retired; believe it.
+    // The roster tells us when a model is being retired; believe it.
     if (m.expiration_date) {
       const expires = Date.parse(m.expiration_date);
       if (Number.isFinite(expires) && expires < now) {
@@ -168,24 +228,24 @@ export function surveyFreeModels(
       a.id.localeCompare(b.id)
   );
 
-  return { total: catalogue.length, free, models: picked, rejected, minContext };
+  return { total: catalogue.length, unpriced, models: picked, rejected, minContext };
 }
 
 /**
- * Pulls a usable free-model pool out of raw catalogue entries.
+ * Pulls a usable model pool out of raw roster entries.
  *
  * Exported separately from the network call so the filtering rules can be tested
  * against a fixed catalogue, with no network and no cache involved.
  */
-export function selectFreeModels(
+export function selectAvailableModels(
   catalogue: ModelListing[],
   opts: { minContext?: number; now?: number } = {}
 ): ModelInfo[] {
-  return surveyFreeModels(catalogue, opts).models;
+  return surveyAvailableModels(catalogue, opts).models;
 }
 
 /**
- * Raw catalogue entries, uncached. Empty array means "catalogue unavailable" —
+ * Raw roster entries, uncached. Empty array means "roster unavailable" —
  * callers must fall back rather than treat that as "no models exist".
  *
  * Exposed so diagnostics can explain a rejection instead of only reporting the
@@ -195,25 +255,32 @@ export async function fetchCatalogue(
   opts: { signal?: AbortSignal } = {}
 ): Promise<ModelListing[]> {
   try {
-    const res = await fetch(CATALOGUE_URL, {
+    const headers: Record<string, string> = {};
+    const key = providerApiKey();
+    if (key) headers.Authorization = `Bearer ${key}`;
+    const res = await fetch(`${providerBaseUrl()}/models`, {
+      headers,
       signal: opts.signal ?? AbortSignal.timeout(30_000),
     });
     if (!res.ok) return [];
-    const { data } = (await res.json()) as { data?: ModelListing[] };
-    return data ?? [];
+    const body = (await res.json()) as { data?: ModelListing[] } | ModelListing[];
+    const list = Array.isArray(body) ? body : (body.data ?? []);
+    return list.filter((m): m is ModelListing => Boolean(m?.id));
   } catch {
     return [];
   }
 }
 
 /**
- * The free-model pool, best first. Empty array means "catalogue unavailable" —
- * callers must fall back rather than treat that as "no models exist".
+ * The available model pool, best first. Empty array means "roster unavailable"
+ * — callers must fall back rather than treat that as "no models exist".
  */
-export async function listFreeModels(opts: { signal?: AbortSignal } = {}): Promise<ModelInfo[]> {
+export async function listAvailableModels(
+  opts: { signal?: AbortSignal } = {}
+): Promise<ModelInfo[]> {
   if (cache && Date.now() - cache.at < CACHE_TTL_MS) return cache.models;
   try {
-    const models = selectFreeModels(await fetchCatalogue(opts));
+    const models = selectAvailableModels(await fetchCatalogue(opts));
     if (!models.length) return cache?.models ?? [];
     cache = { at: Date.now(), models };
     return models;
@@ -225,22 +292,21 @@ export async function listFreeModels(opts: { signal?: AbortSignal } = {}): Promi
 /**
  * Ordered model ids to try for a given job.
  *
- * Precedence: explicit env chain > discovered free pool > shipped static chain.
- * The discovered pool is what makes "use all of OpenRouter's free models" real:
- * it grows automatically as OpenRouter publishes new free models, and it is
- * ordered by measured coding score rather than by anyone's opinion.
+ * Precedence: explicit env chain > discovered pool > shipped static fallback.
+ * The discovered pool grows on its own as the gateway adds and retires models,
+ * and is ordered by measured coding score when the roster carries one.
  */
 export async function resolveModelPool(
   opts: { size?: number; signal?: AbortSignal } = {}
 ): Promise<string[]> {
-  const existing = process.env.OPENROUTER_MODEL?.trim();
+  const existing = process.env.AI_MODEL?.trim();
   if (existing) {
     return existing
       .split(",")
       .map((s) => s.trim())
       .filter(Boolean);
   }
-  const discovered = await listFreeModels({ signal: opts.signal });
+  const discovered = await listAvailableModels({ signal: opts.signal });
   const ids = discovered.length ? discovered.map((m) => m.id) : DEFAULT_MODEL_CHAIN;
   if (opts.size && opts.size > 0) return ids.slice(0, opts.size);
   return ids;
@@ -258,25 +324,9 @@ export function panelSize(): number {
   return Number.isFinite(n) && n >= 1 ? Math.min(n, 12) : 5;
 }
 
-/**
- * Picks a panel with at most one model per provider family.
- *
- * The pool is ranked by measured coding score, so a naive top-N panel is the
- * N most popular free models on the platform — which are exactly the ones
- * every other free-tier account is hammering, and they rate-limit together.
- * Observed live: all three panel members 429 within the same second, the
- * panel contributes nothing, and the solo fallback does the work a panel
- * should have done.
- *
- * One model per family also sharpens the corroboration signal: independent
- * weights agreeing is evidence, two checkpoints of the same base model
- * agreeing is much less. Family here means the id prefix (`nvidia/`,
- * `qwen/`, …) — the cheapest proxy for distinct weights available from the
- * catalogue alone.
- */
-/** Provider prefix — the cheapest proxy for "different weights" the catalogue offers. */
+/** Provider prefix — the cheapest proxy for "different weights" the roster offers. */
 export function familyOf(id: string): string {
-  return id.split("/")[0] ?? id;
+  return id.includes("/") ? (id.split("/")[0] ?? id) : id;
 }
 
 export interface PanelDiversity {

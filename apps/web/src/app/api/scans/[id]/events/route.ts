@@ -1,4 +1,4 @@
-import { prisma } from "@vibesec/db";
+import { data } from "@vibesec/db";
 import { getOwnerId, ownsResource } from "@/lib/auth";
 
 export const runtime = "nodejs";
@@ -31,10 +31,7 @@ export async function GET(
   // are short, so an unscoped stream would leak someone else's report. 404
   // rather than 403 so we never confirm which ids exist.
   const ownerId = await getOwnerId();
-  const scan = await prisma.scan.findUnique({
-    where: { id },
-    select: { ownerId: true, status: true, riskScore: true, verdictSummary: true, error: true },
-  });
+  const scan = await data.scans.get(id);
   if (!scan || !ownsResource(scan.ownerId, ownerId)) {
     return new Response("not found", { status: 404 });
   }
@@ -98,11 +95,7 @@ export async function GET(
       // Replay everything recorded so far, so a reload mid-scan or a report
       // opened later still shows the full transcript.
       let lastTs = new Date(0);
-      const past = await prisma.scanEvent.findMany({
-        where: { scanId: id },
-        orderBy: { ts: "asc" },
-        select: { ts: true, agent: true, level: true, message: true, meta: true },
-      });
+      const past = await data.events.listByScan(id);
       for (const e of past) {
         send("event", toEvent(e));
         lastTs = e.ts;
@@ -132,18 +125,11 @@ export async function GET(
         void (async () => {
           try {
             const [fresh, status] = await Promise.all([
-              // `gt` on the last seen timestamp is enough because ts defaults
-              // to now() and the pipeline writes one row at a time; ties are
-              // resolved by the status check below finishing the stream.
-              prisma.scanEvent.findMany({
-                where: { scanId: id, ts: { gt: lastTs } },
-                orderBy: { ts: "asc" },
-                select: { ts: true, agent: true, level: true, message: true, meta: true },
-              }),
-              prisma.scan.findUnique({
-                where: { id },
-                select: { status: true, riskScore: true, verdictSummary: true, error: true },
-              }),
+              // `gt` on the last seen timestamp is enough because the pipeline
+              // writes one row at a time; ties are resolved by the status check
+              // below finishing the stream.
+              data.events.listAfter(id, lastTs),
+              data.scans.get(id),
             ]);
             for (const e of fresh) {
               send("event", toEvent(e));

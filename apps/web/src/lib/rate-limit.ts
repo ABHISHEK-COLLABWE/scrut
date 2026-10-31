@@ -7,7 +7,7 @@
  *
  * Why this exists: the unauthenticated endpoints here are the expensive ones.
  * /api/auth/request sends email (cost + spam vector) and /api/scans spends
- * OpenRouter tokens per call, so an unthrottled loop is a direct bill.
+ * model tokens per call, so an unthrottled loop is a direct bill.
  */
 
 interface Window {
@@ -56,12 +56,21 @@ export function rateLimit(key: string, limit: number, windowMs: number): RateLim
 
 /**
  * Best-effort client identity for keying limits.
- * Behind Railway/Cloudflare the first X-Forwarded-For entry is the real client.
+ *
+ * Platform-set identity headers win first: `cf-connecting-ip` (Cloudflare)
+ * and `x-real-ip` (Vercel, Railway) are written by the edge, so an attacker
+ * cannot displace them with a client-supplied `x-forwarded-for`. Leftmost XFF
+ * stays the last resort for plain single-proxy deployments, as documented
+ * above; a spoofed fresh XFF per request can no longer rotate the bucket.
  */
 export function clientIp(req: Request): string {
+  for (const name of ["cf-connecting-ip", "x-real-ip"]) {
+    const value = req.headers.get(name)?.trim();
+    if (value) return value;
+  }
   const fwd = req.headers.get("x-forwarded-for");
   if (fwd) return fwd.split(",")[0]!.trim();
-  return req.headers.get("x-real-ip") ?? "unknown";
+  return "unknown";
 }
 
 /** Convenience wrapper: returns a 429 Response when the limit is exceeded. */

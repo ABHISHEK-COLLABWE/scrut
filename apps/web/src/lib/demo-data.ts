@@ -24,12 +24,7 @@ export const DEMO_RISK = 87;
  * the demo shows the panel the product would actually assemble, and the names a
  * user sees here are the names they will see on their own report.
  */
-export const DEMO_PANEL = [
-  "deepseek/deepseek-v4-flash-0731:free",
-  "qwen/qwen3.8-27b:free",
-  "google/gemma-4-31b-it:free",
-  "nvidia/nemotron-3-super-120b-a12b:free",
-];
+export const DEMO_PANEL = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"];
 export const DEMO_SUMMARY =
   "Six exploitable issues, two of them urgent: anyone can delete your users, and your AWS key is in the source. One more file was flagged as suspicious — an encoded payload passed to eval() — which we never execute, only report.";
 
@@ -55,7 +50,7 @@ export const DEMO_FINDINGS: ExplorerFinding[] = [
     // Unanimous: a route mounted with no auth middleware is the first thing any
     // model notices, so this is what maximum agreement looks like in the UI.
     models: DEMO_PANEL,
-    corroboration: 4,
+    corroboration: 2,
     disputed: false,
   },
   {
@@ -76,8 +71,8 @@ export const DEMO_FINDINGS: ExplorerFinding[] = [
     attackType: "secret-leak",
     exploitPath: "read config.js → extract AWS_SECRET_ACCESS_KEY → use with any AWS CLI command",
     remediation: "const key = process.env.AWS_SECRET_ACCESS_KEY;",
-    models: DEMO_PANEL.slice(0, 3),
-    corroboration: 3,
+    models: DEMO_PANEL.slice(0, 2),
+    corroboration: 2,
     disputed: false,
   },
   {
@@ -143,8 +138,8 @@ export const DEMO_FINDINGS: ExplorerFinding[] = [
     attackType: "sql-injection",
     exploitPath: "GET /api/users?id=1' OR '1'='1 → returns all 847 records",
     remediation: "db.query('SELECT * FROM users WHERE id = $1', [userId])",
-    models: [DEMO_PANEL[0]!, DEMO_PANEL[1]!, DEMO_PANEL[2]!],
-    corroboration: 3,
+    models: DEMO_PANEL.slice(0, 2),
+    corroboration: 2,
     disputed: false,
   },
   {
@@ -165,7 +160,7 @@ export const DEMO_FINDINGS: ExplorerFinding[] = [
     attackType: "cross-site-scripting",
     exploitPath: "POST a comment containing <script> → executes for every viewer",
     remediation: "el.textContent = comment; // not el.innerHTML",
-    models: [DEMO_PANEL[3]!],
+    models: [DEMO_PANEL[1]!],
     corroboration: 1,
     disputed: false,
   },
@@ -424,7 +419,7 @@ export const DEMO_GRAPH_META: Array<{ at: number; meta: GraphMeta }> = [
     },
   },
   { at: 6, meta: { kind: "graph-finding", finding: demoFinding("f7") } },
-  { at: 7, meta: { kind: "graph-analyst", analyst: "panel of 4 reviewers" } },
+  { at: 7, meta: { kind: "graph-analyst", analyst: `panel of ${DEMO_PANEL.length} reviewers` } },
   { at: 8, meta: { kind: "graph-finding", finding: demoFinding("f3") } },
   { at: 10, meta: { kind: "graph-finding", finding: demoFinding("f1") } },
   { at: 12, meta: { kind: "graph-finding", finding: demoFinding("f4") } },

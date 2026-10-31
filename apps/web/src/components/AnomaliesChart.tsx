@@ -9,10 +9,13 @@ import { useMemo, useState } from "react";
    bends where scans happened, each real point is marked with a dot whose
    styled tooltip names the run, and a window with fewer than two scans says
    so instead of drawing a decorative flat line — one point cannot curve. The
-   breathing glow beneath it is design only: redrawn from the same real
-   paths, so no second dataset is implied. The value gridlines are labeled
-   with the finding counts their heights represent, under the same mapping
-   the dots use. */
+   value gridlines are labeled with the finding counts their heights
+   represent, under the same mapping the dots use.
+
+   Axis text lives in HTML, not the SVG: everything inside a viewBox scales
+   with the card, which turned a 12px date into ~4px on a phone. Positions
+   stay derived from the same constants, so a label still sits exactly on its
+   tick and gridline. */
 
 export interface AnomalyPoint {
   id: string;
@@ -33,7 +36,11 @@ const RANGES: Array<{ key: Range; label: string; ms: number }> = [
 
 const W = 1000;
 const H = 220;
-const PAD = { left: 24, right: 24, top: 20, bottom: 34 };
+/** The right gutter holds the value labels clear of the wave, so a peak dot
+    and its number never share a pixel. The bottom band is only a hair: the
+    date labels now live in an HTML row below the SVG, so nothing needs to be
+    reserved inside the viewBox for them. */
+const PAD = { left: 24, right: 38, top: 20, bottom: 8 };
 /** Vertical breathing room: a value maps onto 92% of the plot height, so the
     wave never kisses the card's top edge. The value-axis gridline labels
     reuse the same constant — a labeled line is exactly the height a dot of
@@ -41,10 +48,12 @@ const PAD = { left: 24, right: 24, top: 20, bottom: 34 };
 const Y_SPREAD = 0.92;
 
 const GREEN_LINE = "#4F8A28";
-const GREEN_SOFT_LINE = "#A9C98B";
-const GRID = "#F1F1EF";
+const GREEN_SOFT_LINE = "#9DC27C";
+const GRID = "#ECECE7";
 const BASELINE = "#E7E7E3";
-const AXIS_TEXT = "#8A8A83";
+/** Where the HTML value labels start — inside the right gutter, clear of the
+    plot's last point. */
+const Y_LABEL_X = W - PAD.right + 8;
 
 /** Day label. Pinned to UTC on purpose: a server timezone that differs from
     the visitor's would format different text from identical data — the same
@@ -119,7 +128,13 @@ export default function AnomaliesChart({
     const atY = (v: number) => baseline - (v / yMax) * plotH * Y_SPREAD;
 
     const totalPts = pts.map((p) => ({ x: atX(p.at), y: atY(p.total) }));
-    const severePts = pts.map((p) => ({ x: atX(p.at), y: atY(p.severe) }));
+    /* A zero critical/high share sits a hair above the baseline instead of on
+       it: drawn at the floor the line disappears into the fill's bottom edge
+       and reads as clipped rather than zero. */
+    const severePts = pts.map((p) => ({
+      x: atX(p.at),
+      y: Math.min(atY(p.severe), baseline - 2),
+    }));
     const totalLine = wavePath(totalPts);
     const severeLine = wavePath(severePts);
     const line = totalLine || `M ${PAD.left} ${atY(0)} L ${W - PAD.right} ${atY(0)}`;
@@ -141,7 +156,7 @@ export default function AnomaliesChart({
       v: Math.round(((1 - k / 3) / Y_SPREAD) * yMax),
     }));
 
-    return { pts, totalPts, severePts, area, severeLine, ticks, yMax, gridTips };
+    return { pts, totalPts, severePts, totalLine, area, severeLine, ticks, yMax, gridTips };
   }, [series, meta.ms, nowMs]);
 
   return (
@@ -192,142 +207,147 @@ export default function AnomaliesChart({
       </div>
 
       {view && view.pts.length >= 2 ? (
-        /* Absolute positioning context for the styled tooltip: the wrapper's
-           box equals the svg's box (w-full block), so dot percentages place it. */
-        <div className="relative mt-3">
-          <svg
-            viewBox={`0 0 ${W} ${H}`}
-            className="h-auto w-full"
-            role="img"
-            aria-label="Findings per finished scan over time"
-          >
-            <defs>
-              <linearGradient id="anomaly-fill" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#7FB069" stopOpacity="0.5" />
-                <stop offset="100%" stopColor="#EDF6E3" stopOpacity="0.12" />
-              </linearGradient>
-              <filter id="anomaly-glow" x="-30%" y="-30%" width="160%" height="160%">
-                <feGaussianBlur stdDeviation="6" />
-              </filter>
-            </defs>
+        <>
+          {/* Absolute positioning context for the styled tooltip: the wrapper's
+              box equals the svg's box (w-full block), so dot percentages place
+              it. */}
+          <div className="relative mt-3">
+            <svg
+              viewBox={`0 0 ${W} ${H}`}
+              className="h-auto w-full"
+              role="img"
+              aria-label="Findings per finished scan over time"
+            >
+              <defs>
+                <linearGradient id="anomaly-fill" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#7FB069" stopOpacity="0.5" />
+                  <stop offset="100%" stopColor="#EDF6E3" stopOpacity="0.12" />
+                </linearGradient>
+              </defs>
 
-            {/* Value-axis rectangles: the gridlines, each labeled with the
-                finding count its height holds — under the same atY mapping
-                the dots use, so a dot of value v reaches exactly the line
-                labeled with v. The floor's 0 rides the baseline label. */}
-            {view.gridTips.map((g) => (
-              <g key={g.k}>
-                <line x1={PAD.left} x2={W - PAD.right} y1={g.y} y2={g.y} stroke={GRID} strokeWidth="1" />
-                <text x={W - PAD.right + 4} y={g.y + 3.5} textAnchor="start" fontSize="10" fill={AXIS_TEXT}>
-                  {g.v}
-                </text>
-              </g>
-            ))}
-            <line x1={PAD.left} x2={W - PAD.right} y1={H - PAD.bottom} y2={H - PAD.bottom} stroke={BASELINE} strokeWidth="1" />
+              {/* Gridlines only — their value labels are HTML (see below), so
+                  they keep a real CSS size instead of shrinking with the
+                  viewBox on narrow cards. */}
+              {view.gridTips.map((g) => (
+                <line
+                  key={g.k}
+                  x1={PAD.left}
+                  x2={W - PAD.right}
+                  y1={g.y}
+                  y2={g.y}
+                  stroke={GRID}
+                  strokeWidth="1"
+                />
+              ))}
+              <line
+                x1={PAD.left}
+                x2={W - PAD.right}
+                y1={H - PAD.bottom}
+                y2={H - PAD.bottom}
+                stroke={BASELINE}
+                strokeWidth="1"
+              />
 
-            {/* Decorative surf: the same real area re-lit as a blurred glow, and
-                the real line echoed wide and soft beneath the crisp one. Both
-                breathe slowly; the echo sits in its own <g> because a CSS
-                transform animating on the path would override the SVG
-                transform attribute that positions the layer. */}
-            <path
-              d={view.area}
-              fill="#7FB069"
-              opacity="0.16"
-              filter="url(#anomaly-glow)"
-              className="svg-wave-soft"
-            />
-            <g transform="translate(0 5)">
+              <path d={view.area} fill="url(#anomaly-fill)" />
               <path
-                d={wavePath(view.totalPts)}
+                d={view.severeLine}
                 fill="none"
-                stroke="#7FB069"
-                strokeWidth="8"
+                stroke={GREEN_SOFT_LINE}
+                strokeWidth="2"
                 strokeLinecap="round"
-                filter="url(#anomaly-glow)"
-                className="svg-wave-soft svg-wave-late"
               />
-            </g>
-
-            <path d={view.area} fill="url(#anomaly-fill)" />
-            <path
-              d={view.severeLine}
-              fill="none"
-              stroke={GREEN_SOFT_LINE}
-              strokeWidth="2"
-              strokeLinecap="round"
-            />
-            <path
-              d={wavePath(view.totalPts)}
-              fill="none"
-              stroke={GREEN_LINE}
-              strokeWidth="2.5"
-              strokeLinecap="round"
-            />
-
-            {/* The dots carry the interaction: hover or keyboard-focus pops the
-                styled tooltip above them (focusable circles keep the run's
-                numbers reachable without a pointer). The native <title> is
-                gone — a browser tooltip and a styled one would both fire. */}
-            {view.totalPts.map((p, i) => (
-              <circle
-                key={view.pts[i]!.id}
-                cx={p.x}
-                cy={p.y}
-                r={hover === i ? 5 : 3.5}
-                fill="#FFFFFF"
+              <path
+                d={view.totalLine}
+                fill="none"
                 stroke={GREEN_LINE}
-                strokeWidth="1.5"
-                className="cursor-pointer focus:outline-none"
-                tabIndex={0}
-                role="img"
-                aria-label={`${view.pts[i]!.name} — ${view.pts[i]!.total} findings (${view.pts[i]!.severe} critical/high), ${fmtDay(view.pts[i]!.at)}`}
-                onMouseEnter={() => setHover(i)}
-                onMouseLeave={() => setHover(null)}
-                onFocus={() => setHover(i)}
-                onBlur={() => setHover(null)}
+                strokeWidth="2.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
               />
+
+              {/* The dots carry the interaction: hover or keyboard-focus pops
+                  the styled tooltip above them (focusable circles keep the
+                  run's numbers reachable without a pointer). The native
+                  <title> is gone — a browser tooltip and a styled one would
+                  both fire. */}
+              {view.totalPts.map((p, i) => (
+                <circle
+                  key={view.pts[i]!.id}
+                  cx={p.x}
+                  cy={p.y}
+                  r={hover === i ? 5 : 3.5}
+                  fill="#FFFFFF"
+                  stroke={GREEN_LINE}
+                  strokeWidth="1.5"
+                  className="cursor-pointer focus:outline-none"
+                  tabIndex={0}
+                  role="img"
+                  aria-label={`${view.pts[i]!.name} — ${view.pts[i]!.total} findings (${view.pts[i]!.severe} critical/high), ${fmtDay(view.pts[i]!.at)}`}
+                  onMouseEnter={() => setHover(i)}
+                  onMouseLeave={() => setHover(null)}
+                  onFocus={() => setHover(i)}
+                  onBlur={() => setHover(null)}
+                />
+              ))}
+            </svg>
+
+            {/* Value labels, in HTML: a fixed 11px at every card width, each
+                one placed from the same viewBox maths as its gridline, so the
+                number still sits exactly on the line its height represents. */}
+            {view.gridTips.map((g) => (
+              <span
+                key={g.k}
+                className="pointer-events-none absolute -translate-y-1/2 text-[11px] leading-none tabular-nums text-[#8A8A83]"
+                style={{ left: `${(Y_LABEL_X / W) * 100}%`, top: `${(g.y / H) * 100}%` }}
+              >
+                {g.v}
+              </span>
             ))}
 
+            {hover !== null && view.pts[hover] && (
+              <div
+                className="pointer-events-none absolute z-10 w-max max-w-[280px] rounded-lg border border-[#DCDCD6] bg-white/95 px-3 py-2 shadow-lg"
+                style={{
+                  left: `${(view.totalPts[hover]!.x / W) * 100}%`,
+                  top: `${(view.totalPts[hover]!.y / H) * 100}%`,
+                  /* Edge-aware anchor: over the card's side gutters the tooltip
+                     flips from centered to flush, so it never clips off-card;
+                     a dot near the plot's ceiling drops it below instead of
+                     over the range tabs. */
+                  transform: `translate(${
+                    view.totalPts[hover]!.x > W * 0.85
+                      ? "-92%"
+                      : view.totalPts[hover]!.x < W * 0.15
+                        ? "-8%"
+                        : "-50%"
+                  }, ${view.totalPts[hover]!.y < H * 0.3 ? "12%" : "-108%"})`,
+                }}
+              >
+                <p className="max-w-[240px] truncate text-[12px] font-medium text-[#18181B]">
+                  {view.pts[hover]!.name}
+                </p>
+                <p className="mt-0.5 whitespace-nowrap text-[11.5px] text-[#8A8A83]">
+                  {fmtDay(view.pts[hover]!.at)} — {view.pts[hover]!.total} findings ({view.pts[hover]!.severe} critical/high)
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* Dates get their own row in normal flow. Inside the plot they either
+              scaled to ~4px on a phone or, once moved to HTML, crowded the
+              baseline and the "0" value label. */}
+          <div className="relative mt-1.5 h-4">
             {view.ticks.map((t, i) => (
-              <text
+              <span
                 key={`${t.at}-${i}`}
-                x={t.x}
-                y={H - 10}
-                textAnchor="middle"
-                fontSize="12"
-                fill={AXIS_TEXT}
+                className="pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap text-[12px] leading-none text-[#8A8A83]"
+                style={{ left: `${(t.x / W) * 100}%` }}
               >
                 {fmtDay(t.at)}
-              </text>
+              </span>
             ))}
-          </svg>
-
-          {hover !== null && view.pts[hover] && (
-            <div
-              className="pointer-events-none absolute z-10 rounded-lg border border-[#DCDCD6] bg-white/95 px-3 py-2 shadow-lg"
-              style={{
-                left: `${(view.totalPts[hover]!.x / W) * 100}%`,
-                top: `${(view.totalPts[hover]!.y / H) * 100}%`,
-                /* Edge-aware anchor: over the card's side gutters the tooltip
-                   flips from centered to flush, so it never clips off-card. */
-                transform:
-                  view.totalPts[hover]!.x > W * 0.85
-                    ? "translate(-92%, -108%)"
-                    : view.totalPts[hover]!.x < W * 0.15
-                      ? "translate(-8%, -108%)"
-                      : "translate(-50%, -108%)",
-              }}
-            >
-              <p className="max-w-[240px] truncate text-[12px] font-medium text-[#18181B]">
-                {view.pts[hover]!.name}
-              </p>
-              <p className="mt-0.5 text-[11.5px] text-[#8A8A83]">
-                {fmtDay(view.pts[hover]!.at)} — {view.pts[hover]!.total} findings ({view.pts[hover]!.severe} critical/high)
-              </p>
-            </div>
-          )}
-        </div>
+          </div>
+        </>
       ) : view ? (
         /* One finished scan cannot make a trend — the flat full-width line the
             old code drew read as decorative noise, so now the window says what

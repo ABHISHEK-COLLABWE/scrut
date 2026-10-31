@@ -54,7 +54,7 @@ export interface AnalystResult {
 }
 
 /**
- * The pluggable "analyst" slot. v1 ships an OpenRouter adapter, a
+ * The pluggable "analyst" slot. v1 ships a gateway-backed adapter, a
  * HackingBuddyGPT-style agentic pentest loop, and an offline heuristic
  * fallback; the future fine-tuned model implements the same interface and
  * drops in without touching the pipeline.

@@ -5,8 +5,8 @@ import type { LegalBody, LegalSlug } from "../types";
  * Documents 1–6: the essential set plus cookies.
  *
  * Every statement here describes how the shipped product behaves: Clerk for
- * identity, Postgres for scans and findings, Dodo as merchant of record,
- * OpenRouter for model calls. If one of those changes, the corresponding
+ * identity, Convex for scans and findings, Dodo as merchant of record,
+ * Groq for model calls. If one of those changes, the corresponding
  * sentences change with it.
  */
 export const ESSENTIAL_DOCS: Record<
@@ -268,7 +268,7 @@ export const ESSENTIAL_DOCS: Record<
         bullets: [
           "The archive is held in private storage that only the scan service can reach, and is deleted automatically as soon as the scan finishes.",
           "The pipeline reads the archive in memory, inventories source files, and runs deterministic scanners.",
-          "For the AI stage, a digest of relevant source files and scanner evidence is sent through our AI gateway to model providers. The full archive is not sent wholesale.",
+          "For the AI stage, a digest of relevant source files and scanner evidence is sent to Groq's inference API. The full archive is not sent wholesale.",
           "Findings, explanations, events and a summary are written to the database and shown only to the account that owns the scan.",
         ],
       },
@@ -298,7 +298,7 @@ export const ESSENTIAL_DOCS: Record<
       {
         heading: "No training, no sale",
         paragraphs: [
-          "We do not use your uploaded code to train our own models and we do not sell it. Third-party model providers receive code excerpts only to generate a result for your scan. Their retention and training terms are described in the Third-Party AI Processing Disclosure; where a provider's terms allow training on API data by default, we select providers and settings that do not.",
+          "We do not use your uploaded code to train our own models and we do not sell it. Third-party model providers receive code excerpts only to generate a result for your scan. Our inference provider, Groq, retains inference data for up to 30 days for reliability and states that it does not train on customer inputs; Zero Data Retention is available. Their terms are described in the Third-Party AI Processing Disclosure; treat uploaded code as disclosed to a third party.",
         ],
       },
       {

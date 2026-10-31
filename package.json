@@ -11,17 +11,12 @@
     "node": ">=20"
   },
   "scripts": {
-    "postinstall": "prisma generate --schema packages/db/prisma/schema.prisma",
     "dev:web": "npm run dev -w apps/web",
     "build": "npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "vitest run",
     "models:doctor": "jiti scripts/models-doctor.ts",
-    "verify:ai": "AI_LIVE=1 node --env-file-if-exists=.env node_modules/vitest/vitest.mjs run tests/ai-live.test.ts",
-    "db:generate": "prisma generate --schema packages/db/prisma/schema.prisma",
-    "db:migrate": "node --env-file-if-exists=apps/web/.env.local node_modules/.bin/prisma migrate deploy --schema packages/db/prisma/schema.prisma",
-    "db:push": "node --env-file-if-exists=apps/web/.env.local node_modules/.bin/prisma db push --schema packages/db/prisma/schema.prisma",
-    "db:harden": "node --env-file-if-exists=apps/web/.env.local scripts/harden-db.mjs"
+    "verify:ai": "AI_LIVE=1 node --env-file-if-exists=.env --env-file-if-exists=apps/web/.env.local node_modules/vitest/vitest.mjs run tests/ai-live.test.ts"
   },
   "devDependencies": {
     "@types/node": "^22.20.4",
@@ -35,7 +30,7 @@
     "deepmerge-ts": "^8.0.2"
   },
   "dependencies": {
-    "dotenv": "^18.0.3",
-    "postgres": "^3.4.9"
+    "convex": "^1.49.0",
+    "dotenv": "^18.0.3"
   }
 }

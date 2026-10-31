@@ -1,33 +1,41 @@
-import { OpenRouterAnalyst } from "./pipeline.js";
+import { PipelineAnalyst } from "./pipeline.js";
 import { HeuristicAnalyst } from "./pipeline.js";
 import { BuddyAgentAnalyst } from "./buddy-agent.js";
 import type { Analyst } from "./interface.js";
-import { DEFAULT_MODEL_CHAIN, makeChainResolver } from "./openrouter.js";
+import {
+  DEFAULT_MODEL_CHAIN,
+  makeChainResolver,
+  providerApiKey,
+  providerBaseUrl,
+} from "./provider.js";
 import { panelSize } from "./models.js";
 
 export type { Analyst, AnalystContext, AnalystResult, AnalystEvent } from "./interface.js";
-export { OpenRouterAnalyst, HeuristicAnalyst } from "./pipeline.js";
+export { PipelineAnalyst, HeuristicAnalyst } from "./pipeline.js";
 export { BuddyAgentAnalyst } from "./buddy-agent.js";
 export {
   extractJson,
-  OpenRouterError,
+  ProviderError,
   usageNote,
-  fetchKeyStatus,
+  fetchProviderStatus,
+  providerApiKey,
+  providerBaseUrl,
+  providerConfigured,
   DEFAULT_MODEL_CHAIN,
   makeChainResolver,
   resetModelCooldowns,
-} from "./openrouter.js";
-export type { ChatJsonResult, KeyStatus, ModelListing, Role } from "./openrouter.js";
+} from "./provider.js";
+export type { ChatJsonResult, ModelListing, ProviderStatus, Role } from "./provider.js";
 export {
   clearModelCache,
   diversifyByFamily,
   familyOf,
-  listFreeModels,
+  listAvailableModels,
   panelDiversity,
   panelSize,
   resolveModelPool,
-  selectFreeModels,
-  surveyFreeModels,
+  selectAvailableModels,
+  surveyAvailableModels,
 } from "./models.js";
 export type { ModelInfo, ModelSurvey, PanelDiversity, RejectionReason } from "./models.js";
 export {
@@ -50,19 +58,18 @@ export { resolveRedTeamPanel, runRedTeamPanel } from "./red-team.js";
  * Note what is deliberately absent: a hardcoded fallback model id. The previous
  * version of this file defaulted to `google/gemini-2.0-flash-001`, which has
  * since been retired, so the first person to configure a key would have found
- * every scan failing. The model chain now lives in one place (openrouter.ts),
- * where every id is checked against the live catalogue, and a missing model
- * degrades to the next entry instead of killing the scan.
+ * every scan failing. Model selection is now discovery-first (the gateway's
+ * `/v1/models`), with an explicit `AI_MODEL` pin for operators who want one.
  */
 export function createAnalystFromEnv(): Analyst {
-  const key = process.env.OPENROUTER_API_KEY?.trim();
+  const key = providerApiKey();
   const mode = process.env.ANALYST_MODE?.trim() || "buddy";
   if (!key) return new HeuristicAnalyst();
   // Constructors still accept an explicit model (or chain), but normally the
   // per-role env vars are resolved lazily inside the chain resolver so that a
   // cached analyst instance cannot pin a stale model for the process lifetime.
-  const override = process.env.OPENROUTER_MODEL?.trim() || undefined;
-  if (mode === "pipeline") return new OpenRouterAnalyst(key, override);
+  const override = process.env.AI_MODEL?.trim() || undefined;
+  if (mode === "pipeline") return new PipelineAnalyst(key, override);
   return new BuddyAgentAnalyst(key, override);
 }
 
@@ -70,21 +77,23 @@ export function createAnalystFromEnv(): Analyst {
 export function describeAnalystConfig(): {
   mode: string;
   configured: boolean;
+  provider: { baseUrl: string; keyPresent: boolean };
   panelSize: number;
   panel: string[];
   chains: Record<string, string[]>;
 } {
-  const key = Boolean(process.env.OPENROUTER_API_KEY?.trim());
-  const chain = makeChainResolver(process.env.OPENROUTER_MODEL?.trim() || undefined);
-  const explicit = process.env.OPENROUTER_MODEL_RT?.trim() || process.env.OPENROUTER_MODEL?.trim();
+  const keyPresent = Boolean(providerApiKey());
+  const chain = makeChainResolver(process.env.AI_MODEL?.trim() || undefined);
+  const explicit = process.env.AI_MODEL_RT?.trim() || process.env.AI_MODEL?.trim();
   // Synchronous view only: the discovered pool needs a network call, so health
   // reports the configured chain and the panel size, not the live pool contents.
   const panel = explicit
     ? explicit.split(",").map((s) => s.trim()).filter(Boolean)
     : DEFAULT_MODEL_CHAIN.slice(0, panelSize());
   return {
-    mode: key ? process.env.ANALYST_MODE?.trim() || "buddy" : "heuristic (no OPENROUTER_API_KEY)",
-    configured: key,
+    mode: keyPresent ? process.env.ANALYST_MODE?.trim() || "buddy" : "heuristic (no AI_API_KEY)",
+    configured: keyPresent,
+    provider: { baseUrl: providerBaseUrl(), keyPresent },
     panelSize: panel.length,
     panel,
     chains: {

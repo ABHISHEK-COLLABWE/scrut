@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import Icon from "@/components/Icon";
 import type { IconName } from "@/components/Icon";
+import HoverPrefetchLink from "@/components/HoverPrefetchLink";
 import JsonLd from "@/components/JsonLd";
 import SiteHeader from "@/components/SiteHeader";
 import Reveal from "@/components/landing/Reveal";
@@ -35,7 +36,7 @@ import {
 
 const STACK = [
   { name: "Clerk", role: "auth + sessions", logo: "/logos/clerk.svg" },
-  { name: "Supabase", role: "postgres + rls", logo: "/logos/supabase.svg" },
+  { name: "Convex", role: "database + storage", logo: "/logos/convex.svg" },
   { name: "Arcjet", role: "bot protection", logo: "/logos/arcjet.png" },
   { name: "Vercel", role: "edge hosting", logo: "/logos/vercel.svg" },
 ];
@@ -223,17 +224,19 @@ export default function Landing() {
           </Reveal>
 
           {/* The reference's CTA row: one filled primary, one borderless
-              text button, both left-aligned under the copy. */}
+              text button, both left-aligned under the copy. Both prefetch on
+              hover-intent: the primary's destination is the dynamic dashboard
+              render, the ghost's is a full demo report. */}
           <Reveal delay={260}>
             <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-3">
-              <Link href="/dashboard" className="lf-btn lf-btn-dark">
+              <HoverPrefetchLink href="/dashboard" className="lf-btn lf-btn-dark">
                 Start your free scan
                 <Icon name="arrow-right" size={16} />
-              </Link>
-              <Link href="/scan/demo" className="lf-btn lf-btn-ghost">
+              </HoverPrefetchLink>
+              <HoverPrefetchLink href="/scan/demo" className="lf-btn lf-btn-ghost">
                 <span className="lf-live-dot" aria-hidden="true" />
                 View a live report
-              </Link>
+              </HoverPrefetchLink>
             </div>
           </Reveal>
         </div>
@@ -267,7 +270,7 @@ export default function Landing() {
               Secured by
             </p>
             <p className="sr-only">
-              Secured by Clerk, Supabase, Arcjet and Vercel.
+              Secured by Clerk, Convex, Arcjet and Vercel.
             </p>
             <div className="lf-marquee mt-7" aria-hidden="true">
               <div className="lf-marquee-track">

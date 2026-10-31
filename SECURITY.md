@@ -15,21 +15,26 @@ Status legend: ✅ fixed · ⚠️ mitigated, needs more · ❌ open, must fix b
 |---|---|---|
 | Secrets on the server, not in the frontend | ✅ | No `NEXT_PUBLIC_*` secret. `process.env` is read only in server files (`auth.ts`, `mailer.ts`, route handlers, worker). `grep` for secrets in client components: none. |
 | `.env` not committed | ✅ | `.gitignore` has `.env` / `.env.local`. There is no git repo in this directory yet, so no history to scrub. First commit is the moment to be careful. |
-| `.env` not baked into the Docker image | ✅ fixed | The Dockerfile does `COPY . .`. There was **no `.dockerignore`**, so `.env` (real SMTP password, `OPENROUTER_API_KEY`, `DATABASE_URL`) was landing in the image layer via `COPY --from=build /app /app`. Added `.dockerignore`. |
+| `.env` not baked into the Docker image | ✅ fixed | The Dockerfile does `COPY . .`. There was **no `.dockerignore`**, so `.env` (real SMTP password, `AI_API_KEY`, `DATABASE_URL`) was landing in the image layer via `COPY --from=build /app /app`. Added `.dockerignore`. |
 | Sign-in links not leaked in responses | ⚠️ | `SIGNIN_LINK_IN_RESPONSE=1` returns a working magic link in the HTTP response — that is account takeover if it is ever on in prod. It is gated on `NODE_ENV !== "production"`, so it is safe by default. Keep it that way; do not set that flag on Railway. |
+| Uploaded code sent to a third-party model provider | ⚠️ | The AI stage sends a source digest and scanner evidence to Groq, Inc. Groq retains inference data for up to 30 days for reliability and does not train on customer inputs; Zero Data Retention is available and should be enabled on our account. Legal copy names Groq as the subprocessor. |
 
 ## 2. Database authorization (the "row-level security" items)
 
-The app uses Prisma/Postgres with a single owner role — there is no Postgres RLS
-yet. The checklist's intent ("a user can only reach their own records") is
-currently enforced only in application code, so one missing filter is a full
-data leak.
+The app uses Convex as its only datastore. Every Convex function the app calls is
+**internal** (`internalQuery`/`internalMutation`), so there is no client-reachable
+data API at all: the browser never holds a credential that can read or write a
+row. The Next.js server authenticates with a production deploy key
+(`CONVEX_ADMIN_KEY`) that stays server-side. Ownership is checked inside each
+serializable mutation (finding → scan → owner in one transaction), so a guessed
+id cannot reach another account's data even if a caller skipped a pre-check.
 
 | Item | Status | Notes |
 |---|---|---|
-| RLS on every table | ❌ | Not implemented. Recommended: create a `vibesec_app` role with no `BYPASSRLS`, enable `FORCE ROW LEVEL SECURITY`, and add `policy` clauses keyed on a `current_setting('app.user_id')` the app sets per transaction. Without this, any future query bug exposes every tenant. |
-| Each user can only read their own scans | ✅ fixed | **Was a live IDOR.** `/api/scans/[id]/events` and `/api/scan-summary/[id]` never called `getSessionUser()` at all and returned any scan by id; ids are sequential (`scan-mock-1`, `scan-mock-2`, …), so anyone could stream anyone's report — which contains file paths, leaked secret locations, and attack paths. Both now require a session and check `scan.userId === user.id`, returning 404 (not 403) so ids aren't confirmed. |
-| Disputes can't write into someone else's report | ✅ fixed | The dispute route had no auth at all and echoed an unvalidated body. Now requires a session, validates with zod (`reason` 3–1000 chars), and verifies the finding belongs to one of the caller's scans. |
+| No public data endpoint | ✅ | All functions are `internal*`; a deployment URL alone grants nothing. Keep it that way — a public query would expose the whole table space. |
+| Each user can only read their own scans | ✅ fixed | **Was a live IDOR.** `/api/scans/[id]/events` and `/api/scan-summary/[id]` never called `getSessionUser()` at all and returned any scan by id; ids are sequential (`scan-mock-1`, `scan-mock-2`, …), so anyone could stream anyone's report — which contains file paths, leaked secret locations, and attack paths. Both now require a session and check ownership, returning 404 (not 403) so ids aren't confirmed. |
+| Disputes can't write into someone else's report | ✅ fixed | The dispute route had no auth at all and echoed an unvalidated body. Now requires a session, validates with zod (`reason` 3–1000 chars), and the mutation verifies the finding belongs to one of the caller's scans. |
+| Deploy key never reaches the browser | ✅ | `CONVEX_ADMIN_KEY` has no `NEXT_PUBLIC_` variant; it is read only by server code in `packages/db/src/convex/index.ts`. Rotate it in the Convex dashboard if it ever leaks. |
 
 ## 3. Rate limiting and cost control
 
@@ -38,10 +43,10 @@ There was **no rate limiting anywhere** — not in middleware, not in a route.
 | Item | Status | Notes |
 |---|---|---|
 | Rate-limit login / magic-link | ✅ fixed | `/api/auth/request` sends email and was unauthenticated. Now 10 per IP / 15 min **and** 5 per email / 15 min (so one IP can't mail-bomb an inbox either). |
-| Rate-limit the endpoint that costs money per call | ✅ fixed | `/api/scans` spends OpenRouter tokens per run. Now 10 per user+IP / hour. |
+| Rate-limit the endpoint that costs money per call | ✅ fixed | `/api/scans` spends model tokens per run. Now 10 per user+IP / hour. |
 | Rate-limit unauthenticated DB writes | ✅ fixed | `/api/waitlist` was a free table-flood; now 5 per IP / hour. |
 | Rate-limit disputes | ✅ fixed | 30 per user+IP / hour. |
-| Billing caps + alerts on paid services | ❌ | No spend cap on the OpenRouter key. Set a hard credit limit on the OpenRouter account and an Anthropic/OpenAI-style budget alert **before** the URL is public. An attacker who finds `/api/scans` can otherwise run the bill up. Payments themselves run through Dodo (`/api/billing/*`), which rate-limits checkout and verifies every webhook signature. |
+| Billing caps + alerts on paid services | ⚠️ | There is no per-account spend cap on the Groq key. The free tier limits by rate rather than by bill, so abuse shows up as quota exhaustion, but an exposed key can still consume quota and a paid tier would cost money. Rotate `AI_API_KEY` if it leaks and alert on 401/429 spikes **before** the URL is public. Payments themselves run through Dodo (`/api/billing/*`), which rate-limits checkout and verifies every webhook signature. |
 
 Implementation: `apps/web/src/lib/rate-limit.ts` — dependency-free sliding
 window, per-process. If the web app is ever scaled past one instance, move the
@@ -51,8 +56,8 @@ window, per-process. If the web app is ever scaled past one instance, move the
 
 | Item | Status | Notes |
 |---|---|---|
-| Parameterized queries | ✅ | All access is via Prisma's parameterized API. The only raw SQL is `SELECT 1` in the health checks, with no interpolation. |
-| Validate request bodies | ✅ mostly | zod on auth, waitlist, and now disputes. The scans route validates the multipart upload (`.zip` only, ≤20 MB, ≥20 bytes) before use. |
+| Parameterized queries | ✅ | Convex queries and mutations are typed function calls with structured arguments — there is no SQL string to interpolate into, and no raw query path in the app. |
+| Validate request bodies | ✅ mostly | zod on auth, waitlist, and disputes. The scans route validates the multipart upload (`.zip` only, size ceiling, zip magic and central-directory preflight) before use; the chunked route applies the same checks per slice and again at finalize. |
 | No `dangerouslySetInnerHTML` / `eval` | ✅ | Verified by grep: none in `apps/web/src`. React escapes finding text and file names by default, so report content can't become script. |
 | Zip handling (zip-slip, bombs) | ✅ | `apps/worker/src/extract.ts` is genuinely well hardened: rejects absolute/`..`/drive-letter entry paths, re-checks containment after `resolve()`, caps entry count (2,000), per-file size (10 MB) and total uncompressed size (100 MB), extracts directories only as names, and honours an abort signal. |
 | Path traversal in the agent's file tools | ✅ | `isSafePath()` rejects `..`, leading `/`, and backslashes, and only paths already in the repo map can be read. |
@@ -67,7 +72,7 @@ was the single most dangerous thing in the codebase.
 
 | Item | Status | Notes |
 |---|---|---|
-| Untrusted child can't read our secrets | ✅ fixed | `live-target.ts` spawned with `env: { ...process.env, PORT, NODE_ENV }`. An uploaded `server.js` could read `DATABASE_URL`, `REDIS_URL`, `OPENROUTER_API_KEY`, and `SMTP_PASS`, and could also connect straight to Postgres and read, alter, or delete every customer row. Replaced with `sandboxEnv()` — an explicit allowlist of `PATH`, `HOME`, `TMPDIR`, `LANG`, `PORT`, `NODE_ENV` only. |
+| Untrusted child can't read our secrets | ✅ fixed | `live-target.ts` spawned with `env: { ...process.env, PORT, NODE_ENV }`. An uploaded `server.js` could read `CONVEX_ADMIN_KEY`, `AI_API_KEY`, and `SMTP_PASS`, and could also call the backend's internal functions and read, alter, or delete every customer row. Replaced with `sandboxEnv()` — an explicit allowlist of `PATH`, `HOME`, `TMPDIR`, `LANG`, `PORT`, `NODE_ENV` only. |
 | Process isolation for untrusted code | ✅ guarded | Still shares the host with the worker when run in-process — so **production now refuses to start live DAST at all** unless `DAST_SANDBOX_URL` points at the disposable sandbox worker (`sandbox/README.md`, one-shot Fly Machine per scan, no secrets mounted, no route to internal services) or `DAST_ALLOW_INSECURE=1` accepts the risk explicitly. The guard (`assertLiveDastIsolation` in `live-target.ts`) is tested in `tests/dast-guard.test.ts`. A malicious upload also can no longer hide: the malware lens (`packages/scanners/src/malware.ts`) statically flags persistence, credential theft, destructive payloads and obfuscation, rendered as the report's "Suspicious code — flagged, never executed" section. |
 | Non-root container user | ✅ | The runtime stage creates and switches to `vibesec` via `adduser`/`USER vibiesec` (image does `USER vibesec`). Good — it limits the blast radius of the above. |
 | `npm start` runs the upload's own script | ⚠️ | Booting via `npm start` executes the uploaded `package.json`'s start script and any npm lifecycle hooks. Same trust problem as above, same fix (container per scan, no secrets, no network). |
@@ -91,14 +96,14 @@ was the single most dangerous thing in the codebase.
 
 ## 8. Notes on the audit's own blind spots
 
-- The mock store (`apps/web/src/lib/mock-store.ts`) is **dev-only scaffolding**.
-  Every ownership check above is written against it so the guard is in the right
-  place, but when the routes are swapped back to Prisma the same checks must
-  move to the queries (`where: { id, userId }`), not stay in application code
-  alone.
-- Postgres and Redis were not running locally, so the worker pipeline
-  (queue consumer, Semgrep/gitleaks/nuclei, buddy-agent) could not be exercised
-  at runtime. Its code was reviewed statically.
+- The Convex mutations carry the ownership checks, and the suites pin them by
+  reading the function sources rather than running them: without a live
+  deployment there is no integration test proving a cross-owner call returns
+  nothing. Run one against a dev deployment before a release that touches
+  `convex/functions/findings.ts` or `convex/functions/scans.ts`.
+- The worker pipeline (extraction, Semgrep/gitleaks/nuclei, buddy-agent) is
+  exercised only through unit tests; its live-DAST path stays off in the
+  deployment.
 - No dependency audit has been run yet. Run `npm audit` before launch and again
   in CI.
 
@@ -107,9 +112,9 @@ was the single most dangerous thing in the codebase.
 1. **Container-per-scan isolation** with no secrets mounted and no internal
    network access (item 5) — do this before enabling `ENABLE_LIVE_DAST` on a
    public URL.
-2. **Spend cap on the OpenRouter key**, and keep Dodo in `test_mode` until a
-   test purchase → webhook → plan flip has been verified end to end (item 3).
-3. **Postgres RLS** with a non-owner role (item 2).
-4. Move ownership filters into the Prisma queries once the DB path is live
-   (item 8).
-5. `npm audit` in CI.
+2. **Quota/rate cap on the Groq key**, and enable Zero Data Retention, while
+   keeping Dodo in `test_mode` until a test purchase → webhook → plan flip has
+   been verified end to end (item 3).
+3. **Live authorization drill** against a dev deployment: call every internal
+   function with another owner's ids and confirm zero rows move (item 8).
+4. `npm audit` in CI.

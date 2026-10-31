@@ -79,9 +79,11 @@ describe("archive wiring", () => {
     const lib = await src("../apps/web/src/lib/scans.ts");
     const body = lib.slice(lib.indexOf("export async function createScan"));
     expect(body.indexOf("putArchive(")).toBeGreaterThan(-1);
-    expect(body.indexOf("putArchive(")).toBeLessThan(body.indexOf("prisma.scan.create"));
+    expect(body.indexOf("putArchive(")).toBeLessThan(body.indexOf("data.scans.create("));
     expect(body).toContain("archiveKey: key");
-    expect(body).toMatch(/archive: key \? null : Buffer\.from/);
+    // Without S3 the bytes go to Convex storage, never inline on the row.
+    expect(body).toContain("archiveStorageId: storageId");
+    expect(body).toContain("data.chunks.put(input.archive)");
     // A failed insert must not leave the object behind.
     expect(body).toContain("deleteArchive(key)");
   });
@@ -96,12 +98,11 @@ describe("archive wiring", () => {
 
   it("reads the archive back and clears both copies when the scan ends", async () => {
     const pipeline = await src("../apps/web/src/lib/pipeline/index.ts");
-    expect(pipeline).toContain("archiveKey: true");
+    // Three sources, in priority order: chunk slices, Convex storage, S3.
+    expect(pipeline).toContain("data.scans.archiveUrl(scanId)");
     expect(pipeline).toContain("getArchive(scan.archiveKey)");
-    // The legacy/blob path must stay: rows written before the move have no key.
-    expect(pipeline).toMatch(/scan\.archive\s*\n?\s*\?/);
     expect(pipeline).toContain("deleteArchive(storedArchiveKey)");
-    expect(pipeline).toContain("archive: null, archiveKey: null");
+    expect(pipeline).toContain("data.scans.clearArchive(scanId)");
   });
 
   it("tells the visitor when storage rejected the upload", async () => {
@@ -131,9 +132,10 @@ describe("archive wiring", () => {
 
   it("has the column the code writes", async () => {
     const schema = await readFile(
-      new URL("../packages/db/prisma/schema.prisma", import.meta.url),
+      new URL("../convex/schema.ts", import.meta.url),
       "utf8"
     );
-    expect(schema).toMatch(/archiveKey\s+String\?/);
+    expect(schema).toContain("archiveKey: v.optional(v.string())");
+    expect(schema).toContain('archiveStorageId: v.optional(v.id("_storage"))');
   });
 });

@@ -75,6 +75,8 @@ export interface GraphFindingsMeta {
   findings: GraphFindingMeta[];
   total: number;
   truncated: boolean;
+  /** Per-kind transcript-insert timings (n/mean/max, ms) — pacing telemetry. */
+  writeMs?: Record<string, { n: number; mean: number; max: number }>;
 }
 
 /**

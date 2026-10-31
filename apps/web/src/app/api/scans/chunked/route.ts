@@ -1,6 +1,6 @@
 import { NextResponse, after } from "next/server";
 import { revalidateTag } from "next/cache";
-import { prisma, Prisma } from "@vibesec/db";
+import { data } from "@vibesec/db";
 import { processScanJob } from "@/lib/pipeline";
 import { preflightZip, UnsafeArchiveError } from "@/lib/pipeline/extract";
 import { getOwnerId, ensureUser, hasUnlimitedScans } from "@/lib/auth";
@@ -136,12 +136,9 @@ async function init(req: Request) {
   // parallel and a fresh upload re-sends everything), so a row from a killed
   // tab has nothing to resume: deleting it (cascade sweeps its slice rows)
   // beats leaving an invisible 30-minute lock on the account's next scan.
-  const inflight = await prisma.scan.findFirst({
-    where: { ownerId, status: "uploading" },
-    orderBy: { createdAt: "desc" },
-  });
+  const inflight = await data.scans.findUploading(ownerId);
   if (inflight) {
-    await prisma.scan.delete({ where: { id: inflight.id } }).catch(() => {});
+    await data.scans.deleteOne(inflight.id, ownerId).catch(() => {});
   }
 
   // Identity's durable scan budget: the chunked start costs the same token
@@ -150,16 +147,14 @@ async function init(req: Request) {
   const overBudget = await arcjetUserGuard(req, ownerId, { requested: 1 });
   if (overBudget) return overBudget;
 
-  const scan = await prisma.scan.create({
-    data: {
-      ownerId,
-      sourceName: name.slice(0, 200),
-      sourceKind: "zip",
-      status: "uploading",
-      archiveKey: null,
-      archive: null,
-      archiveBytes: 0,
-    },
+  const scan = await data.scans.create({
+    ownerId,
+    sourceName: name.slice(0, 200),
+    sourceKind: "zip",
+    status: "uploading",
+    archiveKey: null,
+    archiveStorageId: null,
+    archiveBytes: 0,
   });
 
   revalidateTag(scanListTag(ownerId));
@@ -184,10 +179,7 @@ async function chunk(req: Request) {
   const scanId = url.searchParams.get("scanId");
   if (!scanId) return badRequest("Which upload is this chunk for?");
 
-  const scan = await prisma.scan.findUnique({
-    where: { id: scanId },
-    select: { ownerId: true, status: true },
-  });
+  const scan = await data.scans.get(scanId);
   if (!scan || scan.ownerId !== ownerId) {
     // Not owning it must read the same as it never existing.
     return badRequest("That upload no longer exists — start the scan again.", 404);
@@ -225,21 +217,18 @@ async function chunk(req: Request) {
   // chunk's server-side latency.
 
   const part = Buffer.from(await file.arrayBuffer());
-  try {
-    // One small INSERT — the whole point of this storage shape: no re-reading
-    // or re-writing of the assembled archive, no cross-region concat per call.
-    await prisma.scanChunk.create({
-      data: { scanId, seq: seqRaw, bytes: part },
-    });
-  } catch (err) {
-    // The (scanId, seq) pair is unique: a retried request whose first delivery
-    // DID land is answered ok without touching the row — duplicate delivery
-    // never stores the slice twice.
-    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
-      return NextResponse.json({ ok: true, duplicate: true });
-    }
-    throw err;
-  }
+  // One small storage write plus one small metadata INSERT — the whole point
+  // of this shape: no re-reading or re-writing of the assembled archive.
+  const storageId = await data.chunks.put(part);
+  // Idempotent on (scanId, seq): a retried slice whose first delivery DID land
+  // is answered ok after the mutation collects the duplicate's bytes.
+  const duplicate = await data.chunks.add({
+    scanId,
+    seq: seqRaw,
+    storageId,
+    size: part.byteLength,
+  });
+  if (duplicate) return NextResponse.json({ ok: true, duplicate: true });
   return NextResponse.json({ ok: true, landed: seqRaw });
 }
 
@@ -256,10 +245,7 @@ async function finalize(req: Request) {
   const scanId = typeof body.scanId === "string" ? body.scanId : "";
   if (!scanId) return badRequest("Which upload is this?");
 
-  const scan = await prisma.scan.findUnique({
-    where: { id: scanId },
-    select: { ownerId: true, status: true, sourceName: true },
-  });
+  const scan = await data.scans.get(scanId);
   if (!scan || scan.ownerId !== ownerId) {
     return badRequest("That upload no longer exists — start the scan again.", 404);
   }
@@ -272,14 +258,12 @@ async function finalize(req: Request) {
     return NextResponse.json({ ok: true, scanId, sourceName: scan.sourceName, sourceKind: "zip" });
   }
 
+  const dropUpload = () => data.scans.deleteOne(scanId, ownerId).catch(() => {});
+
   // The one ordered read of the whole upload, right before assembly.
-  const chunks = await prisma.scanChunk.findMany({
-    where: { scanId },
-    orderBy: { seq: "asc" },
-    select: { seq: true, bytes: true },
-  });
+  const chunks = await data.chunks.listWithUrls(scanId);
   if (chunks.length === 0) {
-    await prisma.scan.delete({ where: { id: scanId } }).catch(() => {});
+    await dropUpload();
     return badRequest("The upload did not transfer — start the scan again.");
   }
   // Contiguous 0..N: a gap means a slice is missing, not corrupt — restart.
@@ -287,20 +271,32 @@ async function finalize(req: Request) {
   // missing way too. Both read as the same failure, and rows are cleaned.
   const whole = chunks.length;
   if (chunks.some((c, i) => c.seq !== i)) {
-    await prisma.scan.delete({ where: { id: scanId } }).catch(() => {});
+    await dropUpload();
     return badRequest("Pieces of the upload are missing — start the scan again.");
   }
-  if (chunks.some((c, i) => i < whole - 1 && c.bytes.byteLength !== CHUNK_SIZE_BYTES)) {
-    await prisma.scan.delete({ where: { id: scanId } }).catch(() => {});
+  if (chunks.some((c, i) => i < whole - 1 && c.size !== CHUNK_SIZE_BYTES)) {
+    await dropUpload();
     return badRequest("Pieces of the upload are missing — start the scan again.");
   }
-  const archive = Buffer.concat(chunks.map((c) => Buffer.from(c.bytes)));
+  const parts = await Promise.all(
+    chunks.map(async (c) => {
+      if (!c.url) throw new Error("slice expired");
+      const res = await fetch(c.url);
+      if (!res.ok) throw new Error(`slice ${c.seq} unreadable (${res.status})`);
+      return new Uint8Array(await res.arrayBuffer());
+    })
+  ).catch(() => null);
+  if (!parts) {
+    await dropUpload();
+    return badRequest("Pieces of the upload expired — start the scan again.");
+  }
+  const archive = Buffer.concat(parts.map((p) => Buffer.from(p)));
   if (archive.byteLength > MAX_BYTES) {
-    await prisma.scan.delete({ where: { id: scanId } }).catch(() => {});
+    await dropUpload();
     return badRequest(`Archive too large (max ${MAX_UPLOAD_MB} MB).`, 413);
   }
   if (archive.byteLength < 22) {
-    await prisma.scan.delete({ where: { id: scanId } }).catch(() => {});
+    await dropUpload();
     return badRequest("That archive looks empty.");
   }
 
@@ -308,30 +304,27 @@ async function finalize(req: Request) {
   // can become a real scan: magic bytes first (cheap), the central-directory
   // preflight second (a bomb refuses for the price of a header parse).
   if (archive[0] !== ZIP_MAGIC[0] || archive[1] !== ZIP_MAGIC[1]) {
-    await prisma.scan.delete({ where: { id: scanId } }).catch(() => {});
+    await dropUpload();
     return badRequest("That file is not a valid .zip archive.");
   }
   try {
     await preflightZip(archive);
   } catch (err) {
     if (err instanceof UnsafeArchiveError) {
-      await prisma.scan.delete({ where: { id: scanId } }).catch(() => {});
+      await dropUpload();
       return badRequest(err.message);
     }
     throw err;
   }
 
   // Accepted: the slices themselves are the storage of record. Storing the
-  // assembled blob here was one more ~31 MB cross-region write per scan —
-  // plus the pipeline then had to read it back for extraction. Both retired:
-  // the pipeline streams these same rows onto its local disk and collects
-  // them in its cleanup. A crash between here and the pipeline start loses
+  // assembled blob here would be one more full-archive write per scan — plus
+  // the pipeline then had to read it back for extraction. Both retired: the
+  // pipeline streams these same slices onto its local disk and collects them
+  // in its cleanup. A crash between here and the pipeline start loses
   // nothing — the row reads "queued", and the idempotent branch above still
   // answers success without touching live slices.
-  await prisma.scan.update({
-    where: { id: scanId },
-    data: { archiveBytes: archive.byteLength, status: "queued" },
-  });
+  await data.chunks.finalize(scanId, archive.byteLength);
 
   const dayStart = startOfUtcDay();
   const usedToday = await countCompletedScans(ownerId, dayStart);
