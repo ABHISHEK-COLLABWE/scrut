@@ -248,7 +248,7 @@ Flow per audit: `init` (owner+gate+sweep prior uploading), `chunk` (per-chunk: N
 Impl strategy (docs-locked):
 1. Action begins: load scan row by `id` via `ctx.runQuery`; if status != queued → `aborted`.
 2. Get storage.InteropServices from chunk metadata docs; get `_storage` `getUrl` of full archive/each chunk; stream to `node:os.tmpdir()` joined slices; on no archive → URL skip.
-3. Stream-unzip with yauzl (never `unzipSync` — 512 MiB memory cap), iterate entries, run `packages/scanners` core heuristics streaming per file (size-gated like today's MAX_BYTES per scan). OPENROUTER key/envs are runtime context (envs set via `npx convex env set OPENROUTER_API_KEY` on the dev deployment when live-testing).
+3. Stream-unzip with yauzl (never `unzipSync` — 512 MiB memory cap), iterate entries, run `packages/scanners` core heuristics streaming per file (size-gated like today's MAX_BYTES per scan). `AI_BASE_URL`/`AI_API_KEY` are runtime context (envs set via `npx convex env set AI_BASE_URL` / `AI_API_KEY` on the dev deployment when live-testing).
 4. Per-file + step events via `ctx.runMutation` of `scanevents:emitEvent`, **await each (chained)** with `writeTimings` captured exactly as today.
 5. Findings: `runMutation findings:replaceFindings` (full Tx).
 6. Setter: `runMutation scans:updateScanStatus` → done/failed.
@@ -286,7 +286,7 @@ Flow: Prisma read all tables from `DATABASE_URL` (Mumbai), map rows 1:1 (ts→ep
 ### Task 14: Prod cutover (STAGED, each gate user-verified)
 
 - [ ] Gate A: user enables the **"Convex" JWT template** in Clerk dashboard + creates/logs into Convex project (`npx convex login` interactive) — both account-owner actions.
-- [ ] Gate B: deploy Convex (`npx convex deploy` with `CONVEX_DEPLOY_KEY` in Vercel env, never printed) + `npx convex env set` for `CLERK_JWT_ISSUER_DOMAIN`/`OPENROUTER_API_KEY`/etc on the prod deployment.
+- [ ] Gate B: deploy Convex (`npx convex deploy` with `CONVEX_DEPLOY_KEY` in Vercel env, never printed) + `npx convex env set` for `CLERK_JWT_ISSUER_DOMAIN`/`AI_BASE_URL`/`AI_API_KEY`/etc on the prod deployment.
 - [ ] Gate C: carrier commit for envs (`NEXT_PUBLIC_CONVEX_URL` etc if used) + Vercel env vars via dashboard; auto-deploy; canary scan.
 - [ ] Gate D: prod parity bench vs baseline (same fixture); AI panel response; SSE graph pump; dashboard list.
 - [ ] Gate E: status update — **Supabase stops being written (feature flag flips default backend)**; Mumbai project then user deletes/pauses by their explicit pick.

@@ -16,7 +16,7 @@ import {
   type AnalystEvent,
   type AnalystResult,
 } from "@vibesec/analyst";
-import { prisma, type Prisma } from "@vibesec/db";
+import { data } from "@vibesec/db";
 import { deleteArchive, getArchive } from "../archive-store.js";
 import { runPresenceAudit } from "../presence-node.js";
 import { probePublicTarget, validateTargetUrl } from "../url-target.js";
@@ -37,7 +37,7 @@ import { buildRepoMap } from "./repomap.js";
  * and each unavailable tool is reported in the transcript as skipped rather than
  * silently counted as a clean result.
  *
- * Everything durable goes to Postgres, which is also what the UI reads, so a
+ * Everything durable goes to Convex, which is also what the UI reads, so a
  * scan survives the function being frozen or recycled mid-run: the report is
  * rebuilt from stored rows, and the status poll in the event stream terminates
  * clients when a scan can no longer progress.
@@ -81,25 +81,16 @@ export async function processScanJob(
   // to as well or `finally` cannot remove it.
   let storedArchiveKey: string | null = null;
 
-  // Every event goes straight to Postgres — that single write is both the live
+  // Every event goes straight to Convex — that single write is both the live
   // feed (the client polls for new rows) and the permanent transcript. There is
   // no second transport to keep in sync.
   //
-  // Inserts are chained rather than fired off in parallel. In production the
-  // database sits behind a connection pooler and is frequently a long way from
-  // the function running this code; a burst of concurrent inserts starves the
-  // pool, and it is the *next* caller that suffers. The original version fired
-  // each event without awaiting, and the batch transaction below then waited out
-  // its entire pool timeout and failed the whole scan with:
-  //
-  //   Invalid `prisma.finding.deleteMany()` invocation:
-  //   Timed out fetching a new connection from the connection pool
-  //
-  // Chaining keeps at most one insert in flight, preserves the transcript's
-  // order, and — because a fire-and-forget write is invisible to `await` —
-  // `flushEvents()` is what lets the pipeline wait for the transcript before it
-  // flips the scan's status or returns. Without that, the last events are lost
-  // whenever the function is frozen as soon as the work is done.
+  // Inserts are chained rather than fired off in parallel: a burst of
+  // concurrent writes buys nothing here, and chaining preserves the
+  // transcript's order. Because a fire-and-forget write is invisible to
+  // `await`, `flushEvents()` is what lets the pipeline wait for the transcript
+  // before it flips the scan's status or returns. Without that, the last events
+  // are lost whenever the function is frozen as soon as the work is done.
   let pendingEvents: Promise<unknown> = Promise.resolve();
 
   // Wall cost of each executed transcript insert, tagged by event kind. The
@@ -108,76 +99,69 @@ export async function processScanJob(
   // (2026-10-30: the drawn-confirm loop measured ~2.4 s per insert against a
   // co-located database — a cost event timestamps alone could not explain.)
   const writeTimings: Array<{ ms: number; kind: string }> = [];
+  // Transcript writes that failed: counted here and surfaced at the flush
+  // points, so a run cannot lose its final lines silently — a lost write
+  // looks identical to a clean stop until someone counts it.
+  let lostWriteCount = 0;
 
   const emit: EmitFn = (agent, level, message, meta) => {
     const kind = typeof meta?.kind === "string" ? meta.kind : "plain";
     pendingEvents = pendingEvents
       .then(async () => {
         const t0 = Date.now();
-        await prisma.scanEvent.create({
-          data: {
-            scanId,
-            agent,
-            level,
-            message,
-            meta: meta === undefined ? undefined : (meta as Prisma.InputJsonValue),
-          },
-        });
+        await data.events.emit(scanId, agent, level, message, meta);
         writeTimings.push({ ms: Date.now() - t0, kind });
       })
-      .catch(() => {});
+      .catch(() => {
+        lostWriteCount += 1;
+      });
   };
 
-  /** Resolve once every queued transcript write has been attempted. */
-  const flushEvents = () => pendingEvents;
+  /**
+   * Resolve once every queued transcript write has been attempted, and
+   * surface the ones that never landed.
+   */
+  const flushEvents = async () => {
+    await pendingEvents;
+    if (lostWriteCount) {
+      console.warn(`[scan ${scanId}] ${lostWriteCount} transcript write(s) lost`);
+      lostWriteCount = 0;
+    }
+    return writeTimings.length;
+  };
 
   try {
-    const scan = await prisma.scan.findUnique({
-      where: { id: scanId },
-      select: {
-        id: true,
-        sourceName: true,
-        sourceKind: true,
-        archive: true,
-        archiveKey: true,
-        status: true,
-      },
-    });
+    const scan = await data.scans.get(scanId);
     if (!scan) throw new Error("scan row not found");
     storedArchiveKey = scan.archiveKey;
-    // A chunked upload has no row copy and no object: its slices ARE the
+    // A chunked upload has no row copy and no single blob: its slices ARE the
     // storage of record now — finalize validated them, queued the row and
     // kept them. They are read here and assembled below, so the archive
-    // travels once per scan instead of twice through the database.
+    // travels once per scan instead of twice.
     // Anything with none of the three shapes has nothing to scan.
-    // Transport note (2026-10-30): production functions run in bom1, so the
-    // database reverted to the original Mumbai project — functions and data
-    // co-located again. The Virginia copy stays intact for instant re-swap.
     let sliceArchive: Uint8Array | null = null;
-    if (scan.sourceKind !== "url" && !scan.archive && !scan.archiveKey) {
-      const sliceRows = await prisma.scanChunk.findMany({
-        // Keyed by the FK column: ScanChunk's own id is its cuid PK, so
-        // keying the read by that PK instead compiles fine, matches nothing,
-        // and reads as "no archive". (Shipped exactly once; types can't
-        // see it.) The regression pin in tests/chunked-upload.test.ts
-        // guards the column name.
-        where: { scanId: scanId },
-        orderBy: { seq: "asc" },
-        select: { seq: true, bytes: true },
-      });
+    if (scan.sourceKind !== "url" && !scan.archiveKey && !scan.archiveStorageId) {
+      const sliceRows = await data.chunks.listWithUrls(scanId);
       if (!sliceRows.length) throw new Error("scan has no uploaded archive to scan");
       // Defensive re-check of finalize's contiguity verdict: gaps read as an
       // interrupted upload, not a corrupt zip.
       if (sliceRows.some((c, i) => c.seq !== i)) {
         throw new Error("uploaded pieces are missing — start the scan again");
       }
-      sliceArchive = Buffer.concat(sliceRows.map((c) => Buffer.from(c.bytes)));
+      if (sliceRows.some((c) => !c.url)) {
+        throw new Error("uploaded pieces expired — start the scan again");
+      }
+      const parts = await Promise.all(
+        sliceRows.map(async (c) => {
+          const res = await fetch(c.url as string);
+          if (!res.ok) throw new Error(`slice ${c.seq} could not be read (${res.status})`);
+          return new Uint8Array(await res.arrayBuffer());
+        })
+      );
+      sliceArchive = concatBytes(parts);
     }
 
-    await prisma.scan.update({
-      where: { id: scanId },
-      data: { status: "running", startedAt: new Date() },
-    });
+    await data.scans.updateStatus(scanId, { status: "running", startedAt: new Date() });
     emit("SYSTEM", "info", `Scan of ${scan.sourceName} started`, {
       // The live scan graph reads its root node from here: the row already
       // exists at the moment the root is due, so no second transport and no
@@ -203,12 +187,20 @@ export async function processScanJob(
     // 1. Materialise the archive the web service stored — three sources, in
     // priority order: a chunked upload's slice rows (assembled here, having
     // never existed as a separate blob), object storage for bucket-installed
-    // scans, or the row for single-body posts and legacy installs. Same bytes
-    // from this point on; only the source differs.
+    // scans, or Convex storage for single-body posts. Same bytes from this
+    // point on; only the source differs.
+    let storedArchive: Uint8Array | null = null;
+    if (!sliceArchive && scan.archiveStorageId) {
+      const url = await data.scans.archiveUrl(scanId);
+      if (!url) throw new Error("the uploaded archive is no longer available — start the scan again");
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`the uploaded archive could not be read (${res.status})`);
+      storedArchive = new Uint8Array(await res.arrayBuffer());
+    }
     const archiveBytes = sliceArchive
       ? sliceArchive
-      : scan.archive
-        ? new Uint8Array(scan.archive)
+      : storedArchive
+        ? storedArchive
         : scan.archiveKey
           ? await getArchive(scan.archiveKey)
           : new Uint8Array(0);
@@ -553,60 +545,59 @@ export async function processScanJob(
         writeMs,
       }
     );
-    // Let the transcript catch up first: these writes are chained onto the
-    // same pooled connection the transaction is about to need.
+    // Let the transcript catch up first: the same backend is about to take the
+    // findings write.
     await flushEvents();
 
-    await prisma.$transaction([
-      prisma.finding.deleteMany({ where: { scanId } }),
-      prisma.finding.createMany({
-        data: finalFindings.map((f) => ({
-          scanId,
-          severity: f.severity,
-          title: f.title,
-          whatIsWrong: f.whatIsWrong ?? null,
-          whyItMatters: f.whyItMatters ?? null,
-          howToFix: f.howToFix ?? null,
-          attackType: f.attackType ?? null,
-          cwe: f.cwe ?? null,
-          path: f.path ?? null,
-          lines: f.lines ?? null,
-          source: f.source,
-          confidence: f.confidence ?? null,
-          reasoning: f.reasoning ?? null,
-          exploitPath: f.exploitPath ?? null,
-          remediation: f.remediation ?? null,
-          dedupeKey: f.dedupeKey,
-          // Which models independently reported this. Dropped silently until
-          // these columns existed, which made the panel's whole point —
-          // cross-model agreement — invisible in the report it produced.
-          models: f.models ?? [],
-          corroboration: f.corroboration ?? null,
-        })),
-      }),
-      prisma.scan.update({
-        where: { id: scanId },          data: {
-            status: "done",
-            riskScore: score,
-            verdictSummary: verdict,
-            stats: {
-              files: repoMap.fileCount,
-              languages: repoMap.languages,
-              frameworks: repoMap.frameworks,
-              toolsUsed: scanRes.toolsUsed,
-              analyst: analystRes.analystName,
-              findingCount: finalFindings.length,
-              // The denominator for the agreement count shown on each finding.
-              // Stored, not inferred: deriving it by parsing the analyst name
-              // would break the moment that format changed.
-              panel: analystRes.panel ?? [],
-              panelSize: analystRes.panel?.length ?? 0,
-              presence: presence as unknown as Prisma.InputJsonValue,
-            },
-            finishedAt: new Date(),
-          },
-      }),
-    ]);
+    // Two mutations where Postgres had one transaction. Each is atomic on its
+    // own (replaceAll swaps the whole finding set in a single mutation); a
+    // crash between them leaves the scan reporting its findings as still
+    // running, which the reaper turns into "failed" — the honest outcome.
+    await data.findings.replaceAll(
+      scanId,
+      finalFindings.map((f) => ({
+        severity: f.severity,
+        title: f.title,
+        whatIsWrong: f.whatIsWrong ?? null,
+        whyItMatters: f.whyItMatters ?? null,
+        howToFix: f.howToFix ?? null,
+        attackType: f.attackType ?? null,
+        cwe: f.cwe ?? null,
+        path: f.path ?? null,
+        lines: f.lines ?? null,
+        source: f.source,
+        confidence: f.confidence ?? null,
+        reasoning: f.reasoning ?? null,
+        exploitPath: f.exploitPath ?? null,
+        remediation: f.remediation ?? null,
+        dedupeKey: f.dedupeKey,
+        // Which models independently reported this. Dropped silently until
+        // these columns existed, which made the panel's whole point —
+        // cross-model agreement — invisible in the report it produced.
+        models: f.models ?? [],
+        corroboration: f.corroboration ?? null,
+      }))
+    );
+    await data.scans.updateStatus(scanId, {
+      status: "done",
+      riskScore: score,
+      verdictSummary: verdict,
+      stats: {
+        files: repoMap.fileCount,
+        languages: repoMap.languages,
+        frameworks: repoMap.frameworks,
+        toolsUsed: scanRes.toolsUsed,
+        analyst: analystRes.analystName,
+        findingCount: finalFindings.length,
+        // The denominator for the agreement count shown on each finding.
+        // Stored, not inferred: deriving it by parsing the analyst name
+        // would break the moment that format changed.
+        panel: analystRes.panel ?? [],
+        panelSize: analystRes.panel?.length ?? 0,
+        presence,
+      },
+      finishedAt: new Date(),
+    });
 
     emit("JUDGE", "success", `Verdict ready — risk score ${score}/100, ${finalFindings.length} finding(s)`);
   } catch (err) {
@@ -616,10 +607,11 @@ export async function processScanJob(
     // Persist the failure line before recording it as the scan's status, so a
     // client reading the transcript sees why it stopped.
     await flushEvents();
-    await prisma.scan
-      .update({
-        where: { id: scanId },
-        data: { status: "failed", error: message.slice(0, 500), finishedAt: new Date() },
+    await data.scans
+      .updateStatus(scanId, {
+        status: "failed",
+        error: message.slice(0, 500),
+        finishedAt: new Date(),
       })
       .catch((dbErr) => console.error("[scan] failed to record failure", dbErr));
   } finally {
@@ -637,25 +629,18 @@ export async function processScanJob(
         console.error(`[scan ${scanId}] could not delete archive`, err)
       );
     }
-    await prisma.scan
-      .updateMany({ where: { id: scanId }, data: { archive: null, archiveKey: null } })
-      .catch(() => {});
+    await data.scans.clearArchive(scanId).catch(() => {});
     // Slice-native scans: their slice rows are this run's disposable
     // footprint as well — collected here with the rest, on success and on
     // failure. Free no-ops for single-body and remote scans (no slice rows).
-    await prisma.scanChunk.deleteMany({ where: { scanId } }).catch(() => {});
-    // This run has reached a terminal state (the `.update` above already ran
+    await data.chunks.removeByScan(scanId).catch(() => {});
+    // This run has reached a terminal state (the write above already ran
     // inside try/catch). Any earlier *terminated* run of the same project is a
     // stacked duplicate of it — replaced, so the rail lists the project once.
     // A sibling run still in flight is not terminal, so the sweep cannot
     // delete a live map mid-write; and only runs older than this one die,
     // never the newer run.
-    const finished = await prisma.scan
-      .findUnique({
-        where: { id: scanId },
-        select: { ownerId: true, sourceName: true, createdAt: true },
-      })
-      .catch(() => null);
+    const finished = await data.scans.get(scanId).catch(() => null);
     if (finished) {
       await purgeSupersededRuns({
         id: scanId,
@@ -728,6 +713,18 @@ function sizeCappedFindings(findings: Finding[]): { findings: GraphFindingWire[]
 /** Beat between per-finding graph events, keeping exactly one sleep helper. */
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Join the downloaded upload slices back into the original archive. */
+function concatBytes(parts: Uint8Array[]): Uint8Array {
+  const total = parts.reduce((n, p) => n + p.byteLength, 0);
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.byteLength;
+  }
+  return out;
 }
 
 function dedupeFindings(fs: Finding[]): Finding[] {

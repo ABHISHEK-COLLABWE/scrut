@@ -2,8 +2,8 @@
  * `npm run models:doctor` — answers "what will a scan actually use, and why?".
  *
  * The AI layer has three sources of truth that can disagree: the env pins an
- * operator sets, the live free-model catalogue, and the static chain shipped in
- * openrouter.ts. When they drift the product degrades quietly — a retired id
+ * operator sets, the live gateway roster, and the process's model cache. When
+ * they drift the product degrades quietly — a retired id
  * burns an attempt on every call, a panel larger than the pool double-seats a
  * family and calls it corroboration, and a key the server cannot see turns every
  * scan heuristic without saying so. None of that shows up in a scan report.
@@ -21,20 +21,21 @@ import { config as loadEnv } from "dotenv";
 import { z } from "zod";
 import {
   DEFAULT_MODEL_CHAIN,
-  OpenRouterError,
+  ProviderError,
   chatJson,
-  fetchKeyStatus,
+  fetchProviderStatus,
   makeChainResolver,
+  providerBaseUrl,
   resolveChain,
   type Role,
-} from "../packages/analyst/src/openrouter.js";
+} from "../packages/analyst/src/provider.js";
 import {
   familyOf,
   fetchCatalogue,
   panelDiversity,
   panelSize,
   resolveModelPool,
-  surveyFreeModels,
+  surveyAvailableModels,
 } from "../packages/analyst/src/models.js";
 import { resolveRedTeamPanel } from "../packages/analyst/src/red-team.js";
 
@@ -68,8 +69,8 @@ async function main(): Promise<void> {
   npm run models:doctor              catalogue, pool, panel, per-role chains
   npm run models:doctor -- --probe   also send one tiny completion per panel seat
 
-Exits 1 when a configured model id is missing from the catalogue, or when the
-key is present but rejected.`);
+Exits 1 when a configured model id is missing from the gateway roster, or when
+a key is present but the gateway rejects it.`);
     return;
   }
 
@@ -79,53 +80,52 @@ key is present but rejected.`);
   // ---- configuration ------------------------------------------------------
   const size = panelSize();
   heading("configuration");
+  console.log(`  AI_BASE_URL        ${providerBaseUrl()}  ${C.dim}(AI_BASE_URL=${env("AI_BASE_URL") || "default"})${C.reset}`);
   console.log(`  ANALYST_MODE       ${env("ANALYST_MODE") || "buddy (default)"}`);
   console.log(`  PANEL_SIZE         ${size === Number.MAX_SAFE_INTEGER ? "all" : size}  ${C.dim}(PANEL_SIZE=${env("PANEL_SIZE") || "unset"})${C.reset}`);
   console.log(`  PANEL_CONCURRENCY  ${env("PANEL_CONCURRENCY") || "4"}  ${C.dim}(PANEL_CONCURRENCY)${C.reset}`);
   console.log(`  MODEL_MIN_CONTEXT  ${env("MODEL_MIN_CONTEXT") || "100000"}  ${C.dim}(MODEL_MIN_CONTEXT)${C.reset}`);
+  console.log(`  MODEL_ALLOW_PRICED ${env("MODEL_ALLOW_PRICED") || "off"}  ${C.dim}(${env("MODEL_ALLOW_PRICED") ? "priced rows kept" : "priced rows excluded"})${C.reset}`);
   console.log(`  AI_TIMEOUT_MS      ${env("AI_TIMEOUT_MS") || "90000"}`);
   console.log(`  BUDDY_MAX_TURNS    ${env("BUDDY_MAX_TURNS") || "8"}`);
 
-  // ---- the key ------------------------------------------------------------
-  // Reported as the app sees it. A key in .env that the server never loaded is
-  // the failure mode this whole line exists to catch: every scan silently runs
-  // the offline heuristic instead.
-  heading("key");
-  const key = env("OPENROUTER_API_KEY");
+  // ---- the gateway --------------------------------------------------------
+  // Reported as the app sees it. A key in .env that the server never loaded, or
+  // a base URL the deployment cannot reach, is the failure mode this whole
+  // section exists to catch: every scan silently runs the offline heuristic.
+  heading("gateway");
+  const key = env("AI_API_KEY");
   if (!key) {
-    console.log(`  ${C.yellow}!${C.reset} OPENROUTER_API_KEY is not set — scans run the offline heuristic`);
-    problems.push("no OPENROUTER_API_KEY");
+    console.log(`  ${C.yellow}!${C.reset} AI_API_KEY is not set — scans run the offline heuristic`);
+    problems.push("no AI_API_KEY");
   } else {
     try {
-      const status = await fetchKeyStatus(key);
-      const allowance =
-        status.freeDailyRemaining === null
-          ? "no free-model daily cap reported"
-          : `${status.freeDailyRemaining}/${status.freeDailyLimit ?? "?"} free requests left today`;
-      console.log(`  ${C.green}✓${C.reset} accepted · ${status.isFreeTier ? "free tier" : "paid tier"} · ${allowance}`);
-      const perScan = Number(env("BUDDY_MAX_TURNS") || 8) + (size === Number.MAX_SAFE_INTEGER ? 0 : size) + 2;
-      if (status.freeDailyRemaining !== null && status.freeDailyRemaining >= 0) {
-        console.log(`  ${C.dim}a buddy-mode scan costs about ${perScan} calls, so this allowance buys ~${Math.max(0, Math.floor(status.freeDailyRemaining / perScan))} more${C.reset}`);
+      const status = await fetchProviderStatus();
+      if (status.reachable) {
+        console.log(`  ${C.green}✓${C.reset} ${status.baseUrl} answered · ${status.modelCount} model id(s)`);
+      } else {
+        console.log(`  ${C.red}✗${C.reset} ${status.baseUrl} unreachable — the analyst would fall back to heuristics`);
+        problems.push(`gateway unreachable at ${status.baseUrl}`);
       }
     } catch (err) {
       const detail = String(err instanceof Error ? err.message : err).slice(0, 200);
-      console.log(`  ${C.red}✗${C.reset} rejected — ${detail}`);
-      problems.push("OPENROUTER_API_KEY rejected by the API");
+      console.log(`  ${C.red}✗${C.reset} gateway rejected the probe — ${detail}`);
+      problems.push("AI_API_KEY rejected by the gateway");
     }
   }
 
-  // ---- catalogue ----------------------------------------------------------
+  // ---- roster -------------------------------------------------------------
   const catalogue = await fetchCatalogue();
   if (!catalogue.length) {
-    console.log(`\n${C.red}✗${C.reset} could not read the OpenRouter catalogue — nothing else can be resolved`);
+    console.log(`\n${C.red}✗${C.reset} could not read the gateway roster — nothing else can be resolved`);
     process.exitCode = 1;
     return;
   }
-  const survey = surveyFreeModels(catalogue);
+  const survey = surveyAvailableModels(catalogue);
   const ids = new Set(catalogue.map((m) => m.id));
 
-  heading("catalogue");
-  console.log(`  ${survey.total} entries · ${survey.free} free · ${C.bold}${survey.models.length} usable${C.reset}  ${C.dim}(>=${ctx(survey.minContext)} ctx, JSON output, text only)${C.reset}`);
+  heading("roster");
+  console.log(`  ${survey.total} entries · ${survey.unpriced} unpriced · ${C.bold}${survey.models.length} usable${C.reset}  ${C.dim}(${env("MODEL_ALLOW_PRICED") ? "priced rows allowed, " : "priced ids excluded, "}text only, JSON when declared)${C.reset}`);
   const rejected = Object.entries(survey.rejected)
     .filter(([, n]) => n > 0)
     .map(([reason, n]) => `${n} ${reason}`);
@@ -134,8 +134,8 @@ key is present but rejected.`);
   // ---- pool ---------------------------------------------------------------
   heading(`pool ${C.dim}(best first, ${survey.models.length} models / ${new Set(survey.models.map((m) => familyOf(m.id))).size} families)${C.reset}`);
   if (!survey.models.length) {
-    console.log(`  ${C.red}✗${C.reset} no usable free model — calls fall back to the static chain`);
-    problems.push("empty free-model pool");
+    console.log(`  ${C.red}✗${C.reset} no usable model — calls fail until AI_MODEL is pinned or the roster widens`);
+    problems.push("empty model pool");
   }
   survey.models.forEach((m, i) => {
     const json = m.structured ? "json+structured" : "json";
@@ -168,7 +168,7 @@ key is present but rejected.`);
   // ---- per-role chains ----------------------------------------------------
   // `rt` is the panel above, not a chain: the red team runs one independent
   // model per seat, deliberately without fallbacks.
-  const resolver = makeChainResolver(env("OPENROUTER_MODEL") || undefined);
+  const resolver = makeChainResolver(env("AI_MODEL") || undefined);
   const bound = await resolveModelPool({});
   heading("roles");
   for (const role of ROLES) {
@@ -204,9 +204,11 @@ key is present but rejected.`);
   for (const [id, sources] of toCheck) {
     if (ids.has(id)) {
       const listing = catalogue.find((m) => m.id === id);
-      const note = id.startsWith("openrouter/")
-        ? "router id — OpenRouter chooses the model, so a call it serves is not attributable"
-        : `${ctx(listing?.context_length ?? 0)} ctx`;
+      const note = id.startsWith("combo:") || /^kilo-auto\//i.test(id)
+        ? "router id — the gateway chooses the model, so a call it serves is not attributable"
+        : listing?.context_length
+          ? `${ctx(listing.context_length)} ctx`
+          : "context not advertised";
       console.log(`  ${C.green}✓${C.reset} ${pad(id, 46)} ${C.dim}${note}${C.reset}`);
     } else {
       dead++;
@@ -239,22 +241,23 @@ key is present but rejected.`);
         // The reason lives in `detail` (one line per attempt), not in the
         // summary message — a 429 and a retired id look identical without it.
         const detail =
-          err instanceof OpenRouterError && err.detail.length
+          err instanceof ProviderError && err.detail.length
             ? err.detail[err.detail.length - 1]!
             : String(err instanceof Error ? err.message : err);
         // The aggregate error carries no status (it summarises a whole chain),
         // so the status comes from the attempt line it recorded.
         const status =
-          (err instanceof OpenRouterError && err.status) ||
-          Number(/openrouter (\d{3}):/.exec(detail)?.[1]) ||
+          (err instanceof ProviderError && err.status) ||
+          Number(/gateway (\d{3}):/.exec(detail)?.[1]) ||
           undefined;
-        const reason = detail.replace(`${model}: `, "").replace(/^openrouter \d{3}: /, "");
+        const reason = detail.replace(`${model}: `, "").replace(/^gateway \d{3}: /, "");
         console.log(
           `  ${C.red}✗${C.reset} ${pad(model, 46)} ${Date.now() - started}ms${status ? ` ${C.red}${status}${C.reset}` : ""} ${C.dim}${reason.slice(0, 120)}${C.reset}`
         );
-        // 400/402/404 mean the model exists in the catalogue but this request
-        // can never succeed — a retired id, no credit, or an endpoint that
-        // refuses our payload (seen live: minimax rejects `reasoning: disabled`).
+        // 400/402/404 mean the model exists in the roster but this request can
+        // never succeed — a retired id, no credit, or an endpoint that refuses
+        // our payload (seen live: some models reject a thinking level they do
+        // not offer).
         // 429/5xx/timeouts are the free tier being the free tier: report them,
         // but do not fail the check on a bad minute.
         if (status === 400 || status === 402 || status === 404) {
@@ -268,7 +271,7 @@ key is present but rejected.`);
   // ---- verdict ------------------------------------------------------------
   heading(problems.length ? "problems" : "verdict");
   if (!problems.length) {
-    console.log(`  ${C.green}✓${C.reset} every configured id exists; panel, pool and roles agree`);
+    console.log(`  ${C.green}✓${C.reset} every configured id exists; gateway, panel, pool and roles agree`);
   } else {
     for (const p of problems) console.log(`  ${C.red}✗${C.reset} ${p}`);
     process.exitCode = 1;

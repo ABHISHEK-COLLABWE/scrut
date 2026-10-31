@@ -34,22 +34,30 @@ describe("scan delete", () => {
       lib.indexOf("export async function deleteScan"),
       lib.indexOf("export async function deleteAllFindings")
     );
-    expect(scoped).toMatch(/ownerId:\s*input\.ownerId/);
-    expect(scoped).toMatch(/status:\s*\{\s*in:\s*\["done",\s*"failed"\]\s*\}/);
-    expect(scoped).toContain("scan.deleteMany");
-    // A single-row delete by id would drop the ownership and status guards.
-    expect(scoped).not.toContain(".scan.delete(");
+    expect(scoped).toContain("data.scans.deleteOne(input.scanId, input.ownerId)");
+    expect(scoped).toContain('res.reason === "running"');
+
+    // Ownership and the live-run guard live inside the mutation, so a scan
+    // that started between a read and the delete is never removed mid-run.
+    const fn = await src("../convex/functions/scans.ts");
+    const mutation = fn.slice(fn.indexOf("export const deleteOne"));
+    expect(mutation).toContain("row.ownerId !== ownerId");
+    expect(mutation).toContain('row.status === "queued" || row.status === "running"');
+    expect(mutation).toContain('reason: "running"');
   });
 
-  it("relies on the schema cascading findings and events", async () => {
-    const schema = await readFile(
-      new URL("../packages/db/prisma/schema.prisma", import.meta.url),
-      "utf8"
+  it("relies on the scan mutation cascading findings and events", async () => {
+    // Convex has no ON DELETE CASCADE: deleteChildren is the cascade, and it
+    // must sweep both tables plus the stored slice objects.
+    const fn = await src("../convex/functions/scans.ts");
+    const sweep = fn.slice(
+      fn.indexOf("async function deleteChildren"),
+      fn.indexOf("export const deleteOne")
     );
-    const finding = schema.slice(schema.indexOf("model Finding"), schema.indexOf("model ScanEvent"));
-    const event = schema.slice(schema.indexOf("model ScanEvent"), schema.indexOf("model WaitlistEntry"));
-    expect(finding).toMatch(/onDelete:\s*Cascade/);
-    expect(event).toMatch(/onDelete:\s*Cascade/);
+    for (const table of ["findings", "scan_events", "scan_chunks"]) {
+      expect(sweep, `deleteChildren must sweep ${table}`).toContain(`"${table}"`);
+    }
+    expect(sweep).toContain('ctx.storage.delete(chunk.storageId)');
   });
 
   it("offers the control only for finished scans, and only when signed in", async () => {

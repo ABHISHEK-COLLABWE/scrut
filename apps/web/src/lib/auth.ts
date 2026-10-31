@@ -9,7 +9,7 @@
  * mutations that read `ownerId` each refuse a null owner.
  */
 import { auth, currentUser } from "@clerk/nextjs/server";
-import { prisma } from "@vibesec/db";
+import { data } from "@vibesec/db";
 import { isProRow, type BillingSummary } from "./billing";
 
 export type { BillingSummary };
@@ -18,13 +18,6 @@ export async function getOwnerId(): Promise<string | null> {
   const { userId } = await auth();
   return userId ?? null;
 }
-
-/** The plan columns every gate reads. */
-const PLAN_SELECT = {
-  plan: true,
-  planStatus: true,
-  planRenewsAt: true,
-} as const;
 
 /**
  * True when this account holds Pro.
@@ -35,10 +28,7 @@ const PLAN_SELECT = {
  * Pro when its paid month runs out even if the expiry webhook is delayed.
  */
 export async function isProUser(clerkId: string): Promise<boolean> {
-  const row = await prisma.user.findUnique({
-    where: { clerkId },
-    select: PLAN_SELECT,
-  });
+  const row = await data.users.getByClerk(clerkId);
   return row ? isProRow(row) : false;
 }
 
@@ -67,14 +57,7 @@ export async function hasLiveUrlScans(): Promise<boolean> {
 export async function getBillingSummary(): Promise<BillingSummary | null> {
   const { userId } = await auth();
   if (!userId) return null;
-  const row = await prisma.user.findUnique({
-    where: { clerkId: userId },
-    select: {
-      ...PLAN_SELECT,
-      dodoCustomerId: true,
-      dodoSubscriptionId: true,
-    },
-  });
+  const row = await data.users.getByClerk(userId);
   if (!row) {
     return { isPro: false, canManage: false, renewsAt: null, cancelled: false };
   }
@@ -121,10 +104,14 @@ export async function ensureUser(): Promise<void> {
     imageUrl: user.imageUrl,
     ...(verified ? { emailVerifiedAt: new Date() } : {}),
   };
-  await prisma.user.upsert({
-    where: { clerkId: user.id },
-    update: profile,
-    create: { clerkId: user.id, ...profile },
+  await data.users.ensure({
+    clerkId: user.id,
+    email,
+    firstName: profile.firstName,
+    lastName: profile.lastName,
+    name: profile.name,
+    imageUrl: profile.imageUrl,
+    emailVerifiedAt: verified ? new Date() : null,
   });
 }
 

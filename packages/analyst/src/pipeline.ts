@@ -11,7 +11,7 @@ import {
 } from "@vibesec/core";
 import type { Analyst, AnalystContext, AnalystResult } from "./interface.js";
 import { BT_SYSTEM, JUDGE_SYSTEM, untrusted } from "./prompts.js";
-import { chatJson, resolveChain, usageNote, type Role } from "./openrouter.js";
+import { chatJson, resolveChain, usageNote, type Role } from "./provider.js";
 import { resolveModelPool } from "./models.js";
 import { attachCorroboration } from "./consensus.js";
 import {
@@ -22,11 +22,11 @@ import {
 } from "./red-team.js";
 
 // ---------------------------------------------------------------------------
-// OpenRouter-backed analyst (production path)
+// Gateway-backed analyst (production path)
 // ---------------------------------------------------------------------------
 
-export class OpenRouterAnalyst implements Analyst {
-  analystName = "openrouter";
+export class PipelineAnalyst implements Analyst {
+  analystName = "pipeline";
   /** Role → ordered model ids, resolved at call time (see resolveChain). */
   private readonly chains: (role: Role, signal?: AbortSignal) => Promise<string[]>;
 
@@ -80,7 +80,7 @@ export class OpenRouterAnalyst implements Analyst {
       red = await runRedTeamSolo({
         apiKey: this.apiKey,
         // Solo recovery walks the whole model pool, not the red-team chain:
-        // OPENROUTER_MODEL_RT pins the panel so its members answer
+        // AI_MODEL_RT pins the panel so its members answer
         // independently, and using it here collapsed the fallback to a single
         // model — exactly when every model available should get a chance.
         models: await resolveModelPool({ signal: ctx.signal }),

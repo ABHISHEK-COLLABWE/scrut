@@ -1,6 +1,6 @@
 import { describe, expect, it, afterEach, beforeEach } from "vitest";
 import { readFileSync } from "node:fs";
-import { DEFAULT_MODEL_CHAIN, makeChainResolver } from "../packages/analyst/src/openrouter.js";
+import { DEFAULT_MODEL_CHAIN, makeChainResolver } from "../packages/analyst/src/provider.js";
 import { runPanel } from "../packages/analyst/src/models.js";
 import {
   RT_SYSTEM,
@@ -14,19 +14,23 @@ import {
  * Offline invariants for the AI layer.
  *
  * These exist because of a specific production bug: `createAnalystFromEnv`
- * defaulted to `google/gemini-2.0-flash-001`, which OpenRouter later retired.
+ * defaulted to `google/gemini-2.0-flash-001`, which was later retired.
  * Every test in the deterministic scanner suite still passed — nothing there
  * touches a model — so the product looked healthy while the first realistic
  * configuration (a key, no explicit model) would have failed every scan. The
  * network-free facts that would have caught it live here.
+ *
+ * The static chain is now deliberately empty: the gateway's roster is fetched
+ * live, and a retired id cannot be written down in advance. These tests pin the
+ * precedence rules and the resolver's fallback, not a list of vendor ids.
  */
 
 const ENV_KEYS = [
-  "OPENROUTER_MODEL",
-  "OPENROUTER_MODEL_RECON",
-  "OPENROUTER_MODEL_RT",
-  "OPENROUTER_MODEL_BT",
-  "OPENROUTER_MODEL_JUDGE",
+  "AI_MODEL",
+  "AI_MODEL_RECON",
+  "AI_MODEL_RT",
+  "AI_MODEL_BT",
+  "AI_MODEL_JUDGE",
 ] as const;
 
 describe("model chain resolution", () => {
@@ -44,49 +48,44 @@ describe("model chain resolution", () => {
     }
   });
 
-  it("falls back to the built-in chain when nothing is configured", () => {
+  it("falls back to the empty static chain when nothing is configured", () => {
+    // Discovery is the source of truth; an empty fallback means "ask the
+    // gateway", not "try a vendor id nobody can vouch for".
     for (const role of ["recon", "rt", "bt", "judge"] as const) {
       expect(makeChainResolver()(role)).toEqual(DEFAULT_MODEL_CHAIN);
     }
   });
 
   it("splits a comma-separated chain and trims it", () => {
-    process.env.OPENROUTER_MODEL = " a/b , c/d ,, e/f ";
+    process.env.AI_MODEL = " a/b , c/d ,, e/f ";
     expect(makeChainResolver()("rt")).toEqual(["a/b", "c/d", "e/f"]);
   });
 
   it("lets a per-role variable beat the global one", () => {
-    process.env.OPENROUTER_MODEL = "global/model";
-    process.env.OPENROUTER_MODEL_BT = "verifier/model";
+    process.env.AI_MODEL = "global/model";
+    process.env.AI_MODEL_BT = "verifier/model";
     const chain = makeChainResolver();
     expect(chain("bt")).toEqual(["verifier/model"]);
     expect(chain("rt")).toEqual(["global/model"]);
   });
 
   it("honours an explicit override above the global variable", () => {
-    process.env.OPENROUTER_MODEL = "global/model";
+    process.env.AI_MODEL = "global/model";
     expect(makeChainResolver("explicit/model")("rt")).toEqual(["explicit/model"]);
   });
 
   it("treats a blank variable as unset rather than as a model named ''", () => {
-    process.env.OPENROUTER_MODEL = "   ";
+    process.env.AI_MODEL = "   ";
     expect(makeChainResolver()("rt")).toEqual(DEFAULT_MODEL_CHAIN);
   });
 });
 
-describe("the shipped default chain", () => {
-  it("carries at least two models, so one retirement cannot break scanning", () => {
-    // The whole point of the chain: a single id can vanish from the catalogue
-    // without warning, and a one-entry chain means that is a product outage.
-    expect(DEFAULT_MODEL_CHAIN.length).toBeGreaterThanOrEqual(2);
-  });
-
-  it("contains well-formed, unique model ids", () => {
-    for (const id of DEFAULT_MODEL_CHAIN) {
-      expect(id).toMatch(/^[a-z0-9][\w.-]*\/[\w.:-]+$/i);
-      expect(id).not.toMatch(/\s/);
-    }
-    expect(new Set(DEFAULT_MODEL_CHAIN).size).toBe(DEFAULT_MODEL_CHAIN.length);
+describe("the static fallback chain", () => {
+  it("stays empty so discovery always wins", () => {
+    // A hardcoded id is a promise that the gateway still serves it. The roster
+    // is re-fetched by the gateway itself, so the only honest static list here
+    // is no list at all.
+    expect(DEFAULT_MODEL_CHAIN).toEqual([]);
   });
 });
 

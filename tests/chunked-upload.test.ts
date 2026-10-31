@@ -5,13 +5,15 @@ import { readFileSync } from "node:fs";
  * The chunked intake: how a project bigger than Vercel's request-body cap
  * still reaches the scanner. The platform kills any single body over ~4.5 MB
  * (413 FUNCTION_PAYLOAD_TOO_LARGE) before app code runs, so the large-zip
- * path slices into per-request pieces stored as their OWN rows (one small
- * INSERT each — no re-writing of a growing archive, which is what made the
- * first version of this path slower than the small one), and the SERVER
- * reassembles with the same validations the one-request POST applies.
+ * path slices into per-request pieces stored as their OWN records (one small
+ * storage write + one small metadata insert each — no re-writing of a growing
+ * archive, which is what made the first version of this path slower than the
+ * small one), and the SERVER reassembles with the same validations the
+ * one-request POST applies.
  *
- * Units cover the shared constants; the route and uploader wiring follow the
- * source-assertion style this suite family uses.
+ * Units cover the shared constants; the route, the Convex functions behind it
+ * and the uploader wiring follow the source-assertion style this suite family
+ * uses.
  */
 import {
   CHUNK_BODY_MB,
@@ -34,10 +36,19 @@ const singleRoute = readFileSync(
   new URL("../apps/web/src/app/api/scans/route.ts", import.meta.url),
   "utf8"
 );
-const schema = readFileSync(
-  new URL("../packages/db/prisma/schema.prisma", import.meta.url),
+const pipelineFile = readFileSync(
+  new URL("../apps/web/src/lib/pipeline/index.ts", import.meta.url),
   "utf8"
 );
+const chunksFn = readFileSync(
+  new URL("../convex/functions/chunks.ts", import.meta.url),
+  "utf8"
+);
+const scansFn = readFileSync(
+  new URL("../convex/functions/scans.ts", import.meta.url),
+  "utf8"
+);
+const schema = readFileSync(new URL("../convex/schema.ts", import.meta.url), "utf8");
 
 describe("chunk constants", () => {
   it("chunks fit the platform body cap with headroom for multipart overhead", () => {
@@ -67,7 +78,6 @@ describe("chunk constants", () => {
 describe("chunked route wiring", () => {
   it("init mirrors the single-body start's gates before any row exists", () => {
     const idx = (s: string) => route.indexOf(s);
-    expect(route).toContain("arcjetGuard(req)");
     // Edge guard, then sign-in, then the mirror row, then the day window —
     // and the row is created only after the token budget is paid.
     const order = [
@@ -76,33 +86,36 @@ describe("chunked route wiring", () => {
       idx("ensureUser()"),
       idx("countCompletedScans(ownerId"),
       idx("arcjetUserGuard(req"),
-      // The comma matters: it matches the create's data block, not the
-      // findFirst that checks for an in-flight upload before paying.
-      idx('status: "uploading",'),
+      idx("data.scans.create({"),
     ];
+    for (let i = 0; i < order.length; i++) expect(order[i]).toBeGreaterThan(-1);
     for (let i = 1; i < order.length; i++) {
       expect(order[i]).toBeGreaterThan(order[i - 1]);
     }
+    // The row opens as "uploading" — chunks land only while it says so.
+    expect(route).toContain('status: "uploading",');
   });
 
   it("one in-flight upload owned the account — and a new start now cancels the old one", () => {
     // last-wins: a killed tab left an INVISIBLE uploading row that locked new
     // starts out for its staleness window (and the seat never showed why).
     // The redesign has no resume contract left, so init sweeps the old row
-    // and its slice rows cascade with it.
-    expect(route).toContain('findFirst({\n    where: { ownerId, status: "uploading" }');
+    // and its slice records go with it.
+    expect(route).toContain("data.scans.findUploading(ownerId)");
     expect(route).not.toContain("upload_in_progress");
-    const findInflight = route.indexOf('findFirst({\n    where: { ownerId, status: "uploading" }');
-    const sweepDelete = route.indexOf("prisma.scan.delete({ where: { id: inflight.id } })", findInflight);
+    const findInflight = route.indexOf("data.scans.findUploading(ownerId)");
+    const sweepDelete = route.indexOf("data.scans.deleteOne(inflight.id, ownerId)", findInflight);
     expect(sweepDelete).toBeGreaterThan(findInflight);
     // No staleness window between them: the sweep is unconditional.
     expect(route.slice(findInflight, sweepDelete)).not.toContain("Date.now()");
   });
 
-  it("each chunk is its own small INSERT — never a re-write of the archive", () => {
+  it("each chunk is its own small write — never a re-write of the archive", () => {
     // The speed contract: the old append design re-read + re-wrote the whole
     // buffer per chunk (~224 MB of cross-region traffic for a 25 MB zip).
-    expect(route).toContain("prisma.scanChunk.create");
+    // Slice bytes go to _storage, metadata to its own scan_chunks row.
+    expect(route).toContain("data.chunks.put(part)");
+    expect(route).toContain("data.chunks.add({");
     expect(route).not.toContain("Buffer.concat([Buffer.from(scan.archive");
     expect(route).not.toContain("archive: assembled");
   });
@@ -119,33 +132,38 @@ describe("chunked route wiring", () => {
 
   it("one round trip of writing per slice — the per-chunk counter is retired", () => {
     // Measured: the intake ceiling's running counter forced a second serial
-    // cross-region UPDATE into every slice POST the client was waiting on.
-    // Its only consumer was the sum check, which enforced nothing MAX_SEQ
-    // (a full slice count × slice size ≤ the ceiling, by the ceil() math)
-    // doesn't already — so the route now writes the slice row and answers.
+    // round trip into every slice POST the client was waiting on. Its only
+    // consumer was the sum check, which enforced nothing MAX_SEQ (a full
+    // slice count × slice size ≤ the ceiling, by the ceil() math) doesn't
+    // already — so the route writes the slice and answers.
     expect(route).not.toContain("archiveBytes: { increment");
     expect(route).not.toContain("(scan.archiveBytes ?? 0) + file.size");
-    // The intake SELECT stopped carrying the counter it no longer reads.
-    expect(route).toContain("select: { ownerId: true, status: true }");
-    // The one write that remains is the slice row itself.
-    const insert = route.indexOf("prisma.scanChunk.create");
-    const answer = route.indexOf('NextResponse.json({ ok: true, landed: seqRaw })', insert);
+    // The intake read carries ownership and status only.
+    expect(route).toContain("const scan = await data.scans.get(scanId);");
+    // The one write that remains is the slice itself.
+    const insert = route.indexOf("await data.chunks.add({");
+    const answer = route.indexOf("NextResponse.json({ ok: true, landed: seqRaw })", insert);
     expect(answer).toBeGreaterThan(-1);
-    expect(route.slice(insert, answer)).not.toContain("prisma.scan.update");
+    expect(route.slice(insert, answer)).not.toContain("data.scans.update");
   });
 
   it("a re-delivered slice is a no-op, not corruption", () => {
-    // The (scanId, seq) unique pair decides: on P2002 the slice already
-    // landed, so the route answers ok without touching the row.
-    expect(route).toContain("Prisma.PrismaClientKnownRequestError");
-    expect(route).toContain('"P2002"');
+    // The by_scan_seq lookup decides inside one mutation: if the slice
+    // already landed, its duplicate bytes are collected and the route answers
+    // ok without touching the row. Convex has no unique constraint to lean
+    // on — the serializable mutation IS the guard.
+    expect(route).toContain("if (duplicate) return NextResponse.json({ ok: true, duplicate: true });");
+    expect(chunksFn).toContain('withIndex("by_scan_seq"');
+    expect(chunksFn).toContain("if (existing) {");
+    expect(chunksFn).toContain("{ duplicate: true }");
   });
 
   it("finalize validates like the single-body POST before queueing", () => {
     const magic = route.lastIndexOf("if (archive[0] !== ZIP_MAGIC[0]");
     const preflight = route.lastIndexOf("await preflightZip(archive)");
-    const queued = route.lastIndexOf('status: "queued"');
+    const queued = route.lastIndexOf("await data.chunks.finalize(scanId, archive.byteLength);");
     const pipeline = route.lastIndexOf("await processScanJob({ scanId });");
+    expect(magic).toBeGreaterThan(-1);
     expect(preflight).toBeGreaterThan(magic);
     expect(queued).toBeGreaterThan(preflight);
     // The pipeline fires after the response — queued at click, scanned to 300s.
@@ -155,53 +173,62 @@ describe("chunked route wiring", () => {
   });
 
   it("assembly reads the slices once, in order, and refuses gaps", () => {
-    expect(route).toContain('orderBy: { seq: "asc" }');
-    expect(route).toContain("Buffer.concat(chunks.map");
+    expect(route).toContain("data.chunks.listWithUrls(scanId)");
+    expect(route).toContain("Buffer.concat(parts.map");
     // A missing middle slice is a restart, not a corrupt zip.
     expect(route).toContain("c.seq !== i");
-    expect(route).toContain("c.bytes.byteLength !== CHUNK_SIZE_BYTES");
+    expect(route).toContain("c.size !== CHUNK_SIZE_BYTES");
   });
 
   it("atomic rejects clean up the abandoned row; stray slices never outlive it", () => {
     // A rejected finalize must not leave an amber "uploading" ghost in the
-    // rail: invalid zips delete their row before answering, and the row carries
-    // its own slice rows with it (ON DELETE CASCADE). The pipeline collects
-    // whatever slices remain on the success side.
-    expect(route.match(/prisma\.scan\.delete/g)?.length).toBeGreaterThanOrEqual(5);
-    // Finalize no longer collects slice rows anywhere: on a re-finalize they
-    // are the row's live storage (the pipeline reads them), on reject the row
+    // rail: invalid zips delete their row before answering, and the row's
+    // delete sweeps its slice records with it. The pipeline collects whatever
+    // slices remain on the success side.
+    expect(route.match(/await dropUpload\(\)/g)?.length).toBeGreaterThanOrEqual(6);
+    // Finalize never collects slice rows anywhere: on a re-finalize they are
+    // the row's live storage (the pipeline reads them), on reject the row
     // delete sweeps them, and on failure the pipeline's cleanup collects them.
-    expect(route.match(/scanChunk\.deleteMany/g)).toBeNull();
+    expect(route).not.toContain("data.chunks.removeByScan");
+    // Convex has no ON DELETE CASCADE — the scan mutations do the sweeping.
+    const sweepStart = scansFn.indexOf("async function deleteChildren");
+    const sweepEnd = scansFn.indexOf("export const deleteOne", sweepStart);
+    expect(sweepStart).toBeGreaterThan(-1);
+    expect(sweepEnd).toBeGreaterThan(sweepStart);
+    const sweep = scansFn.slice(sweepStart, sweepEnd);
+    expect(sweep).toContain('"scan_chunks"');
+    expect(sweep).toContain("await ctx.storage.delete(chunk.storageId)");
+    expect(scansFn.match(/deleteChildren\(ctx, id\)/g)?.length).toBeGreaterThanOrEqual(3);
   });
 
   it("chunked archives are never stored as a row blob — slices are the storage of record", () => {
     // The travel-once contract: finalize validates the assembled buffer but
-    // stores only its size, so the ~31 MB blob write (and the pipeline's
+    // records only its size, so the ~31 MB blob write (and the pipeline's
     // re-read of it) are gone from every scan.
-    expect(route).toContain('data: { archiveBytes: archive.byteLength, status: "queued" }');
+    expect(route).toContain("await data.chunks.finalize(scanId, archive.byteLength);");
     expect(route).not.toContain("data: { archive, archiveBytes");
     // The idempotent branch answers, it does not collect.
-    expect(route).not.toContain("scanChunk.count({ where: { scanId } })");
+    expect(route).not.toContain("chunks.list(scanId)");
 
-    const pipelineFile = readFileSync("apps/web/src/lib/pipeline/index.ts", "utf8");
-    // The pipeline materializes from slice rows and re-checks contiguity.
-    expect(pipelineFile).toContain("prisma.scanChunk.findMany");
-    expect(pipelineFile).toContain("Buffer.concat(sliceRows.map");
-    // The slice query keys on the scan's FK column (scanId) — ScanChunk's own
-    // id is a cuid PK, so a bare `where: { id: scanId }` compiles, matches
-    // nothing, and fails every large upload as "no uploaded archive to scan".
-    // Shipped exactly once (2026-10-30, prod); types cannot see this.
-    expect(pipelineFile).toMatch(/scanChunk\.findMany\(\{[\s\S]{0,400}?where: \{ scanId/);
-    expect(pipelineFile).not.toMatch(/scanChunk\.findMany\(\{[\s\S]{0,400}?where: \{ id:/);
-    // Slices rank ahead of the row blob and object storage.
+    // The pipeline materializes from slice records and re-checks contiguity.
+    expect(pipelineFile).toContain("data.chunks.listWithUrls(scanId)");
+    expect(pipelineFile).toContain("concatBytes(parts)");
+    // The slice query keys on the scan's FK field (scanId) through
+    // by_scan_seq — never on a slice's own id. A `q.eq(\"id\", scanId)`
+    // lookup compiles, matches nothing, and fails every large upload as
+    // "no uploaded archive to scan"; types cannot see this.
+    expect(chunksFn).toMatch(/withIndex\("by_scan_seq", \(q\) => q\.eq\("scanId", scanId\)\)/);
+    expect(chunksFn).not.toMatch(/scan_chunks[\s\S]{0,200}?q\.eq\("id"/);
+    // Slices rank ahead of Convex storage and object storage.
     const slice = pipelineFile.indexOf("sliceArchive");
-    const blob = pipelineFile.indexOf("new Uint8Array(scan.archive)");
+    const blob = pipelineFile.indexOf("scan.archiveStorageId");
     const object = pipelineFile.indexOf("await getArchive(scan.archiveKey)");
     expect(slice).toBeGreaterThan(-1);
     expect(slice).toBeLessThan(blob);
     expect(blob).toBeLessThan(object);
     // And the run's cleanup collects them, success or failure.
-    expect(pipelineFile).toContain("prisma.scanChunk.deleteMany");
+    expect(pipelineFile).toContain("await data.chunks.removeByScan(scanId)");
+    expect(pipelineFile).toContain("await data.scans.clearArchive(scanId)");
   });
 
   it("uses the raw configured ceiling, not the platform-min one", () => {
@@ -225,7 +252,7 @@ describe("uploader wiring", () => {
       idx("?step=init"),
       idx("?step=chunk"),
       idx("?step=finalize"),
-      idx('router.push(`/scan/${scanId}`)'),
+      idx("router.push(`/scan/${scanId}`)"),
     ];
     for (let i = 0; i < order.length; i++) expect(order[i]).toBeGreaterThan(-1);
     for (let i = 1; i < order.length; i++) expect(order[i]).toBeGreaterThan(order[i - 1]);
@@ -253,9 +280,14 @@ describe("single-body route untouched", () => {
 });
 
 describe("chunked storage shape", () => {
-  it("slices are their own table keyed by (scan, position), cascade to the scan", () => {
-    expect(schema).toContain("model ScanChunk {");
-    expect(schema).toContain("@@unique([scanId, seq])");
-    expect(schema).toContain("chunks         ScanChunk[]");
+  it("slices are their own table keyed by (scan, position) with bytes in _storage", () => {
+    // Convex cannot enforce uniqueness; by_scan_seq is the ordering and
+    // idempotency key, and the mutation's lookup is the uniqueness guarantee.
+    expect(schema).toContain("scan_chunks: defineTable({");
+    expect(schema).toContain('storageId: v.id("_storage")');
+    expect(schema).toContain('.index("by_scan_seq", ["scanId", "seq"])');
+    // The metadata row references the scan by its legacy string id, not a
+    // relation — deleting a scan sweeps its chunks in deleteChildren.
+    expect(schema).toMatch(/scanId: v\.string\(\), \/\/ Scan\.id/);
   });
 });

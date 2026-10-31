@@ -213,7 +213,7 @@ export const HIGH_DOCS: Record<
       {
         heading: "How AI fits into a scan",
         paragraphs: [
-          "Deterministic scanners run first and produce evidence: leaked secrets, unsafe calls, dependency problems, configuration issues. For the AI stage, we send a digest of relevant source files together with that evidence, through OpenRouter, which routes each request to one or more model providers. A scan may use a panel of models from different families, and their findings are merged and compared.",
+          "Deterministic scanners run first and produce evidence: leaked secrets, unsafe calls, dependency problems, configuration issues. For the AI stage, we send a digest of relevant source files together with that evidence to Groq's inference API, which runs the selected model and returns its analysis. A scan may use a panel of models from different families, and their findings are merged and compared.",
         ],
       },
       {
@@ -233,8 +233,8 @@ export const HIGH_DOCS: Record<
       {
         heading: "Providers and their practices",
         paragraphs: [
-          "OpenRouter is our AI gateway; it forwards each request to the model provider selected for that scan and does not itself use the content for advertising. Model providers vary by model and may change as the model catalogue changes. Their terms govern whether they retain the request, for how long, and whether they may use it to improve their services. We configure the gateway to route to providers whose terms do not train on API content, and we do not permit our account to opt into training.",
-          "Where a provider is located outside your country, processing involves an international transfer. The Subprocessor List names the gateway and explains how model providers are selected.",
+          "Groq hosts the models we call and its API terms govern the request. The models available change as the catalogue changes. Groq retains inference data for up to 30 days for reliability and states that it does not train on customer inputs; Zero Data Retention is available. Treat uploaded code as disclosed to a third party.",
+          "Where a provider is located outside your country, processing involves an international transfer. The Subprocessor List names Groq and explains how models are selected.",
         ],
       },
       {

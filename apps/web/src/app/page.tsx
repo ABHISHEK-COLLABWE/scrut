@@ -36,7 +36,7 @@ import {
 
 const STACK = [
   { name: "Clerk", role: "auth + sessions", logo: "/logos/clerk.svg" },
-  { name: "Supabase", role: "postgres + rls", logo: "/logos/supabase.svg" },
+  { name: "Convex", role: "database + storage", logo: "/logos/convex.svg" },
   { name: "Arcjet", role: "bot protection", logo: "/logos/arcjet.png" },
   { name: "Vercel", role: "edge hosting", logo: "/logos/vercel.svg" },
 ];
@@ -270,7 +270,7 @@ export default function Landing() {
               Secured by
             </p>
             <p className="sr-only">
-              Secured by Clerk, Supabase, Arcjet and Vercel.
+              Secured by Clerk, Convex, Arcjet and Vercel.
             </p>
             <div className="lf-marquee mt-7" aria-hidden="true">
               <div className="lf-marquee-track">

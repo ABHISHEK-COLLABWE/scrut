@@ -44,20 +44,11 @@ jobs:
 
       - name: Build
         run: npm run build
-        env:
-          # Only needed to satisfy Prisma's client generation at build time; the
-          # build does not connect to a database. The schema reads DIRECT_URL.
-          DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
-          DIRECT_URL: postgresql://ci:ci@localhost:5432/ci
 
       - name: Audit dependencies
         run: npm audit --audit-level=high
 
-      # Fails when a model in the shipped chain no longer exists on OpenRouter.
-      # That is not hypothetical: this project's default model was retired out
-      # from under it, and because the analyst runs inside the scan's try block,
-      # the first person to add an API key would have found every scan failing.
-      # The check skips itself when the catalogue is unreachable, so a network
-      # problem does not redden the build — only a genuine retirement does.
-      - name: Check the model chain against OpenRouter
-        run: npm run verify:ai
+      # The live model check is deliberately not a CI step. It needs a gateway
+      # the runner cannot reach (the default is 127.0.0.1) and an API key, and
+      # without both it silently skips — a green step that proves nothing. Run
+      # it where the gateway lives instead: `AI_LIVE=1 npm run verify:ai`.

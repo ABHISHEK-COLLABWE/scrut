@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { NextResponse } from "next/server";
-import { prisma } from "@vibesec/db";
+import { data } from "@vibesec/db";
 import { clientIp, rateLimit, tooMany } from "@/lib/rate-limit";
 import { arcjetGuard, arcjetSignupGuard } from "@/lib/arcjet";
 
@@ -38,20 +38,17 @@ export async function POST(req: Request) {
   // fleet-wide, where the in-memory one above resets per instance.
   const signupBlocked = await arcjetSignupGuard(req, parsed.data.email);
   if (signupBlocked) return signupBlocked;
-  // Wrap the write: a DB blip must not surface a raw 500 stack to the visitor.
+  // Wrap the write: a backend blip must not surface a raw 500 stack to the visitor.
   let position: number | null = null;
   try {
-    const entry = await prisma.waitlistEntry.upsert({
-      where: { email: parsed.data.email.toLowerCase() },
-      update: {},
-      create: { email: parsed.data.email.toLowerCase(), source: parsed.data.source ?? "paywall" },
-    });
     // Their place in line: how many entries signed up at or before this one.
     // Returns the count, not the email, so the page can say "You're #N" without
     // exposing anyone else's address.
-    position = await prisma.waitlistEntry.count({
-      where: { createdAt: { lte: entry.createdAt } },
-    });
+    const entry = await data.waitlist.upsert(
+      parsed.data.email.toLowerCase(),
+      parsed.data.source ?? "paywall"
+    );
+    position = entry.position;
   } catch {
     return NextResponse.json({ error: "Could not save that right now. Try again." }, { status: 503 });
   }

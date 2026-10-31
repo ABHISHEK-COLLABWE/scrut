@@ -123,10 +123,10 @@ export const ENTERPRISE_DOCS: Record<
               "Global edge, primary processing in the United States.",
             ],
             [
-              "Supabase",
-              "Managed PostgreSQL database and automated backups.",
+              "Convex (Convex, Inc.)",
+              "Backend database and file storage for scans, findings, events and uploaded archives.",
               "Account profile, scans, archives, findings, events, billing identifiers.",
-              "The database region selected for the project (currently hosted on AWS).",
+              "The deployment region selected for the project (US regions offered by Convex).",
             ],
             [
               "Clerk",
@@ -153,16 +153,10 @@ export const ENTERPRISE_DOCS: Record<
               "As disclosed by Dodo; card data is handled by Dodo and its payment partners.",
             ],
             [
-              "OpenRouter",
-              "AI gateway that routes model requests for the analysis stage.",
-              "Source-code digest, scanner evidence, finding context.",
-              "United States.",
-            ],
-            [
-              "Model providers selected through OpenRouter",
+              "Groq, Inc.",
               "Large language model inference for findings, explanations and fixes.",
-              "Source-code digest, scanner evidence, finding context.",
-              "Varies by model; the provider is selected per request.",
+              "Source-code digest, scanner evidence, finding context; an API key identifies our account.",
+              "United States.",
             ],
             [
               "Arcjet",
@@ -176,7 +170,7 @@ export const ENTERPRISE_DOCS: Record<
       {
         heading: "How model providers are selected",
         paragraphs: [
-          "OpenRouter exposes many models from different providers. The scan pipeline selects providers from its configured pool and panel; each request names the model used. Provider terms govern retention and training for that request. We route to providers whose API terms do not use submitted content for training and we do not opt in to training.",
+          "Groq exposes a roster of hosted models, and the scan pipeline selects models from that roster; each request names the model used. Groq retains inference data for up to 30 days for reliability and states that it does not train on customer inputs, and Zero Data Retention is available. Uploaded code should still be treated as disclosed to a third-party provider.",
         ],
       },
       {

@@ -158,7 +158,7 @@ describe("route wiring", () => {
     const guardAt = post.indexOf("arcjetGuard(req)");
     expect(guardAt).toBeGreaterThan(-1);
     // It must run before the database write, not as a cleanup pass after it.
-    expect(post.indexOf("prisma.waitlistEntry")).toBeGreaterThan(guardAt);
+    expect(post.indexOf("data.waitlist.upsert")).toBeGreaterThan(guardAt);
   });
 
   it("validates the waitlist email locally before the signup cloud rule sees it", async () => {
@@ -168,7 +168,7 @@ describe("route wiring", () => {
     // Zod first (syntax), the traits guard second (deliverability) — both
     // ahead of the database write they would otherwise have to undo.
     expect(post.indexOf("safeParse")).toBeLessThan(signupAt);
-    expect(post.indexOf("prisma.waitlistEntry")).toBeGreaterThan(signupAt);
+    expect(post.indexOf("data.waitlist.upsert")).toBeGreaterThan(signupAt);
   });
 
   it("runs the content observers before a scan row or archive is stored", async () => {

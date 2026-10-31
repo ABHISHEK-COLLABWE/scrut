@@ -1,55 +1,56 @@
 import { z } from "zod";
 import type { AnalystEvent } from "./interface.js";
 
-const API_URL = "https://openrouter.ai/api/v1/chat/completions";
-
 /**
- * Default model chain, tried in order.
- *
- * Every id here was checked against OpenRouter's live catalogue before being
- * written down. That check is not optional housekeeping: this file previously
- * defaulted to `google/gemini-2.0-flash-001`, which has since been retired from
- * the catalogue. A retired id does not degrade — OpenRouter answers 404, the
- * analyst throws, and because the analyst runs inside the scan's try block the
- * whole scan fails. A dead default silently converts a working product into one
- * that cannot scan anything the moment a key is added.
- *
- * So: assume any single id can disappear, and carry a chain instead. Free models
- * lead because they cost nothing, and every entry advertises structured/JSON
- * output. Prefer models with a large context window — the repo digest is ~60KB.
+ * The AI transport is any OpenAI-compatible API. Groq is the default target:
+ * it exposes `GET /openai/v1/models` and `POST /openai/v1/chat/completions` at
+ * a public host, so a deployment needs no relay. `AI_BASE_URL` overrides it for
+ * a different provider or a self-hosted gateway.
  */
-export const DEFAULT_MODEL_CHAIN = [
-  // Verified against the live catalogue and a real structured completion
-  // (json_schema, reasoning off): 200 in ~5s. Two former leads were retired out
-  // from under this chain — deepseek-v4-flash:free (404: "unavailable for free")
-  // and nvidia/nemotron-3-super-120b-a12b:free (gone from the catalogue entirely,
-  // Oct 2026, caught by the `npm run verify:ai` gate) — so neither is listed: a
-  // dead first entry burns one attempt of every chain on every scan. The lead is
-  // the id this chain already vouched for; the backstop is the structured sibling
-  // from the same release. Both advertise response_format, which is what the
-  // model survey requires, and carry no expiry in the catalogue. The
-  // higher-scored but unstructured 1M-ctx ids (inkling, nemotron-3-ultra) stay
-  // off: JSON discipline then rests on the prompt alone, which the survey calls
-  // "workable, but not a model we choose deliberately" — the discovered pool
-  // applies the same bar before they are ever picked.
-  "google/gemma-4-31b-it:free", // 262k ctx, highest measured coding score in the pool
-  "google/gemma-4-26b-a4b-it:free", // 262k ctx, response_format; separate id, separate quota
-  "openrouter/free", // router that picks a free model for us
-];
-
-// This list is only reached when catalogue discovery fails (see models.ts), so
-// it stays short. It is still checked against the live catalogue on every
-// `npm run verify:ai` and `npm run models:doctor` run — a retired id here is a
-// bug, not a fact of life.
+const DEFAULT_BASE_URL = "https://api.groq.com/openai/v1";
 
 /**
- * The subset of a raw OpenRouter catalogue entry this project actually reads.
- * Declared here so the free-model pool can be filtered against a fixed fixture
- * in tests without reaching for the network.
+ * Normalise the configured base to `<origin>/v1`, accepting either form, so an
+ * operator pasting the origin does not get `/v1/v1/chat/completions`.
+ */
+export function providerBaseUrl(): string {
+  const raw = (process.env.AI_BASE_URL ?? "").trim() || DEFAULT_BASE_URL;
+  const trimmed = raw.replace(/\/+$/, "");
+  return /\/v\d+$/i.test(trimmed) ? trimmed : `${trimmed}/v1`;
+}
+
+export function providerApiKey(): string {
+  return (process.env.AI_API_KEY ?? "").trim();
+}
+
+/** True when the analyst should run against a model gateway instead of heuristics. */
+export function providerConfigured(): boolean {
+  return Boolean(providerApiKey());
+}
+
+/**
+ * Preferred ids tried in order when nothing is configured and discovery fails.
+ *
+ * Deliberately empty. The provider's roster is fetched live (`GET /v1/models`),
+ * and hosted catalogs add and retire ids without notice, so an id written down
+ * here could only be a guess — and a guessed first entry burns one attempt of
+ * every call. Discovery is the source of truth; `AI_MODEL` is the operator's
+ * explicit pin. A missing pin plus an unreachable roster fails with an
+ * actionable message rather than a dead model id.
+ */
+export const DEFAULT_MODEL_CHAIN: string[] = [];
+
+/**
+ * The subset of a gateway / OpenAI catalogue entry this project reads. The
+ * fields beyond `id` are optional because hosted rosters (Groq, for one)
+ * advertise ids without pricing, benchmark and modality metadata.
  */
 export interface ModelListing {
   id: string;
   name?: string;
+  object?: string;
+  owned_by?: string;
+  created?: number;
   context_length?: number;
   expiration_date?: string | null;
   architecture?: {
@@ -71,12 +72,12 @@ export interface ModelListing {
  * Which prompt is being run. Each role can be pointed at its own chain, which
  * matters for quality: the blue team refuting the red team's own output is
  * strictly weaker if it is the same weights, because it re-derives the same
- * blind spots. Pointing `OPENROUTER_MODEL_BT` at a different family is the
- * cheapest accuracy win available here.
+ * blind spots. Pointing `AI_MODEL_BT` at a different family is the cheapest
+ * accuracy win available here.
  */
 export type Role = "recon" | "rt" | "bt" | "judge";
 
-export class OpenRouterError extends Error {
+export class ProviderError extends Error {
   constructor(
     message: string,
     readonly status?: number,
@@ -84,7 +85,7 @@ export class OpenRouterError extends Error {
     readonly detail: string[] = []
   ) {
     super(message);
-    this.name = "OpenRouterError";
+    this.name = "ProviderError";
   }
 }
 
@@ -94,12 +95,12 @@ export class OpenRouterError extends Error {
 
 /**
  * Builds a resolver so callers ask for a role and get an ordered chain.
- * Precedence: per-role env > explicit override > OPENROUTER_MODEL > defaults.
+ * Precedence: per-role env > explicit override > AI_MODEL > defaults.
  */
 export function makeChainResolver(override?: string): (role: Role) => string[] {
   return (role: Role) => {
-    const perRole = process.env[`OPENROUTER_MODEL_${role.toUpperCase()}`];
-    for (const raw of [perRole, override, process.env.OPENROUTER_MODEL]) {
+    const perRole = process.env[`AI_MODEL_${role.toUpperCase()}`];
+    for (const raw of [perRole, override, process.env.AI_MODEL]) {
       const ids = (raw ?? "")
         .split(",")
         .map((s) => s.trim())
@@ -113,12 +114,11 @@ export function makeChainResolver(override?: string): (role: Role) => string[] {
 /**
  * The model list a role should run with, resolved at call time.
  *
- * A static chain is a promise that exactly those ids are up right now, and free
- * tier ids are not often up: one 429 storm used to exhaust all three entries in
- * a few seconds and end the whole AI phase. The discovered pool is ranked by
- * measured coding score and usually runs to double digits, so the same storm
- * burns a handful of entries and the call still lands. Any explicit env pin
- * still wins — an operator who names models gets exactly those.
+ * The gateway's roster is the free-lane upstream's roster: it changes as models
+ * are added and retired, and a static chain cannot keep up. Discovery returns a
+ * ranked pool, usually double digits, so a rate-limit storm burns a handful of
+ * entries and the call still lands. Any explicit env pin still wins — an
+ * operator who names models gets exactly those.
  */
 export async function resolveChain(
   role: Role,
@@ -127,10 +127,9 @@ export async function resolveChain(
 ): Promise<string[]> {
   const resolver = makeChainResolver(override);
   const pinned = resolver(role);
-  if (pinned !== DEFAULT_MODEL_CHAIN) return pinned;
+  if (pinned.length) return pinned;
   const { resolveModelPool } = await import("./models.js");
-  const pool = await resolveModelPool({ signal });
-  return pool.length ? pool : pinned;
+  return resolveModelPool({ signal });
 }
 
 // ---------------------------------------------------------------------------
@@ -145,7 +144,7 @@ export async function resolveChain(
  * needs to outlive a single scan.
  */
 const cooldownUntil = new Map<string, number>();
-const COOLDOWN_GONE = 24 * 60 * 60 * 1000; // removed from the catalogue
+const COOLDOWN_GONE = 24 * 60 * 60 * 1000; // removed from the roster
 const COOLDOWN_NO_CREDIT = 10 * 60 * 1000;
 /**
  * Rate-limited entries sit out the rest of this scan, not a fixed clock: a
@@ -156,15 +155,31 @@ const COOLDOWN_RATE_LIMIT = 5 * 60 * 1000;
 const COOLDOWN_TRANSIENT = 15 * 1000;
 
 /**
- * Models whose provider refuses a reasoning disable by contract — the request
- * carries `reasoning: { enabled: false }` and the upstream answers with a 400
- * like "Reasoning is mandatory for this endpoint and cannot be disabled".
- * Discovered per process: the first call to such a model pays one wasted
- * attempt, then every later call in this instance sends a bounded low-effort
- * reasoning body the provider actually accepts. Cleared together with the
- * cooldown map by the test hook below.
+ * Thinking levels a model refused, cheapest first. The gateway forwards
+ * `reasoning_effort` verbatim and validates it against the model's own rung
+ * set, so the first request can answer 400: Groq's gpt-oss accepts only
+ * `low|medium|high`, while qwen accepts `none`. Each 400 names the rungs it
+ * honours, so the ladder advances to the next allowed, cheaper level and only
+ * omits the field once none is left — omitting lets the model apply its
+ * default, which for a hybrid reasoner can be the whole budget. Discovered per
+ * process: the first call pays the 400s, then every later call sends the rung
+ * that works. Cleared with the cooldown map by the test hook below.
  */
-const reasoningRequired = new Set<string>();
+const REASONING_LADDER = ["off", "none", "low"] as const;
+const reasoningRungs = new Map<string, readonly string[]>();
+
+/** The level to send for this model; undefined means omit the field. */
+function reasoningEffortFor(model: string): string | undefined {
+  if (!reasoningRungs.has(model)) return REASONING_LADDER[0];
+  return reasoningRungs.get(model)![0];
+}
+
+/** Rung names quoted in a 400 body, e.g. "must be one of `low`, `medium`". */
+function offeredEfforts(body: string): Set<string> {
+  const out = new Set<string>();
+  for (const m of body.matchAll(/[`'"]([a-z]+)[`'"]/gi)) out.add(m[1]!.toLowerCase());
+  return out;
+}
 
 const onCooldown = (model: string): boolean => (cooldownUntil.get(model) ?? 0) > Date.now();
 const setCooldown = (model: string, ms: number): void => {
@@ -173,7 +188,7 @@ const setCooldown = (model: string, ms: number): void => {
 /** Test hook — lets a suite assert fallback behaviour deterministically. */
 export function resetModelCooldowns(): void {
   cooldownUntil.clear();
-  reasoningRequired.clear();
+  reasoningRungs.clear();
 }
 
 // ---------------------------------------------------------------------------
@@ -260,8 +275,13 @@ export async function chatJson<T>(opts: {
   } = opts;
 
   const chain = models.filter(Boolean);
-  if (!chain.length) throw new OpenRouterError(`${label}: no model configured`);
+  if (!chain.length) {
+    throw new ProviderError(
+      `${label}: no model configured — set AI_MODEL (or AI_MODEL_<ROLE>), or make ${providerBaseUrl()}/models reachable`
+    );
+  }
 
+  const endpoint = `${providerBaseUrl()}/chat/completions`;
   const detail: string[] = [];
 
   const tryModel = async (
@@ -273,110 +293,109 @@ export async function chatJson<T>(opts: {
       const timeout = AbortSignal.timeout(timeoutMs);
       const composed = signal ? AbortSignal.any([signal, timeout]) : timeout;
 
-      const res = await fetch(API_URL, {
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+
+      const effort = reasoningEffortFor(model);
+
+      const body = JSON.stringify({
+        model,
+        max_tokens: maxTokens,
+        temperature,
+        // Hybrid reasoning models can spend the ENTIRE max_tokens budget on
+        // invisible reasoning tokens and emit no answer at all — reproduced
+        // live: an attack-path call returned finish_reason=length with
+        // 1200/1200 reasoning tokens and empty content, exactly on the
+        // open-ended "think like an attacker" prompts that define the red
+        // team. This pipeline needs the structured answer, not the essay, so
+        // the cheapest thinking rung is requested and the field is dropped
+        // only when the model honours none of them.
+        ...(effort ? { reasoning_effort: effort } : {}),
+        messages: [
+          { role: "system", content: system + (repair ? REPAIR_SUFFIX : "") },
+          { role: "user", content: user },
+        ],
+      });
+
+      const res = await fetch(endpoint, {
         method: "POST",
         signal: composed,
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          "Content-Type": "application/json",
-          "HTTP-Referer": process.env.APP_URL ?? "https://loopguardsec.vercel.app",
-          "X-Title": "Secura",
-        },
-        body: JSON.stringify({
-          model,
-          max_tokens: maxTokens,
-          temperature,
-          // Hybrid reasoning models (deepseek-v4 among them) can spend the
-          // ENTIRE max_tokens budget on invisible reasoning tokens and emit no
-          // answer at all — reproduced live: an attack-path call returned
-          // finish_reason=length with 1200/1200 reasoning tokens and empty
-          // content, exactly on the open-ended "think like an attacker" prompts
-          // that define the red team. Closed tasks ("assess this") never
-          // triggered it, which is why only the red team ever stalled. This
-          // pipeline needs the structured answer, not the essay, so reasoning
-          // is explicitly off; the provider ignores softer knobs like
-          // reasoning.effort here, so a hard disable is the only reliable form.
-          //
-          // One contract exception, learned live: some free endpoints REFUSE a
-          // reasoning disable outright (recursive/flint answers 400 "Reasoning
-          // is mandatory for this endpoint and cannot be disabled") and would
-          // burn every attempt at that shape forever. Once such a 400 is seen,
-          // later calls flip to a bounded low effort — enough control to keep
-          // the reasoning budget small while honouring the provider's rule.
-          ...(reasoningRequired.has(model)
-            ? { reasoning: { effort: "low" } }
-            : { reasoning: { enabled: false } }),
-          messages: [
-            { role: "system", content: system + (repair ? REPAIR_SUFFIX : "") },
-            { role: "user", content: user },
-          ],
-        }),
+        headers,
+        body,
       });
 
       if (!res.ok) {
-        const body = await res.text().catch(() => "");
-        const err = new OpenRouterError(
-          `openrouter ${res.status}: ${body.slice(0, 300) || res.statusText}`,
+        const errorBody = await res.text().catch(() => "");
+        const err = new ProviderError(
+          `gateway ${res.status}: ${errorBody.slice(0, 300) || res.statusText}`,
           res.status
         );
-        const tagged = err as OpenRouterError & {
+        const tagged = err as ProviderError & {
           retryAfterMs?: number | null;
-          reasoningMandatory?: boolean;
+          reasoningRejected?: boolean;
         };
         tagged.retryAfterMs = parseRetryAfter(res.headers.get("retry-after"));
-        // The provider-contract case is special-cased by the retry ladder: a
-        // reasoning disable the upstream refuses must flip the request shape,
-        // not replay identically or be treated as a dead model. Matching the
-        // observed wording (plus close variants) keeps this narrow — a generic
-        // 400 must not dwell here.
-        if (
-          res.status === 400 &&
-          /reasoning\s+(?:is mandatory|cannot be disabled|is required)/i.test(body)
-        ) {
-          reasoningRequired.add(model);
-          tagged.reasoningMandatory = true;
+        // A thinking level the model does not offer must change the request
+        // shape, not replay identically or be treated as a dead model. The
+        // match is narrow: a generic 400 must not land here.
+        if (res.status === 400 && /reasoning|thinking|effort/i.test(errorBody)) {
+          const offered = offeredEfforts(errorBody);
+          const tried = reasoningRungs.get(model) ?? REASONING_LADDER;
+          const remaining = tried.filter(
+            (rung) => rung !== effort && (!offered.size || offered.has(rung))
+          );
+          reasoningRungs.set(model, remaining);
+          // No rung left means the next request omits the field entirely;
+          // retrying it again for this reason would be the identical request.
+          tagged.reasoningRejected = remaining.length > 0;
         }
         throw err;
       }
 
       const data = (await res.json()) as {
-        choices?: Array<{ message?: { content?: string } }>;
+        choices?: Array<{
+          message?: { content?: string | Array<{ type?: string; text?: string }> };
+        }>;
         usage?: Usage;
-        error?: { message?: string };
+        error?: { message?: string } | string;
       };
-      if (data.error?.message) {
-        throw new OpenRouterError(`openrouter: ${data.error.message.slice(0, 200)}`);
+      const apiError = typeof data.error === "string" ? data.error : data.error?.message;
+      if (apiError) {
+        throw new ProviderError(`gateway: ${apiError.slice(0, 200)}`);
       }
+      const content = Array.isArray(data.choices?.[0]?.message?.content)
+        ? data.choices![0]!.message!.content!.map((p) => p.text ?? "").join("")
+        : (data.choices?.[0]?.message?.content ?? "");
       return {
-        json: extractJson(data.choices?.[0]?.message?.content ?? ""),
+        json: extractJson(content),
         usage: data.usage,
       };
     };
 
-    // (1) transient retries
+    // (1) transient retries. Thinking-level discovery is a separate budget:
+    // each of those retries sends a strictly cheaper, different request, so it
+    // must not eat the transient retries this model gets for a 429 or a blip.
     let lastErr: unknown;
-    for (let attempt = 1; attempt <= MAX_TRIES_PER_MODEL; attempt++) {
+    let transientTries = 0;
+    const maxAttempts = MAX_TRIES_PER_MODEL + REASONING_LADDER.length;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
         return await call();
       } catch (err) {
         lastErr = err;
         if (signal?.aborted) throw err;
 
-        const status = err instanceof OpenRouterError ? err.status : undefined;
-        const network = !(err instanceof OpenRouterError);
+        const status = err instanceof ProviderError ? err.status : undefined;
+        const network = !(err instanceof ProviderError);
         const retryable = network || (status !== undefined && TRANSIENT.has(status));
-        // The reasoning-contract flip is deterministic and cheap: the shape is
-        // now known-bad, so retry this model immediately with the bounded
-        // effort body, without backoff. Bounded by the same per-model tries.
-        if (
-          attempt < MAX_TRIES_PER_MODEL &&
-          ((err as OpenRouterError & { reasoningMandatory?: boolean }).reasoningMandatory ?? false)
-        ) {
+        if ((err as ProviderError & { reasoningRejected?: boolean }).reasoningRejected ?? false) {
           continue;
         }
-        if (!retryable || attempt === MAX_TRIES_PER_MODEL) throw err;
+        if (!retryable) throw err;
+        transientTries++;
+        if (transientTries >= MAX_TRIES_PER_MODEL || attempt === maxAttempts) throw err;
 
-        let wait = 600 * 2 ** (attempt - 1) + Math.floor(Math.random() * 300);
+        let wait = 600 * 2 ** (transientTries - 1) + Math.floor(Math.random() * 300);
         const retryAfter = (err as { retryAfterMs?: number | null }).retryAfterMs ?? null;
         if (retryAfter !== null) {
           if (retryAfter > RETRY_AFTER_CEILING_MS) {
@@ -391,7 +410,7 @@ export async function chatJson<T>(opts: {
         onEvent?.({
           agent: "SYSTEM",
           level: "warn",
-          message: `${label}: ${model} returned ${status ?? "a network error"} — retry ${attempt}/${MAX_TRIES_PER_MODEL - 1} in ${Math.round(wait)}ms`,
+          message: `${label}: ${model} returned ${status ?? "a network error"} — retry ${transientTries}/${MAX_TRIES_PER_MODEL - 1} in ${Math.round(wait)}ms`,
           internal: true,
         });
         await sleep(wait, signal);
@@ -425,46 +444,42 @@ export async function chatJson<T>(opts: {
         try {
           return { value: schema.parse(repaired.json), model, usage: repaired.usage };
         } catch (secondError) {
-          throw new OpenRouterError(
+          throw new ProviderError(
             `${label}: ${model} JSON still invalid after repair — ${String(secondError).slice(0, 240)}`
           );
         }
       }
     } catch (err) {
       // A bad key fails for every model, so stop rather than churn through the chain.
-      if (err instanceof OpenRouterError && err.status === 401) {
-        throw new OpenRouterError(
-          `${label}: OpenRouter rejected the API key (401). Check OPENROUTER_API_KEY.`,
+      if (err instanceof ProviderError && err.status === 401) {
+        throw new ProviderError(
+          `${label}: the gateway rejected the API key (401). Check AI_API_KEY.`,
           401
         );
       }
       if (signal?.aborted) throw err;
 
-      const status = err instanceof OpenRouterError ? err.status : undefined;
+      const status = err instanceof ProviderError ? err.status : undefined;
       const message = String(err instanceof Error ? err.message : err).slice(0, 220);
       detail.push(`${chain.indexOf(model) === 0 ? "" : "fallback "}${model}: ${message}`);
 
       // Cooldown taxonomy, cheapest assumption per status:
       //
-      //   404 — the catalogue no longer knows this id. Day-long rest.
+      //   404 — the roster does not know this id. Day-long rest.
       //   402 — the account is out of credits for it. Ten minutes.
-      //   429 — rate limits move over a provider's whole model FAMILY in one
-      //         burst (observed live: both gemma ids rate-limited within a
-      //         minute of each other), so sit every family member in this
-      //         chain out at once. The walk then jumps to a different
-      //         provider's weights immediately instead of burning correlated
-      //         attempts on ids that share the same upstream bucket.
+      //   429 — the model's own token-per-minute bucket is spent. Limits are
+      //         per model on Groq (verified from the response headers: every
+      //         id reports its own 8k TPM), so a sibling id of the same family
+      //         still has a full bucket and must be tried rather than skipped.
+      //         On a provider that does share family buckets, the sibling
+      //         simply answers 429 too and is cooled down on its own.
       //   400 — a request-shape contract failure is not a transient glitch:
       //         nothing changes in 15 seconds. Rest it like a no-credit state.
       //   other — gateways having a moment. Short rest only.
       if (status === 404) setCooldown(model, COOLDOWN_GONE);
       else if (status === 402) setCooldown(model, COOLDOWN_NO_CREDIT);
-      else if (status === 429) {
-        const family = model.split("/")[0] ?? model;
-        for (const other of chain) {
-          if (other.split("/")[0] === family) setCooldown(other, COOLDOWN_RATE_LIMIT);
-        }
-      } else if (status === 400) setCooldown(model, COOLDOWN_NO_CREDIT);
+      else if (status === 429) setCooldown(model, COOLDOWN_RATE_LIMIT);
+      else if (status === 400) setCooldown(model, COOLDOWN_NO_CREDIT);
       else setCooldown(model, COOLDOWN_TRANSIENT);
 
       const next = chain.slice(chain.indexOf(model) + 1).find((m) => !onCooldown(m));
@@ -479,7 +494,7 @@ export async function chatJson<T>(opts: {
     }
   }
 
-  throw new OpenRouterError(
+  throw new ProviderError(
     `${label}: every model in the chain failed. Tried ${chain.join(", ")}.`,
     undefined,
     detail
@@ -531,56 +546,42 @@ export function extractJson(text: string): unknown {
   throw new Error("unbalanced JSON in model reply");
 }
 
-export interface KeyStatus {
-  label: string;
-  /** False once the account has ever purchased credits. */
-  isFreeTier: boolean;
-  /** Free-model requests allowed per UTC day. Null when the account has no cap. */
-  freeDailyLimit: number | null;
-  freeDailyUsed: number | null;
-  freeDailyRemaining: number | null;
-  usageUsd: number | null;
+export interface ProviderStatus {
+  baseUrl: string;
+  reachable: boolean;
+  /** Number of ids the gateway advertises; -1 when the probe failed. */
+  modelCount: number;
 }
 
 /**
- * Read the account's own rate-limit state instead of guessing it.
- *
- * Free-model allowances are the binding constraint on this product's AI spend:
- * a buddy-mode scan costs roughly (recon turns + 3) requests, and if the daily
- * allowance runs out the analyst falls through the chain to the offline
- * heuristic — which still produces a report, so the exhaustion is otherwise
- * invisible. Reading the real numbers from the API is the only honest way to
- * plan capacity, and the numbers are not ours to hardcode.
+ * Read-only reachability probe: does the provider answer its model list with
+ * the configured key? It reports reachability, not remaining quota — the free
+ * tier's limits live with the provider and are not ours to read.
  */
-export async function fetchKeyStatus(apiKey: string): Promise<KeyStatus> {
-  const res = await fetch("https://openrouter.ai/api/v1/key", {
-    headers: { Authorization: `Bearer ${apiKey}` },
-    signal: AbortSignal.timeout(15_000),
-  });
-  if (!res.ok) {
-    const body = await res.text().catch(() => "");
-    throw new OpenRouterError(
-      `openrouter /api/v1/key ${res.status}: ${body.slice(0, 200) || res.statusText}`,
-      res.status
-    );
+export async function fetchProviderStatus(): Promise<ProviderStatus> {
+  const baseUrl = providerBaseUrl();
+  const key = providerApiKey();
+  try {
+    const headers: Record<string, string> = {};
+    if (key) headers.Authorization = `Bearer ${key}`;
+    const res = await fetch(`${baseUrl}/models`, {
+      headers,
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => "");
+      throw new ProviderError(
+        `gateway /models ${res.status}: ${body.slice(0, 200) || res.statusText}`,
+        res.status
+      );
+    }
+    const body = (await res.json()) as { data?: unknown[] } | unknown[];
+    const list = Array.isArray(body) ? body : (body.data ?? []);
+    return { baseUrl, reachable: true, modelCount: list.length };
+  } catch (err) {
+    if (err instanceof ProviderError) throw err;
+    return { baseUrl, reachable: false, modelCount: -1 };
   }
-  const { data } = (await res.json()) as {
-    data?: {
-      label?: string;
-      is_free_tier?: boolean;
-      usage?: number;
-      free_model_daily_requests?: { used?: number; limit?: number; remaining?: number };
-    };
-  };
-  const free = data?.free_model_daily_requests;
-  return {
-    label: data?.label ?? "(unnamed)",
-    isFreeTier: data?.is_free_tier ?? false,
-    freeDailyLimit: free?.limit ?? null,
-    freeDailyUsed: free?.used ?? null,
-    freeDailyRemaining: free?.remaining ?? null,
-    usageUsd: data?.usage ?? null,
-  };
 }
 
 /** One-line cost/effort note for the transcript, so spend is visible while it happens. */

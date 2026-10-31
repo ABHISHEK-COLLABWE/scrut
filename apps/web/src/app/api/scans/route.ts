@@ -49,25 +49,23 @@ function badRequest(message: string, status = 400) {
 }
 
 /**
- * Is there room for this archive where the database itself lives?
+ * Is there room on this machine for the scan's working copy?
  *
- * The true volume behind this check is the storage the archive ends up on:
- * a LOCAL Postgres data directory on this machine's disk — the disk that a
- * dev server can actually fill up. On Vercel the check would be reading the function's
- * own read-only task volume (`process.cwd()` on the deployment bundle) — a
- * volume with intrinsically little free space and NO relation to where the
- * blob actually goes (remote Supabase), so every small upload could 507 on
- * a number measured where "the scanner" has no disk at all. Measured live:
- * the gate blocked small uploads that the database had plenty of room for.
- * On the serverless host the honest guard is the createScan catch below (a
- * failed DB write answers NO_ROOM), so the statfs pre-check stays a local
- * dev guard only.
+ * The archive itself goes to object storage or Convex storage, never to this
+ * filesystem. But the pipeline extracts it into a scratch directory on the
+ * local disk, and on a dev box that disk is the one the extraction can fill.
+ * On Vercel the check would be reading the function's own read-only task
+ * volume (`process.cwd()` on the deployment bundle) — a volume with
+ * intrinsically little free space and NO relation to the backend or the
+ * bucket, so every small upload could 507 on a number measured where "the
+ * scanner" has no disk at all. Measured live: the gate blocked small uploads
+ * the backend had plenty of room for. On the serverless host the honest guard
+ * is the createScan catch below (a rejected write answers NO_ROOM), so the
+ * statfs pre-check stays a local dev guard only.
  *
- * Postgres TOASTs the blob and WALs the change — demand real headroom, not
- * the archive size. Under-filling is how a single upload takes the whole
- * local instance down: Postgres starts answering every query with 53100
- * "could not extend file ... No space left on device", and the dev server
- * dies with it. Measured, never guessed, and a failed measurement means
+ * Demand real headroom, not the archive size: extraction needs room for the
+ * unpacked tree plus the zip. Under-filling is how a single upload takes the
+ * machine down. Measured, never guessed, and a failed measurement means
  * "assume there is room" — a missing statfs must not block real uploads.
  * A configured bucket skips the concern, but the check is cheap and the
  * check is skipped nowhere else (locally), so it stays unconditional there.
@@ -97,8 +95,8 @@ const NO_ROOM =
  *   - many files with relative paths (field `files`, plus `paths`) — a pasted
  *     folder, which we zip server-side so the worker only has one code path
  *
- * The archive goes to object storage when a bucket is configured, and onto the
- * scan row otherwise — never on disk: the web and worker services do not share
+ * The archive goes to object storage when a bucket is configured, and to Convex
+ * storage otherwise — never on disk: the web and worker services do not share
  * a filesystem in production, and a scan that lost its input would fail
  * silently the moment they were split.
  */

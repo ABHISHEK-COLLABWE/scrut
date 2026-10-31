@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@vibesec/db";
+import { data } from "@vibesec/db";
 import { ensureUser, getOwnerId } from "@/lib/auth";
 import { appUrl, billingClient, checkoutIdempotencyKey, customerIdempotencyKey, isProRow, proProductId, recentPaymentGate } from "@/lib/billing";
 import type { BillingInterval } from "@/lib/pricing";
@@ -69,36 +69,12 @@ export async function POST(req: Request) {
   }
 
   // The row may not exist yet — a visitor can upgrade before ever scanning.
-  // One DB round trip in the common case: most callers already have a row, so
+  // One backend read in the common case: most callers already have a row, so
   // Clerk's profile mirror (a network call) only runs when one must be born.
-  let user = await prisma.user.findUnique({
-    where: { clerkId: ownerId },
-    select: {
-      clerkId: true,
-      email: true,
-      firstName: true,
-      lastName: true,
-      dodoCustomerId: true,
-      plan: true,
-      planStatus: true,
-      planRenewsAt: true,
-    },
-  });
+  let user = await data.users.getByClerk(ownerId);
   if (!user) {
     await ensureUser();
-    user = await prisma.user.findUnique({
-      where: { clerkId: ownerId },
-      select: {
-        clerkId: true,
-        email: true,
-        firstName: true,
-        lastName: true,
-        dodoCustomerId: true,
-        plan: true,
-        planStatus: true,
-        planRenewsAt: true,
-      },
-    });
+    user = await data.users.getByClerk(ownerId);
   }
   if (!user) {
     return NextResponse.json(
@@ -137,21 +113,10 @@ export async function POST(req: Request) {
         // so replaying this request can never stack a second customer.
         { idempotencyKey: customerIdempotencyKey(user.clerkId) }
       );
-      // First writer wins: a concurrent checkout may have linked already.
-      // The conditional update returns whether it wrote — in the common case
-      // no second read is needed to know the id we just recorded.
-      const linked = await prisma.user.updateMany({
-        where: { clerkId: user.clerkId, dodoCustomerId: null },
-        data: { dodoCustomerId: customer.customer_id },
-      });
-      if (linked.count === 0) {
-        const row = await prisma.user.findUnique({
-          where: { clerkId: user.clerkId },
-          select: { dodoCustomerId: true },
-        });
-        return row?.dodoCustomerId ?? customer.customer_id;
-      }
-      return customer.customer_id;
+      // First writer wins: a concurrent checkout may have linked already. The
+      // mutation returns the id it ends up holding — no second read needed.
+      const linked = await data.users.claimCustomer(user.clerkId, customer.customer_id);
+      return linked ?? customer.customer_id;
     } catch (err) {
       console.warn("[billing] could not pre-create Dodo customer", err);
       return null;
@@ -226,10 +191,7 @@ export async function POST(req: Request) {
       // this account to a permanent 404. Forget it, mint one in the mode this
       // key belongs to, and retry once.
       if (!customerId || !isUnknownCustomer(err)) throw err;
-      await prisma.user.updateMany({
-        where: { clerkId: user.clerkId, dodoCustomerId: customerId },
-        data: { dodoCustomerId: null },
-      });
+      await data.users.clearCustomer(user.clerkId, customerId);
       customerId = await linkCustomer();
       session = await startCheckout(customerId);
     }

@@ -1,0 +1,127 @@
+import { defineSchema, defineTable } from "convex/server";
+import { v } from "convex/values";
+
+/**
+ * Convex schema for the app's seven tables (ported from the retired Postgres
+ * schema; the Prisma file and its Supabase hardening script are gone).
+ *
+ * Port decisions (see docs/superpowers/plans/2026-10-31-convex-backend-migration.md):
+ * - No unique constraints exist in Convex: every "unique" below
+ *   (clerkId/email, (scanId, seq), (scanId, dedupeKey), dodoCustomerId,
+ *   waitlist email) is enforced as index-lookup → .unique() → conditional
+ *   write INSIDE one serializable mutation.
+ * - Bytes >1MiB cannot be document fields: chunk payloads live in `_storage`,
+ *   referenced by chunk metadata documents.
+ * - Timestamps are ms-epoch numbers (they were DateTime in Postgres).
+ * - cuid string ids are kept as `id` fields for URL/log continuity; Convex
+ *   `_id`/`_creationTime` are system-managed.
+ */
+export default defineSchema({
+  users: defineTable({
+    id: v.string(), // legacy cuid PK (kept for continuity)
+    clerkId: v.string(), // ownership key; mirrors Clerk user id
+    email: v.string(),
+    firstName: v.optional(v.string()),
+    lastName: v.optional(v.string()),
+    name: v.optional(v.string()),
+    imageUrl: v.optional(v.string()),
+    role: v.string(), // "user" (no other roles in product today)
+    plan: v.string(), // "free" | "beta" | "pro"
+    planStatus: v.string(), // inactive|active|past_due|cancelled
+    planRenewsAt: v.optional(v.number()), // ms epoch
+    planEventAt: v.optional(v.number()), // ms epoch; webhook out-of-order guard
+    dodoCustomerId: v.optional(v.string()),
+    dodoSubscriptionId: v.optional(v.string()),
+    emailVerifiedAt: v.optional(v.number()),
+    createdAt: v.number(),
+  })
+    .index("by_clerk", ["clerkId"])
+    .index("by_email", ["email"])
+    .index("by_dodo_customer", ["dodoCustomerId"]),
+
+  scans: defineTable({
+    id: v.string(), // legacy cuid PK (URL surfaces /scan/{id})
+    ownerId: v.string(), // User.clerkId
+    status: v.string(), // uploading | queued | running | done | failed
+    sourceName: v.string(),
+    sourceKind: v.string(), // zip | folder | url
+    archiveKey: v.optional(v.string()), // S3 object key (single-up path)
+    archiveStorageId: v.optional(v.id("_storage")), // Convex-side blob
+    archiveBytes: v.optional(v.number()),
+    riskScore: v.optional(v.number()),
+    verdictSummary: v.optional(v.string()),
+    stats: v.optional(v.record(v.string(), v.any())),
+    error: v.optional(v.string()),
+    startedAt: v.optional(v.number()),
+    finishedAt: v.optional(v.number()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_owner_created", ["ownerId", "createdAt"])
+    .index("by_status", ["status", "createdAt"])
+    .index("by_owner_source", ["ownerId", "sourceName"])
+    .index("by_legacy_id", ["id"]),
+
+  scan_chunks: defineTable({
+    id: v.string(), // legacy cuid PK — NOT the slice key (see scanId+seq pin)
+    scanId: v.string(), // Scan.id
+    seq: v.number(), // slice position; contiguity checked at finalize
+    storageId: v.id("_storage"), // payload lives in _storage (>1MiB field limit)
+    size: v.number(),
+    createdAt: v.number(),
+  }).index("by_scan_seq", ["scanId", "seq"]), // idempotency + ordered finalize
+
+  findings: defineTable({
+    id: v.string(),
+    scanId: v.string(),
+    severity: v.string(), // critical|high|medium|low|info
+    title: v.string(),
+    whatIsWrong: v.optional(v.string()),
+    whyItMatters: v.optional(v.string()),
+    howToFix: v.optional(v.string()),
+    attackType: v.optional(v.string()),
+    cwe: v.optional(v.string()),
+    path: v.optional(v.string()),
+    lines: v.optional(v.string()),
+    source: v.string(), // secrets|sast|deps|analyst
+    confidence: v.optional(v.number()),
+    reasoning: v.optional(v.string()),
+    exploitPath: v.optional(v.string()),
+    remediation: v.optional(v.string()),
+    models: v.array(v.string()), // panel consensus models
+    corroboration: v.optional(v.number()), // null = panel never ran
+    disputed: v.boolean(),
+    disputeReason: v.optional(v.string()),
+    dedupeKey: v.string(),
+  })
+    .index("by_scan_severity", ["scanId", "severity"])
+    .index("by_scan_dedupe", ["scanId", "dedupeKey"]) // replace-in-one-tx
+    .index("by_legacy_id", ["id"]),
+
+  scan_events: defineTable({
+    id: v.string(),
+    scanId: v.string(),
+    ts: v.number(), // ms epoch; SSE-era `ts > lastTs` pointer becomes reactive
+    agent: v.string(), // SYSTEM|SCANNER|RT-01|BT-02|JUDGE|PRESENCE
+    level: v.string(), // info|warn|error
+    message: v.string(),
+    meta: v.optional(v.record(v.string(), v.any())), // graph transport kinds
+  }).index("by_scan_ts", ["scanId", "ts"]),
+
+  waitlist_entries: defineTable({
+    id: v.string(),
+    email: v.string(), // effectively unique: CAS via by_email in one tx
+    source: v.string(), // "paywall"
+    createdAt: v.number(),
+  }).index("by_email", ["email"]),
+
+  workspaces: defineTable({
+    id: v.string(),
+    title: v.string(),
+    userId: v.string(), // User.clerkId
+    message: v.optional(v.record(v.string(), v.any())),
+    fileData: v.optional(v.record(v.string(), v.any())),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  }).index("by_user", ["userId"]),
+});

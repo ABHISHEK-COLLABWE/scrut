@@ -26,16 +26,35 @@ describe("bulk finding delete", () => {
     const lib = await src("../apps/web/src/lib/scans.ts");
     const fnAt = lib.indexOf("export async function deleteAllFindings");
     const body = lib.slice(fnAt, lib.indexOf("export async function disputeFinding"));
-    // Ownership belongs in the query, not in a check the caller could skip.
-    expect(body).toMatch(/scan:\s*\{\s*ownerId:\s*input\.ownerId\s*\}/);
+    // The owner travels into the mutation; it never deletes by id alone.
+    expect(body).toContain("data.findings.deleteAllForOwner(input.ownerId)");
+
+    // Convex has no cascading WHERE clause — the mutation itself walks the
+    // owner's scans and only deletes findings under those scan ids.
+    const fn = await src("../convex/functions/findings.ts");
+    const mutation = fn.slice(
+      fn.indexOf("export const deleteAllForOwner"),
+      fn.indexOf("export const dispute")
+    );
+    expect(mutation).toContain('withIndex("by_owner_created"');
+    expect(mutation).toContain('q.eq("ownerId", ownerId)');
   });
 
   it("deletes findings, never the scans that hold the history", async () => {
     const lib = await src("../apps/web/src/lib/scans.ts");
     const fnAt = lib.indexOf("export async function deleteAllFindings");
     const body = lib.slice(fnAt, lib.indexOf("export async function disputeFinding"));
-    expect(body).toContain("prisma.finding.deleteMany");
-    expect(body).not.toMatch(/prisma\.scan\.delete/);
+    expect(body).toContain("data.findings.deleteAllForOwner");
+    expect(body).not.toContain("data.scans.delete");
+
+    // The mutation only touches finding rows — scans survive the sweep.
+    const fn = await src("../convex/functions/findings.ts");
+    const mutation = fn.slice(
+      fn.indexOf("export const deleteAllForOwner"),
+      fn.indexOf("export const dispute")
+    );
+    expect(mutation).not.toContain('ctx.db.delete(scan._id)');
+    expect(mutation).not.toContain('ctx.db.patch(scan._id');
   });
 
   it("is offered on the dashboard only, and off by default", async () => {

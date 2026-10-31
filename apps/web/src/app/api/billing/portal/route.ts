@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@vibesec/db";
+import { data } from "@vibesec/db";
 import { getOwnerId } from "@/lib/auth";
 import { appUrl, billingClient } from "@/lib/billing";
 
@@ -28,10 +28,7 @@ export async function POST() {
     );
   }
 
-  const user = await prisma.user.findUnique({
-    where: { clerkId: ownerId },
-    select: { dodoCustomerId: true },
-  });
+  const user = await data.users.getByClerk(ownerId);
   if (!user?.dodoCustomerId) {
     return NextResponse.json(
       {

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { prisma } from "@vibesec/db";
+import { data } from "@vibesec/db";
 import BrandMark from "@/components/BrandMark";
 import JsonLd from "@/components/JsonLd";
 import WaitlistHero from "@/components/waitlist/WaitlistHero";
@@ -43,10 +43,10 @@ const WAITLIST_GRAPH = graph(
   ])
 );
 
-/** The real next place in line; a DB blip must not take the page down. */
+/** The real next place in line; a backend blip must not take the page down. */
 async function nextInLine(): Promise<number> {
   try {
-    return (await prisma.waitlistEntry.count()) + 1;
+    return (await data.waitlist.count()) + 1;
   } catch {
     return 1;
   }

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import type DodoPayments from "dodopayments";
-import { prisma } from "@vibesec/db";
+import { data } from "@vibesec/db";
 import { billingClient, planFieldsFor } from "@/lib/billing";
 
 export const runtime = "nodejs";
@@ -51,20 +51,20 @@ export async function POST(req: Request) {
     return NextResponse.json({ received: true });
   }
 
-  const { data } = event as SubscriptionEvent;
-  const fields = planFieldsFor(data);
+  const { data: subscription } = event as SubscriptionEvent;
+  const fields = planFieldsFor(subscription);
   const clerkId =
-    typeof data.metadata?.clerk_user_id === "string"
-      ? data.metadata.clerk_user_id
+    typeof subscription.metadata?.clerk_user_id === "string"
+      ? subscription.metadata.clerk_user_id
       : null;
-  const customerId = data.customer?.customer_id ?? null;
+  const customerId = subscription.customer?.customer_id ?? null;
 
-  const owner = await findOwner(customerId, clerkId, data.subscription_id);
+  const owner = await findOwner(customerId, clerkId, subscription.subscription_id);
   if (!owner) {
     // Acknowledged on purpose: the mapping cannot appear later for this
     // subscription, and a retry storm would not fix it.
     console.error(
-      `[billing] no account for subscription ${data.subscription_id} (${event.type})`
+      `[billing] no account for subscription ${subscription.subscription_id} (${event.type})`
     );
     return NextResponse.json({ received: true, unmatched: true });
   }
@@ -78,73 +78,51 @@ export async function POST(req: Request) {
     return NextResponse.json({ received: true, stale: true });
   }
 
-  const plan = {
-    plan: fields.plan,
-    planStatus: fields.planStatus,
-    planRenewsAt: fields.planRenewsAt,
-    planEventAt: eventAt,
-    dodoSubscriptionId: data.subscription_id,
-  };
-
   // Duplicate-purchase detection, not prevention: if this account already
   // carries a different paid subscription, someone paid twice (two tabs racing
   // the webhook, or two distinct intents). Entitlement applies either way; the
   // old and new ids go to the logs so the operator can refund in the dashboard.
   if (
     owner.dodoSubscriptionId &&
-    owner.dodoSubscriptionId !== data.subscription_id &&
+    owner.dodoSubscriptionId !== subscription.subscription_id &&
     fields.plan !== "free"
   ) {
     console.error(
       "[billing] second paid subscription on one account:",
       owner.dodoSubscriptionId,
       "→",
-      data.subscription_id
+      subscription.subscription_id
     );
   }
 
   try {
-    // Compare-and-set, not read-then-write: Dodo can deliver two events for one
-    // subscription close together, and two invocations interleaving the earlier
-    // read and this write could apply an older snapshot over a newer one. The
-    // ordering guard lives in the WHERE, so exactly one of a racing pair wins.
-    // An identical-timestamp replay (registered as 0 rows) is already applied —
-    // the honest answer to it is `stale`.
-    if (eventAt) {
-      const applied = await prisma.user.updateMany({
-        where: {
-          clerkId: owner.clerkId,
-          OR: [{ planEventAt: null }, { planEventAt: { lt: eventAt } }],
-        },
-        data: { ...plan, ...(customerId ? { dodoCustomerId: customerId } : {}) },
-      });
-      if (applied.count === 0) {
-        // A newer event's write committed first; this delivery arrived late.
-        return NextResponse.json({ received: true, stale: true });
-      }
-    } else {
-      // No valid timestamp from Dodo — nothing to order the event against.
-      await prisma.user.update({
-        where: { clerkId: owner.clerkId },
-        data: { ...plan, ...(customerId ? { dodoCustomerId: customerId } : {}) },
-      });
+    // The timestamp ordering guard lives inside the mutation, which is
+    // serializable: two events for one subscription arriving close together
+    // cannot interleave an older snapshot over a newer one. An identical-
+    // timestamp replay (reported as "stale") is already applied — the honest
+    // answer to it is `stale`.
+    const outcome = await data.users.applyPlan({
+      clerkId: owner.clerkId,
+      plan: fields.plan,
+      planStatus: fields.planStatus,
+      planRenewsAt: fields.planRenewsAt,
+      planEventAt: eventAt,
+      dodoCustomerId: customerId,
+      dodoSubscriptionId: subscription.subscription_id,
+    });
+    if (outcome === "stale") {
+      // A newer event's write committed first; this delivery arrived late.
+      return NextResponse.json({ received: true, stale: true });
+    }
+    if (outcome === "missing") {
+      // The row vanished between the lookup and the write. Acknowledged: a
+      // retry would only re-run the same lookup.
+      console.error(`[billing] account ${owner.clerkId} disappeared before the plan write`);
+      return NextResponse.json({ received: true, unmatched: true });
     }
   } catch (err) {
-    if (isUniqueViolation(err) && customerId) {
-      // The customer id is already attached to another row (for example an
-      // account re-created under a new Clerk id). Entitlement still wins;
-      // drop the conflicting link and keep the plan update.
-      console.error("[billing] customer id already linked; storing plan only");
-      try {
-        await prisma.user.update({ where: { clerkId: owner.clerkId }, data: plan });
-      } catch (fallbackErr) {
-        console.error("[billing] plan update failed", fallbackErr);
-        return NextResponse.json({ error: "update_failed" }, { status: 500 });
-      }
-    } else {
-      console.error("[billing] plan update failed", err);
-      return NextResponse.json({ error: "update_failed" }, { status: 500 });
-    }
+    console.error("[billing] plan update failed", err);
+    return NextResponse.json({ error: "update_failed" }, { status: 500 });
   }
 
   return NextResponse.json({ received: true });
@@ -164,31 +142,16 @@ async function findOwner(
   clerkId: string | null,
   subscriptionId: string | undefined
 ) {
-  const select = { clerkId: true, planEventAt: true, dodoSubscriptionId: true } as const;
   if (customerId) {
-    const byCustomer = await prisma.user.findUnique({
-      where: { dodoCustomerId: customerId },
-      select,
-    });
+    const byCustomer = await data.users.getByCustomer(customerId);
     if (byCustomer) return byCustomer;
   }
   if (clerkId) {
-    const byClerk = await prisma.user.findUnique({ where: { clerkId }, select });
+    const byClerk = await data.users.getByClerk(clerkId);
     if (byClerk) return byClerk;
   }
   if (subscriptionId) {
-    return prisma.user.findUnique({
-      where: { dodoSubscriptionId: subscriptionId },
-      select,
-    });
+    return data.users.getBySubscription(subscriptionId);
   }
   return null;
-}
-
-function isUniqueViolation(err: unknown): boolean {
-  return (
-    typeof err === "object" &&
-    err !== null &&
-    (err as { code?: unknown }).code === "P2002"
-  );
 }

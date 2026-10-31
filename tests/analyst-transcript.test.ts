@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { chatJson, resetModelCooldowns } from "../packages/analyst/src/openrouter.js";
+import { chatJson, resetModelCooldowns } from "../packages/analyst/src/provider.js";
 import { heuristicVerdict } from "../packages/core/src/plain-english.ts";
 import type { AnalystEvent } from "../packages/analyst/src/interface.js";
 
@@ -102,17 +102,15 @@ describe("internal plumbing never reaches the user transcript", () => {
     }
   });
 
-  it("sits the whole model family out on a rate-limit storm", async () => {
-    // Free-tier 429s arrive in family-sized bursts (both gemma ids fell within
-    // a minute in a live storm). The walk must not retry a sibling id of a
-    // family that just 429'd: it is the same upstream bucket. The thrown
-    // error's detail lines are the observable: the sibling shows up only as
-    // "skipped (cooling down…)", never as a real attempt.
+  it("cools only the rate-limited model, not its family", async () => {
+    // Groq's limits are per model — every id reports its own 8k TPM. Benching
+    // the sibling of a 429'd checkpoint failed the judge stage live with two
+    // models still holding quota, so the walk must try every model.
     resetModelCooldowns();
-    let calls = 0;
+    const seen: string[] = [];
     const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
-      calls += 1;
       const body = JSON.parse(String(init?.body ?? "{}"));
+      seen.push(String(body?.model));
       if (body?.model === "fam/x") {
         return new Response(
           JSON.stringify({ error: { message: "rate limited upstream" } }),
@@ -133,22 +131,18 @@ describe("internal plumbing never reaches the user transcript", () => {
         timeoutMs: 1_000,
       });
     } catch (err) {
-      // detail carries one line per attempted/skipped model; the headline
-      // message alone lists only the ids.
       const detail = String(
         (err as Error & { detail?: string[] }).detail?.join("\n") ?? err
       );
-      // fam/x: attempted for real (three transient-style tries then failure).
-      expect(detail).toMatch(/fam\/x: openrouter 429/);
-      // fam/z: skipped on cooldown without a single fetch against it…
-      expect(detail).toMatch(/fam\/z: skipped \(cooling down after an earlier failure\)/);
-      // …and every real request the walk made belonged to fam/x or other/y,
-      // never fam/z: 3 tries against fam/x, 3 against other/y.
-      expect(calls).toBe(6);
+      // The sibling was attempted for real, not skipped on the other's 429.
+      expect(detail).toMatch(/fam\/x: gateway 429/);
+      expect(detail).toMatch(/fallback fam\/z: aborted/);
+      expect(detail).not.toMatch(/fam\/z: skipped/);
+      expect(seen.filter((m) => m === "fam/z")).toHaveLength(3);
     } finally {
       fetchMock.mockRestore();
     }
-  });
+  }, 15_000);
 
   it("keeps attack-work events user-visible", async () => {
     // A successful call emits no events itself, so verify the classifier with

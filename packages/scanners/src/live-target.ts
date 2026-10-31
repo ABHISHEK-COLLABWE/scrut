@@ -13,9 +13,10 @@ import { which } from "./fallbacks.js";
 // execution by design. Two rules make it survivable:
 //
 //   1. The child gets a MINIMAL env (see sandboxEnv). If you pass process.env
-//      through, an uploaded `server.js` can read DATABASE_URL, REDIS_URL,
-//      OPENROUTER_API_KEY and SMTP_PASS and exfiltrate all of them. It could
-//      also connect straight to Postgres and read or delete every customer row.
+//      through, an uploaded `server.js` can read CONVEX_ADMIN_KEY,
+//      AI_API_KEY and SMTP_PASS and exfiltrate all of them. It could
+//      also call the backend's internal functions and read or delete every
+//      customer row.
 //   2. The child must run where those things do not live. Today the worker runs
 //      the target in-process on the same host as the real secrets; the child
 //      can still open sockets to localhost services. Real isolation needs a
@@ -42,7 +43,7 @@ function sandboxEnv(port: number): NodeJS.ProcessEnv {
     LANG: process.env.LANG ?? "C.UTF-8",
     PORT: String(port),
     NODE_ENV: "production",
-    // Deliberately absent: DATABASE_URL, REDIS_URL, OPENROUTER_API_KEY,
+    // Deliberately absent: CONVEX_ADMIN_KEY, AI_API_KEY,
     // SMTP_*, APP_URL, and every other secret this process holds.
   };
 }

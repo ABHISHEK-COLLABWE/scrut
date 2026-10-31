@@ -12,7 +12,7 @@ import {
 } from "@vibesec/core";
 import type { Analyst, AnalystContext, AnalystResult } from "./interface.js";
 import { BT_SYSTEM, JUDGE_SYSTEM, buddySystem, untrusted } from "./prompts.js";
-import { chatJson, resolveChain, type Role } from "./openrouter.js";
+import { chatJson, resolveChain, type Role } from "./provider.js";
 import { resolveModelPool } from "./models.js";
 import { attachCorroboration } from "./consensus.js";
 import {
@@ -55,7 +55,7 @@ export class BuddyAgentAnalyst implements Analyst {
 
   constructor(
     private readonly apiKey: string,
-    /** Deprecated single-model argument, still honoured — see OpenRouterAnalyst. */
+    /** Deprecated single-model argument, still honoured — see PipelineAnalyst. */
     modelOverride?: string
   ) {
     this.chains = (role, signal) => resolveChain(role, modelOverride, signal);
