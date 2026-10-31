@@ -102,10 +102,19 @@ export async function processScanJob(
   // whenever the function is frozen as soon as the work is done.
   let pendingEvents: Promise<unknown> = Promise.resolve();
 
+  // Wall cost of each executed transcript insert, tagged by event kind. The
+  // field report below folds this into its meta, so a slow-write phase shows
+  // up as data in the run's own transcript instead of staying invisible.
+  // (2026-10-30: the drawn-confirm loop measured ~2.4 s per insert against a
+  // co-located database — a cost event timestamps alone could not explain.)
+  const writeTimings: Array<{ ms: number; kind: string }> = [];
+
   const emit: EmitFn = (agent, level, message, meta) => {
+    const kind = typeof meta?.kind === "string" ? meta.kind : "plain";
     pendingEvents = pendingEvents
-      .then(() =>
-        prisma.scanEvent.create({
+      .then(async () => {
+        const t0 = Date.now();
+        await prisma.scanEvent.create({
           data: {
             scanId,
             agent,
@@ -113,8 +122,9 @@ export async function processScanJob(
             message,
             meta: meta === undefined ? undefined : (meta as Prisma.InputJsonValue),
           },
-        })
-      )
+        });
+        writeTimings.push({ ms: Date.now() - t0, kind });
+      })
       .catch(() => {});
   };
 
@@ -495,8 +505,6 @@ export async function processScanJob(
         ? "The automated attack review could not run to completion, and the deterministic scanners found no exploitable issues. That is not a clean bill of health — run the scan again to get the full AI review."
         : heuristicVerdict(finalFindings, score));
 
-    // Let the transcript catch up first: these writes are chained onto the same
-    // pooled connection the transaction is about to need.
     const graphFindings = sizeCappedFindings(finalFindings);
 
     // The discovery map told at discovery speed: every confirmed finding rides
@@ -506,15 +514,33 @@ export async function processScanJob(
     // unaffected; the aggregate event below stays as the replay backstop, and
     // the client dedupes the two by id.
     const staggerMs = Math.min(700, Math.max(120, Math.round(12_000 / Math.max(graphFindings.findings.length, 1))));
+    // Arrivals are paced; writes are not awaited per item. Awaiting each
+    // insert serialized the drawn stream behind the slowest write in the run
+    // — 19 findings once paid sleep + full insert per step (~58 s of tail
+    // seen on 2026-10-30) against the ~12 s bound this stagger computes. The
+    // chain preserves insertion order on its own, and the one-by-one events
+    // stay cumulative with the aggregate replay backstop below.
     for (const f of graphFindings.findings) {
       emit("SYSTEM", "success", `Confirmed: ${f.title}${f.path ? ` — ${f.path}` : ""}`, {
         kind: "graph-finding",
         finding: f,
       });
-      await flushEvents().catch(() => {});
       if (staggerMs > 0) await sleep(staggerMs);
     }
 
+    // Fold the collected insert timings into per-kind summaries and ride
+    // them on the aggregate event's meta: `parseGraphMeta` ignores unknown
+    // keys, the client dedupes by finding id, and the next scan's timeline
+    // can answer "why does the drawing lag" with its own pacing data.
+    const writeTotals: Record<string, { n: number; total: number; max: number }> = {};
+    for (const t of writeTimings) {
+      const s = writeTotals[t.kind] ?? { n: 0, total: 0, max: 0 };
+      writeTotals[t.kind] = { n: s.n + 1, total: s.total + t.ms, max: Math.max(s.max, t.ms) };
+    }
+    const writeMs: Record<string, { n: number; mean: number; max: number }> = {};
+    for (const [k, s] of Object.entries(writeTotals)) {
+      writeMs[k] = { n: s.n, mean: Math.round(s.total / Math.max(s.n, 1)), max: s.max };
+    }
     emit(
       "SYSTEM",
       "info",
@@ -524,8 +550,11 @@ export async function processScanJob(
         findings: graphFindings.findings,
         total: graphFindings.total,
         truncated: graphFindings.total > graphFindings.findings.length,
+        writeMs,
       }
     );
+    // Let the transcript catch up first: these writes are chained onto the
+    // same pooled connection the transaction is about to need.
     await flushEvents();
 
     await prisma.$transaction([

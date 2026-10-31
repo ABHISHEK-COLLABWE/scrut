@@ -83,3 +83,33 @@ describe("the stream pump keeps up", () => {
     expect(stream).toContain("pumping = false;");
   });
 });
+
+describe("the drawn confirm stream stays drawing-paced", () => {
+  const pipeline = read("../apps/web/src/lib/pipeline/index.ts");
+
+  // The drawing loop emits, then sleeps to the next beat. A per-item
+  // `await flushEvents()` once turned every connector into sleep + full
+  // insert — 19 findings paid ~58 s of tail on 2026-10-30 (scan cmvv5bcm1)
+  // while the stagger's whole budget is ~12 s. Order is preserved by the
+  // emit chain itself; the connection pool is still protected by the single
+  // flush before the findings transaction.
+  const loop = /for \(const f of graphFindings\.findings\) \{[\s\S]{0,420}?if \(staggerMs > 0\) await sleep\(staggerMs\);/.exec(pipeline)?.[0] ?? "";
+
+  it("arrival pacing only — no insert await inside the drawn loop", () => {
+    expect(loop).toContain(`emit("SYSTEM", "success",`);
+    expect(loop).toContain(`if (staggerMs > 0) await sleep(staggerMs);`);
+    expect(loop).not.toContain("flushEvents");
+  });
+
+  it("each insert reports its own wall cost into the transcript", () => {
+    expect(pipeline).toContain("const writeTimings: Array<{ ms: number; kind: string }> = [];");
+    expect(pipeline).toContain("writeTimings.push({ ms: Date.now() - t0, kind });");
+    expect(pipeline).toContain("writeMs,");
+  });
+
+  it("the meta type contract carries the timing summary", () => {
+    expect(read("../apps/web/src/lib/scan-graph.ts")).toContain(
+      "writeMs?: Record<string, { n: number; mean: number; max: number }>;"
+    );
+  });
+});
