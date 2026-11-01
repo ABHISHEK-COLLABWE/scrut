@@ -5,6 +5,7 @@ import type { ExplorerFinding } from "./FindingsExplorer";
 import Icon from "./Icon";
 import ReferenceShell from "./ReferenceShell";
 import MindMap from "./MindMap";
+import ProcessPanel from "./ProcessPanel";
 import type { PresenceRecommendation } from "@/lib/presence";
 import type { GraphEventLike } from "@/lib/scan-graph";
 
@@ -103,20 +104,25 @@ export default function ReportBody(props: {
     >
       {/* One section on the page: the scan discovery map. `fill` pins the
           shell to the viewport and hands the leftover height down; the card
-          fills it and the map scrolls inside its own canvas. */}
+          fills it and the map scrolls inside its own canvas. ProcessPanel is
+          the mirofish-style stage around the map: the dot grid lives on the
+          map itself; this frame adds the camera (wheel = zoom, drag = pan)
+          and the precision HUD. */}
       <section
         className="ref-card relative min-h-0 min-w-0 flex-1 overflow-hidden"
         aria-label="Scan discovery map"
       >
-        <MindMap
-          events={props.events as GraphEventLike[]}
-          status={props.status}
-          done={done}
-          failed={props.status === "failed"}
-          riskScore={props.riskScore}
-          transcript={transcript}
-          scanId={props.scanId}
-        />
+        <ProcessPanel>
+          <MindMap
+            events={props.events as GraphEventLike[]}
+            status={props.status}
+            done={done}
+            failed={props.status === "failed"}
+            riskScore={props.riskScore}
+            transcript={transcript}
+            scanId={props.scanId}
+          />
+        </ProcessPanel>
       </section>
     </ReferenceShell>
   );

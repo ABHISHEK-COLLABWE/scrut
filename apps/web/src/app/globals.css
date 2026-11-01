@@ -1299,3 +1299,108 @@ main:not(.landing) .font-display {
 @media (prefers-reduced-motion: reduce) {
   .scan-dot-live { animation: none; }
 }
+
+/* --- ProcessPanel: the scan canvas as an instrument (mirofish-style frame) ---
+   The map is the repo's own MindMap; this is its stage. The frame does not
+   draw the dot grid itself — the map's own `.mm::before` carries it — this
+   block owns only the camera, the HUD and the teaching hint. */
+
+.scanp {
+  position: relative;
+  height: 100%;
+  min-height: 100%;
+}
+
+.scanp-cam {
+  position: absolute;
+  inset: 0;
+  /* Centre-anchored push: the composition stays where the eye landed. */
+  transform-origin: 50% 42%;
+  will-change: transform;
+  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.scanp--dragging .scanp-cam {
+  cursor: grabbing;
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scanp-cam { transition: none; }
+}
+
+.scanp-hud {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  border: 1px solid rgba(23, 24, 28, 0.08);
+  background: rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(6px);
+  box-shadow: 0 2px 10px rgba(20, 20, 15, 0.06);
+}
+
+.scanp-btn {
+  width: 34px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  color: #41454D;
+  font-family: var(--font-mono), monospace;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.scanp-btn:hover { background: rgba(23, 24, 28, 0.05); }
+.scanp-btn:disabled { opacity: 0.35; cursor: default; }
+.scanp-btn:focus-visible { outline: 2px solid #17181C; outline-offset: 1px; }
+
+.scanp-amt {
+  min-width: 48px;
+  text-align: center;
+  font-family: var(--font-mono), monospace;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: #17181C;
+  font-variant-numeric: tabular-nums;
+}
+
+.scanp-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  z-index: 40;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(23, 24, 28, 0.07);
+  background: rgba(255, 255, 255, 0.85);
+  backdrop-filter: blur(6px);
+  color: #6A7480;
+  font-family: var(--font-mono), monospace;
+  font-size: 10.5px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  pointer-events: none;
+  animation: scanp-hint-in 0.4s ease-out;
+}
+
+@keyframes scanp-hint-in {
+  from { opacity: 0; transform: translate(-50%, 6px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scanp-hint { animation: none; }
+}

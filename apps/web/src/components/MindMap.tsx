@@ -1515,8 +1515,8 @@ const mmStyles = `
   content: "";
   position: absolute;
   inset: 0;
-  background-image: radial-gradient(rgba(23, 24, 28, 0.10) 1px, transparent 1px);
-  background-size: 22px 22px;
+  background-image: radial-gradient(rgba(23, 24, 28, 0.14) 1.5px, transparent 1.5px);
+  background-size: 24px 24px;
   pointer-events: none;
 }
 .mm-kicker {

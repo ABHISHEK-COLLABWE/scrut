@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import MindMap from "./MindMap";
+import ProcessPanel from "./ProcessPanel";
 import { usePacedEvents } from "@/lib/use-paced-events";
 import type { GraphEventLike } from "@/lib/scan-graph";
 
@@ -96,12 +97,14 @@ export default function LiveScanGraph({
   // score, so the verdict branch keeps its pending stub instead of borrowing
   // a number that is not known yet.
   return (
-    <MindMap
-      events={events}
-      status={status}
-      done={status === "done" || !live}
-      failed={status === "failed"}
-      scanId={scanId}
-    />
+    <ProcessPanel>
+      <MindMap
+        events={events}
+        status={status}
+        done={status === "done" || !live}
+        failed={status === "failed"}
+        scanId={scanId}
+      />
+    </ProcessPanel>
   );
 }
