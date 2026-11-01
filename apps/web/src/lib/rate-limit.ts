@@ -1,17 +1,20 @@
 /**
  * Dependency-free in-memory rate limiter (sliding window).
  *
- * Scope: per-process. On a single long-running Node server (Railway, Docker)
- * this is a real limit. If the app is ever scaled to multiple instances, swap
- * the Map for Redis (we already run one) — the call signature stays the same.
+ * Scope: per-process, best effort. A serverless instance neither shares its
+ * Map nor survives a cold start, so anything that must hold fleet-wide lives in
+ * Arcjet instead (`lib/arcjet.ts`). What this buys is the cheap local guard:
+ * a loop against one warm instance is stopped before it costs a round trip.
  *
- * Why this exists: the unauthenticated endpoints here are the expensive ones.
- * /api/auth/request sends email (cost + spam vector) and /api/scans spends
- * model tokens per call, so an unthrottled loop is a direct bill.
+ * Why this exists: the endpoints here are the expensive ones. /api/scans spends
+ * model tokens per call and /api/waitlist writes a row, so an unthrottled loop
+ * is a direct bill.
  */
 
 interface Window {
   hits: number[];
+  /** The window this bucket was recorded under; sweep uses each bucket's own. */
+  windowMs: number;
 }
 
 const buckets = new Map<string, Window>();
@@ -23,9 +26,17 @@ export interface RateLimitResult {
   retryAfterSec: number;
 }
 
-function sweep(now: number, windowMs: number): void {
+/**
+ * Drop buckets whose last hit has aged out of their OWN window.
+ *
+ * The window is read from the bucket, never from the caller: a 60s checkout
+ * limit sweeping with its own window must not evict an hour-long scan budget
+ * that merely went quiet, which would reset a live limit early.
+ */
+function sweep(now: number): void {
   for (const [key, w] of buckets) {
-    if (w.hits.length === 0 || w.hits[w.hits.length - 1]! < now - windowMs) {
+    const last = w.hits[w.hits.length - 1];
+    if (last === undefined || last <= now - w.windowMs) {
       buckets.delete(key);
     }
   }
@@ -38,19 +49,19 @@ export function rateLimit(key: string, limit: number, windowMs: number): RateLim
   const now = Date.now();
   const cutoff = now - windowMs;
 
-  if (buckets.size > MAX_KEYS) sweep(now, windowMs);
+  if (buckets.size > MAX_KEYS) sweep(now);
 
   const w = buckets.get(key);
   const hits = w ? w.hits.filter((t) => t > cutoff) : [];
 
   if (hits.length >= limit) {
-    buckets.set(key, { hits });
+    buckets.set(key, { hits, windowMs });
     const retryAfterSec = Math.max(1, Math.ceil((hits[0]! + windowMs - now) / 1000));
     return { ok: false, remaining: 0, retryAfterSec };
   }
 
   hits.push(now);
-  buckets.set(key, { hits });
+  buckets.set(key, { hits, windowMs });
   return { ok: true, remaining: limit - hits.length, retryAfterSec: 0 };
 }
 
