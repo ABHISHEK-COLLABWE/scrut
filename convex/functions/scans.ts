@@ -1,5 +1,5 @@
 import { v } from "convex/values";
-import type { Doc, Id } from "../_generated/dataModel";
+import type { Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { internalMutation, internalQuery } from "../_generated/server";
 
@@ -185,31 +185,6 @@ export const countCompleted = internalQuery({
   },
 });
 
-export const countByStatus = internalQuery({
-  args: { status: v.string() },
-  handler: async (ctx, { status }) => {
-    const rows = await ctx.db
-      .query("scans")
-      .withIndex("by_status", (q) => q.eq("status", status))
-      .collect();
-    return rows.length;
-  },
-});
-
-/** Oldest `updatedAt` among rows in a status — the stuck-scan census. */
-export const oldestUpdatedAt = internalQuery({
-  args: { status: v.string() },
-  handler: async (ctx, { status }) => {
-    // Index order is (status, updatedAt) ascending, so the first row is the
-    // oldest; nothing else in the status has to be read.
-    const row = await ctx.db
-      .query("scans")
-      .withIndex("by_status_updated", (q) => q.eq("status", status))
-      .first();
-    return row?.updatedAt ?? null;
-  },
-});
-
 export const findUploadingByOwner = internalQuery({
   args: { ownerId: v.string() },
   handler: async (ctx, { ownerId }) => {
@@ -221,31 +196,6 @@ export const findUploadingByOwner = internalQuery({
       .order("desc")
       .first();
     return row ?? null;
-  },
-});
-
-export const findStale = internalQuery({
-  args: {
-    statuses: v.array(v.string()),
-    updatedBefore: v.number(),
-    limit: v.optional(v.number()),
-  },
-  handler: async (ctx, { statuses, updatedBefore, limit }) => {
-    const cap = limit ?? 200;
-    const out: Doc<"scans">[] = [];
-    for (const status of statuses) {
-      const remaining = cap - out.length;
-      if (remaining === 0) break;
-      // Only rows already past the cutoff come back, oldest first.
-      const rows = await ctx.db
-        .query("scans")
-        .withIndex("by_status_updated", (q) =>
-          q.eq("status", status).lt("updatedAt", updatedBefore)
-        )
-        .take(remaining);
-      out.push(...rows);
-    }
-    return out;
   },
 });
 
@@ -416,50 +366,5 @@ export const deleteTerminal = internalMutation({
       removed.push(row.archiveKey ?? "");
     }
     return removed.filter(Boolean);
-  },
-});
-
-/** Reaper path: flip stale rows to failed without deleting them. */export const failStale = internalMutation({
-  args: { ids: v.array(v.string()), error: v.string() },
-  handler: async (ctx, { ids, error }) => {
-    let count = 0;
-    for (const id of ids) {
-      const row = await ctx.db
-        .query("scans")
-        .withIndex("by_legacy_id", (q) => q.eq("id", id))
-        .unique();
-      if (!row || (row.status !== "queued" && row.status !== "running")) continue;
-      await ctx.db.patch(row._id, { status: "failed", error, finishedAt: Date.now(), updatedAt: Date.now() });
-      const chunks = await ctx.db
-        .query("scan_chunks")
-        .withIndex("by_scan_seq", (q) => q.eq("scanId", id))
-        .collect();
-      for (const chunk of chunks) {
-        await ctx.storage.delete(chunk.storageId).catch(() => {});
-        await ctx.db.delete(chunk._id);
-      }
-      count++;
-    }
-    return count;
-  },
-});
-
-/** Abandoned chunked intakes: delete outright, children included. */
-export const deleteManyStale = internalMutation({
-  args: { ids: v.array(v.string()), expectedStatus: v.string() },
-  handler: async (ctx, { ids, expectedStatus }) => {
-    let count = 0;
-    for (const id of ids) {
-      const row = await ctx.db
-        .query("scans")
-        .withIndex("by_legacy_id", (q) => q.eq("id", id))
-        .unique();
-      if (!row || row.status !== expectedStatus) continue;
-      await deleteChildren(ctx, id);
-      if (row.archiveStorageId) await ctx.storage.delete(row.archiveStorageId).catch(() => {});
-      await ctx.db.delete(row._id);
-      count++;
-    }
-    return count;
   },
 });

@@ -5,10 +5,9 @@ const crons = cronJobs();
 
 /**
  * Stuck-scan reaper (convex/functions/_health.ts#reap): hourly sweep that
- * flips scans whose worker never settled them — the Convex-native answer to the
- * same failure mode lib/scan-reaper.ts handles for S3-backed archives.
- * Idempotent by construction (re-checked status in every write), so
- * at-most-once scheduling is safe.
+ * flips scans whose worker never settled them, or deletes abandoned uploads,
+ * collecting the storage blobs that belong to each. Idempotent by construction
+ * (re-checked status in every write), so at-most-once scheduling is safe.
  */
 crons.interval("reap-stale-scans", { seconds: 60 * 60 }, internal.functions._health.reap, {});
 

@@ -169,6 +169,9 @@ export function normalizeProjectName(name: string): string {
   return name.trim().toLowerCase().replace(/\s*\(\d+\)$/, "").trim();
 }
 
+/** Runs removed per Convex call — bounded by the transaction's budget. */
+const SUPERSEDE_BATCH = 10;
+
 /** Deletes the owner's terminal runs of this project older than `keep` —
     the runs the keeper supersedes. Findings and events cascade off the row. */
 export async function purgeSupersededRuns(keep: {
@@ -188,9 +191,19 @@ export async function purgeSupersededRuns(keep: {
   );
   const ids = doomed.map((r) => r.id);
   if (ids.length === 0) return 0;
-  // The mutation refuses rows that are no longer terminal or that belong to a
-  // different owner, and hands back the S3 keys it orphaned.
-  const keys = await data.scans.deleteTerminal(ids, keep.ownerId);
+  // Each delete is one Convex transaction that also reads that run's findings,
+  // events and slices. A mutation has a bounded read/write budget, so a sweep
+  // of a hundred terminal runs and their transcripts can exceed it — and the
+  // whole sweep would fail as one. Batches keep every call inside the budget;
+  // a refusal now costs one batch instead of the list.
+  const keys: string[] = [];
+  for (let at = 0; at < ids.length; at += SUPERSEDE_BATCH) {
+    // The mutation refuses rows that are no longer terminal or that belong to
+    // a different owner, and hands back the S3 keys it orphaned.
+    keys.push(
+      ...(await data.scans.deleteTerminal(ids.slice(at, at + SUPERSEDE_BATCH), keep.ownerId))
+    );
+  }
   // A terminal run normally cleared its object already; a key surviving here
   // belongs to a run that died before its cleanup, so drop it with the row.
   await Promise.all(

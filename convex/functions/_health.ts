@@ -1,21 +1,21 @@
 import { v } from "convex/values";
 import type { MutationCtx } from "../_generated/server";
-import { internalMutation, internalQuery } from "../_generated/server";
+import { internalMutation } from "../_generated/server";
 
 /**
- * Health + reaper for the Convex backend — the native twin of
- * apps/web/src/lib/health-checks.ts + lib/scan-reaper.ts.
+ * Scheduled maintenance for the Convex backend.
  *
- * `census` is the identity-free read a health surface can serve: status counts
- * and the oldest running heartbeat. `reap` is the hourly cron mutation: rows
- * whose worker never settled them are flipped to failed (queued/running) or
- * deleted outright (abandoned uploads), with their storage objects collected.
- * Convex mutations are serializable transactions, so the flip cannot stomp a
- * row that came back to life mid-sweep, and the sweep is idempotent —
- * at-most-once scheduling makes exactly that safe.
+ * `reap` is the hourly cron mutation: rows whose worker never settled them are
+ * flipped to failed (queued/running) or deleted outright (abandoned uploads),
+ * with their storage objects collected. Convex mutations are serializable
+ * transactions, so the flip cannot stomp a row that came back to life
+ * mid-sweep, and the sweep is idempotent — at-most-once scheduling makes
+ * exactly that safe.
  *
  * `pruneEvents` is the retention pass, run daily. Cron arguments are static
  * JSON, so the cutoff is computed at run time rather than at deploy time.
+ *
+ * The identity-free health read lives in `health.ts#ping`.
  */
 
 const STALE_MS = 10 * 60 * 1000; // above the 300s platform cap, so quiet ≠ dead
@@ -23,38 +23,6 @@ const SWEEP_LIMIT = 20; // per status per run; the next hourly run continues
 const PRUNE_BATCH = 500;
 const PRUNE_BATCHES = 4; // ≤2k events per daily run
 const CANNED_FAILURE = "scan interrupted — the worker died mid-run; start it again.";
-
-export const census = internalQuery({
-  args: {},
-  handler: async (ctx) => {
-    // Capped for the same reason as scans:health:ping — a probe must not be
-    // the load. The numbers are a floor at the cap, which is all "is anything
-    // backing up" needs.
-    const [queued, running] = await Promise.all([
-      ctx.db
-        .query("scans")
-        .withIndex("by_status", (q) => q.eq("status", "queued"))
-        .take(1000),
-      ctx.db
-        .query("scans")
-        .withIndex("by_status", (q) => q.eq("status", "running"))
-        .take(1000),
-    ]);
-    // (status, updatedAt) ascending: the first row is the oldest heartbeat.
-    const oldest = await ctx.db
-      .query("scans")
-      .withIndex("by_status_updated", (q) => q.eq("status", "running"))
-      .first();
-    return {
-      db: { ok: true, latencyMs: null },
-      stuck: {
-        queued: queued.length,
-        running: running.length,
-        oldestRunningMs: oldest ? Date.now() - oldest.updatedAt : null,
-      },
-    };
-  },
-});
 
 /** Delete a scan's chunk rows and their storage objects. */
 async function collectChunks(ctx: MutationCtx, scanId: string): Promise<void> {

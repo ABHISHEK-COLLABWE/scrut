@@ -420,26 +420,11 @@ export const data = {
         since: since?.getTime(),
       });
     },
-    async countByStatus(status: string): Promise<number> {
-      return q(internal.functions.scans.countByStatus, { status });
-    },
-    async oldestUpdatedAt(status: string): Promise<Date | null> {
-      const n = await q(internal.functions.scans.oldestUpdatedAt, { status });
-      return ms(n);
-    },
     async findUploading(ownerId: string): Promise<ScanRow | null> {
       const doc = await q(internal.functions.scans.findUploadingByOwner, {
         ownerId,
       });
       return doc ? toScan(doc) : null;
-    },
-    async findStale(statuses: string[], before: Date, limit = 200): Promise<ScanRow[]> {
-      const rows = await q(internal.functions.scans.findStale, {
-        statuses,
-        updatedBefore: before.getTime(),
-        limit,
-      });
-      return rows.map(toScan);
     },
     /** Terminal rows still holding an S3 key — the archive sweep's work list. */
     async listArchiveKeys(
@@ -499,17 +484,6 @@ export const data = {
       ownerId?: string
     ): Promise<{ ok: boolean; reason: string; archiveKey?: string | null }> {
       return m(internal.functions.scans.deleteOne, { id, ownerId });
-    },
-    async failStale(ids: string[], error: string): Promise<number> {
-      if (!ids.length) return 0;
-      return m(internal.functions.scans.failStale, { ids, error });
-    },
-    async deleteManyStale(ids: string[], expectedStatus: string): Promise<number> {
-      if (!ids.length) return 0;
-      return m(internal.functions.scans.deleteManyStale, {
-        ids,
-        expectedStatus,
-      });
     },
   },
 
@@ -643,11 +617,6 @@ export const data = {
         afterTs: after.getTime(),
       });
       return rows.map(toEvent);
-    },
-    async pruneOlderThan(cutoff: Date): Promise<number> {
-      return m(internal.functions.events.pruneOlderThan, {
-        cutoff: cutoff.getTime(),
-      });
     },
   },
 

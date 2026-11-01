@@ -225,7 +225,10 @@ describe("chunked route wiring", () => {
     const sweep = scansFn.slice(sweepStart, sweepEnd);
     expect(sweep).toContain('"scan_chunks"');
     expect(sweep).toContain("await ctx.storage.delete(chunk.storageId)");
-    expect(scansFn.match(/deleteChildren\(ctx, id\)/g)?.length).toBeGreaterThanOrEqual(3);
+    // Both row-deleting mutations go through it: the single delete (report,
+    // upload sweep) and the supersede purge. The hourly reaper in
+    // _health.ts#reap cleans an abandoned upload's slices itself.
+    expect(scansFn.match(/deleteChildren\(ctx, id\)/g)?.length).toBe(2);
   });
 
   it("chunked archives are never stored as a row blob — slices are the storage of record", () => {
