@@ -20,24 +20,15 @@ function tableBody(name: string): string {
   return m[1];
 }
 
-describe("convex schema: workspaces", () => {
-  const ws = flat(tableBody("workspaces"));
-
-  it("carries the spec'd columns", () => {
-    expect(ws).toContain("id: v.string()");
-    expect(ws).toContain("title: v.string()");
-    expect(ws).toContain("userId: v.string()");
-    // "message if needed" — optional payloads, not required writes.
-    expect(ws).toContain("message: v.optional(v.record(v.string(), v.any()))");
-    expect(ws).toContain("fileData: v.optional(v.record(v.string(), v.any()))");
-    expect(ws).toContain("createdAt: v.number()");
-    expect(ws).toContain("updatedAt: v.number()");
+describe("convex schema: retired tables", () => {
+  it("no longer carries workspaces — it had zero consumers", () => {
+    expect(schema).not.toContain("workspaces: defineTable(");
   });
 
-  it("scopes ownership through the User mirror", () => {
-    // Same join seam as scans.ownerId (users.clerkId), so access checks stay
-    // one index read away.
-    expect(schema).toContain('.index("by_user", ["userId"])');
+  it("keeps ownership on the scans/users pair, which is all that is read", () => {
+    // The mirrors that matter today: every ownership decision is
+    // scans.ownerId (users.clerkId) — one index read away.
+    expect(schema).not.toContain(".index(\"by_user\", [\"userId\"])");
   });
 });
 
