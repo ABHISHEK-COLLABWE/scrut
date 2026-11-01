@@ -18,6 +18,7 @@ import {
   type AnalystResult,
 } from "@vibesec/analyst";
 import { data } from "@vibesec/db";
+import { UserSafeError, userSafeFailureLine } from "../failure.js";
 import { deleteArchive, getArchive } from "../archive-store.js";
 import { runPresenceAudit } from "../presence-node.js";
 import { probePublicTarget, validateTargetUrl } from "../url-target.js";
@@ -156,7 +157,7 @@ export async function processScanJob(
 
   try {
     const scan = await data.scans.get(scanId);
-    if (!scan) throw new Error("scan row not found");
+    if (!scan) throw new UserSafeError("scan row not found");
     storedArchiveKey = scan.archiveKey;
     // A chunked upload has no row copy and no single blob: its slices ARE the
     // storage of record. Finalize already downloaded and validated them in
@@ -173,19 +174,19 @@ export async function processScanJob(
       !scan.archiveStorageId
     ) {
       const sliceRows = await data.chunks.listWithUrls(scanId);
-      if (!sliceRows.length) throw new Error("scan has no uploaded archive to scan");
+      if (!sliceRows.length) throw new UserSafeError("scan has no uploaded archive to scan");
       // Defensive re-check of finalize's contiguity verdict: gaps read as an
       // interrupted upload, not a corrupt zip.
       if (sliceRows.some((c, i) => c.seq !== i)) {
-        throw new Error("uploaded pieces are missing — start the scan again");
+        throw new UserSafeError("uploaded pieces are missing — start the scan again");
       }
       if (sliceRows.some((c) => !c.url)) {
-        throw new Error("uploaded pieces expired — start the scan again");
+        throw new UserSafeError("uploaded pieces expired — start the scan again");
       }
       const parts = await Promise.all(
         sliceRows.map(async (c) => {
           const res = await fetch(c.url as string);
-          if (!res.ok) throw new Error(`slice ${c.seq} could not be read (${res.status})`);
+          if (!res.ok) throw new UserSafeError(`slice ${c.seq} could not be read (${res.status})`);
           return new Uint8Array(await res.arrayBuffer());
         })
       );
@@ -210,7 +211,7 @@ export async function processScanJob(
     if (scan.sourceKind === "url") {
       const target = validateTargetUrl(scan.sourceName); // stored scheme://host
       const up = await probePublicTarget(target);
-      if (!up) throw new Error("Target did not answer — is the URL public and up?");
+      if (!up) throw new UserSafeError("Target did not answer — is the URL public and up?");
       remoteTarget = target.toString();
       emit("RT-01", "success", `Remote target is up: ${target.host} — attack loop will probe it`);
     }
@@ -230,9 +231,9 @@ export async function processScanJob(
       let storedArchive: Uint8Array | null = null;
       if (!sliceArchive && scan.archiveStorageId) {
         const url = await data.scans.archiveUrl(scanId);
-        if (!url) throw new Error("the uploaded archive is no longer available — start the scan again");
+        if (!url) throw new UserSafeError("the uploaded archive is no longer available — start the scan again");
         const res = await fetch(url);
-        if (!res.ok) throw new Error(`the uploaded archive could not be read (${res.status})`);
+        if (!res.ok) throw new UserSafeError(`the uploaded archive could not be read (${res.status})`);
         storedArchive = new Uint8Array(await res.arrayBuffer());
       }
       bufferArchive =
@@ -263,7 +264,7 @@ export async function processScanJob(
     // which is correct — there are no files, only a running host).
     const repoMap = await buildRepoMap(workdir);
     if (repoMap.fileCount === 0 && scan.sourceKind !== "url") {
-      throw new Error("no files found after extraction — is this a valid project archive?");
+      throw new UserSafeError("no files found after extraction — is this a valid project archive?");
     }
     emit(
       "SYSTEM",
@@ -323,8 +324,11 @@ export async function processScanJob(
         );
       }
     } catch (err) {
+      // A presence hiccup must not touch the scan's verdict, and its raw
+      // failure text belongs to the operator log, not the user transcript.
+      console.warn(`[scan ${scanId}] presence audit failed (non-fatal)`, err);
       presence = { applicable: true, recommendations: [] };
-      emit("PRESENCE", "warn", `Presence audit failed (non-fatal): ${String(err).slice(0, 120)}`);
+      emit("PRESENCE", "warn", "Presence audit failed (non-fatal) — continuing without it");
     }
 
     // 4. Deterministic pass
@@ -412,7 +416,8 @@ export async function processScanJob(
           emit("RT-01", "info", "App not bootable in sandbox — static analysis only");
         }
       } catch (err) {
-        emit("RT-01", "warn", `Live DAST skipped: ${String(err).slice(0, 120)}`);
+        console.warn(`[scan ${scanId}] live DAST failed (non-fatal)`, err);
+        emit("RT-01", "warn", "Live DAST could not run — continuing with static analysis");
       }
     }
 
@@ -646,16 +651,22 @@ export async function processScanJob(
 
     emit("JUDGE", "success", `Verdict ready — risk score ${score}/100, ${finalFindings.length} finding(s)`);
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    console.error(`[scan ${scanId}] failed:`, message);
-    emit("SYSTEM", "error", `Scan failed: ${message.slice(0, 300)}`);
+    // The transcript and the scan's error field are user surfaces: they get
+    // the authored, user-safe line (or the canned one), and never raw
+    // err.message text, which can carry server paths, signed storage URLs and
+    // stack fragments from the dependencies underneath this run. The full
+    // diagnosis stays in the operator console.
+    const detail = err instanceof Error ? err.message : String(err);
+    console.error(`[scan ${scanId}] failed:`, detail);
+    const safe = userSafeFailureLine(err);
+    emit("SYSTEM", "error", `Scan failed: ${safe}`);
     // Persist the failure line before recording it as the scan's status, so a
     // client reading the transcript sees why it stopped.
     await flushEvents();
     await data.scans
       .updateStatus(scanId, {
         status: "failed",
-        error: message.slice(0, 500),
+        error: safe.slice(0, 500),
         finishedAt: new Date(),
       })
       .catch((dbErr) => console.error("[scan] failed to record failure", dbErr));

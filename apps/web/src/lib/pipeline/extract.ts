@@ -4,6 +4,7 @@ import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { resolve, sep } from "node:path";
 import type { Entry, ZipFile } from "yauzl";
+import { UserSafeError } from "../failure.js";
 import { isScannableEntry } from "../scan-scope";
 import {
   formatMb,
@@ -367,5 +368,12 @@ export async function extractZip(
 
 export async function assertDirExists(p: string): Promise<void> {
   const st = await stat(p).catch(() => null);
-  if (!st || !st.isDirectory()) throw new Error(`missing directory: ${p}`);
+  if (!st || !st.isDirectory()) {
+    // The path is the run's own scratch layout — infrastructure detail, not
+    // something the owner's transcript should carry.
+    console.warn(`[extract] missing directory: ${p}`);
+    throw new UserSafeError(
+      "the extracted project layout was incomplete — start the scan again"
+    );
+  }
 }

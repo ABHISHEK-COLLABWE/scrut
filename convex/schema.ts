@@ -2,8 +2,9 @@ import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 
 /**
- * Convex schema for the app's seven tables (ported from the retired Postgres
+ * Convex schema for the app's six tables (ported from the retired Postgres
  * schema; the Prisma file and its Supabase hardening script are gone).
+ * `workspaces` was retired with the port — it had zero consumers.
  *
  * Port decisions (see docs/superpowers/plans/2026-10-31-convex-backend-migration.md):
  * - No unique constraints exist in Convex: every "unique" below
@@ -128,14 +129,4 @@ export default defineSchema({
     source: v.string(), // "paywall"
     createdAt: v.number(),
   }).index("by_email", ["email"]),
-
-  workspaces: defineTable({
-    id: v.string(),
-    title: v.string(),
-    userId: v.string(), // User.clerkId
-    message: v.optional(v.record(v.string(), v.any())),
-    fileData: v.optional(v.record(v.string(), v.any())),
-    createdAt: v.number(),
-    updatedAt: v.number(),
-  }).index("by_user", ["userId"]),
 });

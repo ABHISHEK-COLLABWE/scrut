@@ -122,10 +122,13 @@ describe("url-target authored messages are marked safe", () => {
 });
 
 describe("extract layout failure is scrubbed", () => {
-  it("does not embed the absolute path in the thrown message", () => {
-    expect(extract).not.toContain("missing directory: ${p}");
+  it("throws the safe line and keeps the path in the operator log", () => {
+    // The throw must not carry the path; console.warn may — that is the
+    // operator surface this module's contract reserves for it.
+    expect(extract).not.toMatch(/throw new Error\(/);
     expect(extract).toContain(
       "the extracted project layout was incomplete — start the scan again"
     );
+    expect(extract).toMatch(/\[extract\] missing directory: \$\{p\}/);
   });
 });

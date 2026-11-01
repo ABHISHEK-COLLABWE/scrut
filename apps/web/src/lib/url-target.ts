@@ -1,6 +1,7 @@
 import type { IncomingMessage } from "node:http";
 import { lookup } from "node:dns/promises";
 import { isBlockedHostname, isPrivateIp } from "@vibesec/core";
+import { UserSafeError } from "./failure.js";
 
 /**
  * Remote-target scans: the user pastes a URL and the AI tries to break in.
@@ -32,13 +33,13 @@ export function validateTargetUrl(raw: string): URL {
   try {
     url = new URL(raw);
   } catch {
-    throw new Error("That is not a valid URL.");
+    throw new UserSafeError("That is not a valid URL.");
   }
   if (url.protocol !== "https:" && url.protocol !== "http:") {
-    throw new Error("Only http(s) URLs can be scanned.");
+    throw new UserSafeError("Only http(s) URLs can be scanned.");
   }
   if (isPrivateHostname(url.hostname)) {
-    throw new Error("Only public internet URLs can be scanned — internal and local addresses are blocked.");
+    throw new UserSafeError("Only public internet URLs can be scanned — internal and local addresses are blocked.");
   }
   return url;
 }
@@ -58,15 +59,15 @@ export async function assertPublicHost(
   host: string,
   resolve: HostResolver = resolveAll
 ): Promise<void> {
-  if (isBlockedHostname(host)) throw new Error(BLOCKED_MESSAGE);
+  if (isBlockedHostname(host)) throw new UserSafeError(BLOCKED_MESSAGE);
   let answers: Array<{ address: string }>;
   try {
     answers = await resolve(host);
   } catch {
-    throw new Error("That host could not be resolved.");
+    throw new UserSafeError("That host could not be resolved.");
   }
   if (answers.length === 0 || answers.some((a) => isPrivateIp(a.address))) {
-    throw new Error(BLOCKED_MESSAGE);
+    throw new UserSafeError(BLOCKED_MESSAGE);
   }
 }
 

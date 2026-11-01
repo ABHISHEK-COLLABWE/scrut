@@ -67,7 +67,10 @@ export async function runDeterministicScanners(
       warnings.push(...res.warnings);
       toolsUsed.push(scanner.name);
     } catch (err) {
-      warnings.push(`${scanner.name}: failed: ${String(err)}`);
+      // The warning list reaches the user transcript; the raw failure belongs
+      // to the operator console.
+      console.error(`[scanner] ${scanner.name} failed`, err);
+      warnings.push(`${scanner.name}: failed this run and was skipped`);
     }
   }
 
@@ -78,7 +81,10 @@ export async function runDeterministicScanners(
       raw.push(...fallback);
       if (fallback.length > 0) toolsUsed.push("regex-secret");
     } catch (err) {
-      warnings.push(`regex-secret: failed: ${String(err)}`);
+      // Same boundary as the other scanners: transcript gets an honest hand,
+      // the operator log gets the diagnosis.
+      console.error("[scanner] regex-secret failed", err);
+      warnings.push("regex-secret: failed this run and was skipped");
     }
   }
 
