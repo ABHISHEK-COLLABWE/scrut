@@ -184,6 +184,41 @@ with valid JSON:
 2. valid JSON that fails the zod schema → retry once with a repair instruction
 3. model unusable (retired, no credit, rate limited) → cool it down, move to the next
 
+### Two gateways: a primary and its fallback
+
+A deployment can name **two** OpenAI-compatible gateways. The Gnani gateway is
+the primary — every model call is served from it while it is healthy — and the
+legacy envs form the fallback traffic rolls onto the moment the primary is
+rate limited or unusable:
+
+```bash
+# primary (Gnani) — empty by default; set both of these to engage it
+AI_GNANI_BASE_URL=https://your-gnani-gateway.example
+AI_API_KEY_GNANI=...
+AI_GNANI_MODEL=Pampa Go,Pampa Priority      # optional pin; otherwise discovered
+# fallback (this is the pre-existing single-provider config, unchanged)
+AI_BASE_URL=https://api.groq.com/openai/v1
+AI_API_KEY=...
+AI_MODEL_RT=openai/gpt-oss-120b,openai/gpt-oss-20b
+```
+
+Behaviour, once both legs exist:
+
+- a rate-limited model (429) cools down for five minutes while the fallback
+  leg answers; the primary resumes automatically when its cooldown expires
+- a rejected key (401) retires the rest of that *gateway's* models for the
+  call and traffic moves to the other leg — one bad key cannot take a scan down
+- role pins stay with their gateway: `AI_GNANI_MODEL(_<ROLE>)` pins the
+  primary, `AI_MODEL(_<ROLE>)` pins the fallback; mixed id namespaces cannot
+  leak across legs
+- with no `AI_GNANI_*` envs, nothing changes: the legacy envs keep their
+  whole existing single-provider meaning
+
+Red-team panel seats do **not** cross gateways — a seat whose model cannot
+answer stays silent rather than answer as a different model (see below). The
+solo pass and every other role roll over. Discovery rosters are cached per
+gateway, so the two catalogues never stand in for each other.
+
 The chain exists because of a real bug: this layer used to default to a single
 hardcoded `google/gemini-2.0-flash-001`, which was later retired. Nothing in the
 deterministic test suite touched a model, so the product looked healthy — while
@@ -207,7 +242,11 @@ AI_LIVE=1 npm run verify:ai                    # roster + all four roles, agains
 Both read `AI_BASE_URL` and `AI_API_KEY` from the repo-root `.env`; the web app
 loads that same file in `next.config.mjs`, so an operator configuring the
 provider in one place configures it everywhere (an app-local
-`apps/web/.env.local` still wins for the variables it defines).
+`apps/web/.env.local` still wins for the variables it defines). With
+`AI_GNANI_*` set, both tools target the **primary** (Gnani) gateway — point
+them at the fallback by unsetting the primary instead. They also load
+`AI_GNANI_BASE_URL`/`AI_API_KEY_GNANI` the same way, so setting the primary's
+envs and running `models:doctor -- --probe` is the gateway smoke test.
 
 `models:doctor` prints the resolved state rather than the configured state:
 the live roster and why entries were rejected, the ranked pool, the panel that

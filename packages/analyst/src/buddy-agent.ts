@@ -118,6 +118,7 @@ export class BuddyAgentAnalyst implements Analyst {
         signal: ctx.signal,
         onEvent: ctx.emit,
         label: "RT-01",
+        role: "recon",
       }).then((r) => {
         served.add(r.model);
         return r.value;
@@ -206,6 +207,7 @@ export class BuddyAgentAnalyst implements Analyst {
         signal: btSignal,
         onEvent: ctx.emit,
         label: "BT-02",
+        role: "bt",
       });
       blue = btCall.value;
       served.add(btCall.model);
@@ -230,6 +232,7 @@ export class BuddyAgentAnalyst implements Analyst {
       signal: ctx.signal,
       onEvent: ctx.emit,
       label: "JUDGE",
+      role: "judge",
     });
     const judge = judgeCall.value;
     served.add(judgeCall.model);

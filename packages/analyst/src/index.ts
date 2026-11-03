@@ -4,7 +4,9 @@ import { BuddyAgentAnalyst } from "./buddy-agent.js";
 import type { Analyst } from "./interface.js";
 import {
   DEFAULT_MODEL_CHAIN,
+  gnaniBaseUrl,
   makeChainResolver,
+  makeGnaniResolver,
   providerApiKey,
   providerBaseUrl,
 } from "./provider.js";
@@ -22,7 +24,9 @@ export {
   providerBaseUrl,
   providerConfigured,
   DEFAULT_MODEL_CHAIN,
+  gnaniBaseUrl,
   makeChainResolver,
+  makeGnaniResolver,
   resetModelCooldowns,
 } from "./provider.js";
 export type { ChatJsonResult, ModelListing, ProviderStatus, Role } from "./provider.js";
@@ -68,6 +72,8 @@ export function createAnalystFromEnv(): Analyst {
   // Constructors still accept an explicit model (or chain), but normally the
   // per-role env vars are resolved lazily inside the chain resolver so that a
   // cached analyst instance cannot pin a stale model for the process lifetime.
+  // With a Gnani primary configured the override stays the LEGACY family's —
+  // the primary resolves its own `AI_GNANI_MODEL*` pins and roster.
   const override = process.env.AI_MODEL?.trim() || undefined;
   if (mode === "pipeline") return new PipelineAnalyst(key, override);
   return new BuddyAgentAnalyst(key, override);
@@ -83,8 +89,15 @@ export function describeAnalystConfig(): {
   chains: Record<string, string[]>;
 } {
   const keyPresent = Boolean(providerApiKey());
-  const chain = makeChainResolver(process.env.AI_MODEL?.trim() || undefined);
-  const explicit = process.env.AI_MODEL_RT?.trim() || process.env.AI_MODEL?.trim();
+  // The health view reports the PRIMARY gateway's chains: with a Gnani key
+  // configured, `AI_MODEL` pins describe the fallback leg and must not be
+  // displayed as the primary's chain.
+  const chain = gnaniBaseUrl()
+    ? makeGnaniResolver(undefined)
+    : makeChainResolver(process.env.AI_MODEL?.trim() || undefined);
+  const explicit = gnaniBaseUrl()
+    ? process.env.AI_GNANI_MODEL_RT?.trim() || process.env.AI_GNANI_MODEL?.trim()
+    : process.env.AI_MODEL_RT?.trim() || process.env.AI_MODEL?.trim();
   // Synchronous view only: the discovered pool needs a network call, so health
   // reports the configured chain and the panel size, not the live pool contents.
   const panel = explicit

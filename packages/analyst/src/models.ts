@@ -46,11 +46,16 @@ interface CachedCatalogue {
   models: ModelInfo[];
 }
 
-let cache: CachedCatalogue | null = null;
+/**
+ * The roster cache is keyed by gateway base. A deployment with both a primary
+ * and a legacy gateway must not let the Gnani roster stand in for the Groq
+ * roster an hour later — they are different catalogues.
+ */
+const cache = new Map<string, CachedCatalogue>();
 
 /** Test hook — the cache is process-wide and would leak between assertions. */
 export function clearModelCache(): void {
-  cache = null;
+  cache.clear();
 }
 
 const ZERO = new Set(["0", "0.0", "0.000000", ""]);
@@ -252,13 +257,14 @@ export function selectAvailableModels(
  * survivors; the pool itself is built from the same entries.
  */
 export async function fetchCatalogue(
-  opts: { signal?: AbortSignal } = {}
+  opts: { baseUrl?: string; apiKey?: string; signal?: AbortSignal } = {}
 ): Promise<ModelListing[]> {
   try {
     const headers: Record<string, string> = {};
-    const key = providerApiKey();
+    const key = opts.apiKey ?? providerApiKey();
     if (key) headers.Authorization = `Bearer ${key}`;
-    const res = await fetch(`${providerBaseUrl()}/models`, {
+    const base = opts.baseUrl ?? providerBaseUrl();
+    const res = await fetch(`${base}/models`, {
       headers,
       signal: opts.signal ?? AbortSignal.timeout(30_000),
     });
@@ -276,16 +282,20 @@ export async function fetchCatalogue(
  * — callers must fall back rather than treat that as "no models exist".
  */
 export async function listAvailableModels(
-  opts: { signal?: AbortSignal } = {}
+  opts: { baseUrl?: string; apiKey?: string; signal?: AbortSignal } = {}
 ): Promise<ModelInfo[]> {
-  if (cache && Date.now() - cache.at < CACHE_TTL_MS) return cache.models;
+  // The cache is per gateway: a discovery call aimed at the legacy base must
+  // not be served by the primary's roster, and vice versa.
+  const base = opts.baseUrl ?? providerBaseUrl();
+  const cached = cache.get(base);
+  if (cached && Date.now() - cached.at < CACHE_TTL_MS) return cached.models;
   try {
     const models = selectAvailableModels(await fetchCatalogue(opts));
-    if (!models.length) return cache?.models ?? [];
-    cache = { at: Date.now(), models };
+    if (!models.length) return cached?.models ?? [];
+    cache.set(base, { at: Date.now(), models });
     return models;
   } catch {
-    return cache?.models ?? [];
+    return cached?.models ?? [];
   }
 }
 
@@ -297,16 +307,27 @@ export async function listAvailableModels(
  * and is ordered by measured coding score when the roster carries one.
  */
 export async function resolveModelPool(
-  opts: { size?: number; signal?: AbortSignal } = {}
+  opts: {
+    baseUrl?: string;
+    apiKey?: string;
+    /** Which env holds the operator's pin — the primary leg pins differ from the legacy ones. */
+    pinEnv?: string;
+    size?: number;
+    signal?: AbortSignal;
+  } = {}
 ): Promise<string[]> {
-  const existing = process.env.AI_MODEL?.trim();
+  const existing = (process.env[opts.pinEnv ?? "AI_MODEL"] ?? "").trim();
   if (existing) {
     return existing
       .split(",")
       .map((s) => s.trim())
       .filter(Boolean);
   }
-  const discovered = await listAvailableModels({ signal: opts.signal });
+  const discovered = await listAvailableModels({
+    baseUrl: opts.baseUrl,
+    apiKey: opts.apiKey,
+    signal: opts.signal,
+  });
   const ids = discovered.length ? discovered.map((m) => m.id) : DEFAULT_MODEL_CHAIN;
   if (opts.size && opts.size > 0) return ids.slice(0, opts.size);
   return ids;

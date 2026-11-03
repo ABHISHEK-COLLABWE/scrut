@@ -2,25 +2,58 @@ import { z } from "zod";
 import type { AnalystEvent } from "./interface.js";
 
 /**
- * The AI transport is any OpenAI-compatible API. Groq is the default target:
- * it exposes `GET /openai/v1/models` and `POST /openai/v1/chat/completions` at
- * a public host, so a deployment needs no relay. `AI_BASE_URL` overrides it for
- * a different provider or a self-hosted gateway.
+ * The AI transport is any OpenAI-compatible API, and a deployment may name two
+ * of them: the PRIMARY gateway every call is served from while it is healthy
+ * (the Gnani key, when one is configured), and the LEGACY gateway traffic
+ * rolls onto when the primary is rate limited or otherwise unusable. Groq is
+ * the default legacy target: it exposes `GET /openai/v1/models` and
+ * `POST /openai/v1/chat/completions` at a public host, so a deployment needs
+ * no relay.
+ *
+ *   primary envs:  AI_GNANI_BASE_URL / AI_API_KEY_GNANI / AI_GNANI_MODEL(_<ROLE>)
+ *   legacy envs:   AI_BASE_URL / AI_API_KEY / AI_MODEL(_<ROLE>)
+ *
+ * With no primary configured the legacy envs keep their whole existing
+ * meaning, so a one-provider deployment behaves exactly as before the legs
+ * existed.
  */
 const DEFAULT_BASE_URL = "https://api.groq.com/openai/v1";
 
 /**
- * Normalise the configured base to `<origin>/v1`, accepting either form, so an
- * operator pasting the origin does not get `/v1/v1/chat/completions`.
+ * Normalise a configured base to `<origin>/v1`, accepting either form, so an
+ * operator pasting the origin does not get `/v1/v1/chat/completions`. Empty
+ * input stays empty, so callers can chain `gnani || legacy || default`.
  */
-export function providerBaseUrl(): string {
-  const raw = (process.env.AI_BASE_URL ?? "").trim() || DEFAULT_BASE_URL;
+function normalizeBaseUrl(raw: string): string {
   const trimmed = raw.replace(/\/+$/, "");
+  if (!trimmed) return "";
   return /\/v\d+$/i.test(trimmed) ? trimmed : `${trimmed}/v1`;
 }
 
+/** The primary gateway's normalized base — empty when no Gnani env is set. */
+export function gnaniBaseUrl(): string {
+  return normalizeBaseUrl((process.env.AI_GNANI_BASE_URL ?? "").trim());
+}
+
+export function gnaniApiKey(): string {
+  return (process.env.AI_API_KEY_GNANI ?? "").trim();
+}
+
+/**
+ * The primary leg's base: the Gnani gateway when configured, else the legacy
+ * base (defaulting to the public Groq host).
+ */
+export function providerBaseUrl(): string {
+  return (
+    gnaniBaseUrl() ||
+    normalizeBaseUrl((process.env.AI_BASE_URL ?? "").trim()) ||
+    DEFAULT_BASE_URL
+  );
+}
+
+/** The primary leg's key: the Gnani key when configured, else the legacy key. */
 export function providerApiKey(): string {
-  return (process.env.AI_API_KEY ?? "").trim();
+  return gnaniApiKey() || (process.env.AI_API_KEY ?? "").trim();
 }
 
 /** True when the analyst should run against a model gateway instead of heuristics. */
@@ -96,11 +129,33 @@ export class ProviderError extends Error {
 /**
  * Builds a resolver so callers ask for a role and get an ordered chain.
  * Precedence: per-role env > explicit override > AI_MODEL > defaults.
+ * This is the LEGACY leg's resolver — it reads the generic pin family that a
+ * one-provider deployment has always used.
  */
 export function makeChainResolver(override?: string): (role: Role) => string[] {
   return (role: Role) => {
     const perRole = process.env[`AI_MODEL_${role.toUpperCase()}`];
     for (const raw of [perRole, override, process.env.AI_MODEL]) {
+      const ids = (raw ?? "")
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (ids.length) return ids;
+    }
+    return DEFAULT_MODEL_CHAIN;
+  };
+}
+
+/**
+ * The primary leg's resolver — same precedence shape, but reading the Gnani
+ * pin family. An operator's `AI_MODEL` pins hold ids a different provider
+ * serves, so they must not leak onto this leg: `AI_GNANI_MODEL(_<ROLE>)` is
+ * the primary's pin, `AI_MODEL(_<ROLE>)` stays the legacy leg's pin.
+ */
+export function makeGnaniResolver(override?: string): (role: Role) => string[] {
+  return (role: Role) => {
+    const perRole = process.env[`AI_GNANI_MODEL_${role.toUpperCase()}`];
+    for (const raw of [perRole, override, process.env.AI_GNANI_MODEL]) {
       const ids = (raw ?? "")
         .split(",")
         .map((s) => s.trim())
@@ -125,6 +180,20 @@ export async function resolveChain(
   override?: string,
   signal?: AbortSignal
 ): Promise<string[]> {
+  // The primary is the Gnani gateway when it is configured: its pin family
+  // first, then its own roster. The legacy pins are deliberately not
+  // consulted here — they describe the fallback gateway.
+  if (gnaniBaseUrl()) {
+    const pinned = makeGnaniResolver(override)(role);
+    if (pinned.length) return pinned;
+    const { resolveModelPool } = await import("./models.js");
+    return resolveModelPool({
+      signal,
+      baseUrl: gnaniBaseUrl(),
+      apiKey: gnaniApiKey(),
+      pinEnv: "AI_GNANI_MODEL",
+    });
+  }
   const resolver = makeChainResolver(override);
   const pinned = resolver(role);
   if (pinned.length) return pinned;
@@ -153,6 +222,8 @@ const COOLDOWN_NO_CREDIT = 10 * 60 * 1000;
  */
 const COOLDOWN_RATE_LIMIT = 5 * 60 * 1000;
 const COOLDOWN_TRANSIENT = 15 * 1000;
+/** A rejected key cannot fix itself sooner; long enough to stop 401 storms. */
+const COOLDOWN_AUTH = 10 * 60 * 1000;
 
 /**
  * Thinking levels a model refused, cheapest first. The gateway forwards
@@ -168,10 +239,17 @@ const COOLDOWN_TRANSIENT = 15 * 1000;
 const REASONING_LADDER = ["off", "none", "low"] as const;
 const reasoningRungs = new Map<string, readonly string[]>();
 
-/** The level to send for this model; undefined means omit the field. */
-function reasoningEffortFor(model: string): string | undefined {
-  if (!reasoningRungs.has(model)) return REASONING_LADDER[0];
-  return reasoningRungs.get(model)![0];
+/**
+ * Cooldown and reasoning-rung state is keyed per model AND per gateway: two
+ * legs can legitimately host the same id, and a rate-limited `pampa-go` on
+ * the primary says nothing about another gateway's view of that id.
+ */
+const stateKey = (baseUrl: string, model: string): string => `${baseUrl}::${model}`;
+
+/** The level to send for this leg+model; undefined means omit the field. */
+function reasoningEffortFor(stateId: string): string | undefined {
+  if (!reasoningRungs.has(stateId)) return REASONING_LADDER[0];
+  return reasoningRungs.get(stateId)![0];
 }
 
 /** Rung names quoted in a 400 body, e.g. "must be one of `low`, `medium`". */
@@ -181,9 +259,9 @@ function offeredEfforts(body: string): Set<string> {
   return out;
 }
 
-const onCooldown = (model: string): boolean => (cooldownUntil.get(model) ?? 0) > Date.now();
-const setCooldown = (model: string, ms: number): void => {
-  cooldownUntil.set(model, Date.now() + ms);
+const onCooldown = (stateId: string): boolean => (cooldownUntil.get(stateId) ?? 0) > Date.now();
+const setCooldown = (stateId: string, ms: number): void => {
+  cooldownUntil.set(stateId, Date.now() + ms);
 };
 /** Test hook — lets a suite assert fallback behaviour deterministically. */
 export function resetModelCooldowns(): void {
@@ -240,13 +318,17 @@ export interface ChatJsonResult<T> {
  *   1. transient HTTP  -> retry the same model with backoff (honouring Retry-After)
  *   2. bad JSON/schema -> retry the same model once with a repair instruction
  *   3. model unusable  -> cool it down and move to the next model in the chain
+ *   4. gateway dead    -> a 401 retires the REST of that gateway's models (its
+ *      key is wrong for all of them) and the walk moves to the legacy leg; a
+ *      rate-limited model cools for five minutes while the next leg carries
+ *      the scan, and the primary resumes as soon as the cooldown expires.
  *
- * Only when the whole chain is exhausted does this throw, and the error carries
- * one line per model attempted so the transcript explains itself.
+ * Only when every leg is exhausted does this throw, and the error carries one
+ * line per model attempted so the transcript explains itself.
  */
 export async function chatJson<T>(opts: {
   apiKey: string;
-  /** Ordered chain — normally from `makeChainResolver`. */
+  /** Ordered chain — normally from `makeChainResolver` (or `resolveChain`). */
   models: string[];
   system: string;
   user: string;
@@ -259,6 +341,12 @@ export async function chatJson<T>(opts: {
   onEvent?: (event: AnalystEvent) => void;
   /** Used in transcripts and error messages, e.g. "RT-01" or "JUDGE". */
   label: string;
+  /**
+   * Which pipeline role is calling. With a Gnani primary configured this
+   * routes the LEGACY fallback leg's own pin family (`AI_MODEL_<ROLE>)`, so
+   * a role-specific fallback keeps its family diversity under rate limits.
+   */
+  role?: Role;
 }): Promise<ChatJsonResult<T>> {
   const {
     apiKey,
@@ -272,31 +360,98 @@ export async function chatJson<T>(opts: {
     signal,
     onEvent,
     label,
+    role,
   } = opts;
 
   const chain = models.filter(Boolean);
-  if (!chain.length) {
-    throw new ProviderError(
-      `${label}: no model configured — set AI_MODEL (or AI_MODEL_<ROLE>), or make ${providerBaseUrl()}/models reachable`
-    );
+
+  // --- legs ----------------------------------------------------------------
+  // Leg 0 is whatever the caller resolved for the primary (its models, its
+  // key — `providerApiKey()` already resolves the Gnani key when one is
+  // configured). One legacy leg is appended from env alone, and ONLY when it
+  // points at a different gateway: that single rule keeps a no-Gnani
+  // deployment byte-identical to the old single-provider walk.
+  interface Leg {
+    baseUrl: string;
+    apiKey: string;
+    models: string[];
+    /** Name of the env var whose key serves this leg, for failure copy. */
+    keyEnv: string;
+    /** Name of the env var that pins this leg's models, for failure copy. */
+    modelEnv: string;
+  }
+  const trafficPrimaryIsGnani = (value: string): boolean =>
+    Boolean(gnaniBaseUrl()) && value === gnaniBaseUrl();
+  const primaryBase = providerBaseUrl();
+  const legs: Leg[] = [
+    {
+      baseUrl: primaryBase,
+      apiKey,
+      models: chain,
+      keyEnv: trafficPrimaryIsGnani(primaryBase) ? "AI_API_KEY_GNANI" : "AI_API_KEY",
+      modelEnv: trafficPrimaryIsGnani(primaryBase) ? "AI_GNANI_MODEL" : "AI_MODEL",
+    },
+  ];
+  const legacyBase =
+    normalizeBaseUrl((process.env.AI_BASE_URL ?? "").trim()) || DEFAULT_BASE_URL;
+  const legacyKey = (process.env.AI_API_KEY ?? "").trim();
+  if (legacyKey && legacyBase !== primaryBase) {
+    // Legacy pins stay with the legacy gateway: an operator's `AI_MODEL_*`
+    // ids were written for this gateway, not for the primary's.
+    const perRole = role ? process.env[`AI_MODEL_${role.toUpperCase()}`] : undefined;
+    const pinned = [perRole, process.env.AI_MODEL]
+      .flatMap((raw) => (raw ?? "").split(","))
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const fallbackModels = pinned.length
+      ? pinned
+      : await (async () => {
+          const { resolveModelPool } = await import("./models.js");
+          return resolveModelPool({ baseUrl: legacyBase, apiKey: legacyKey, signal });
+        })();
+    if (fallbackModels.length) {
+      legs.push({
+        baseUrl: legacyBase,
+        apiKey: legacyKey,
+        models: fallbackModels,
+        keyEnv: "AI_API_KEY",
+        modelEnv: "AI_MODEL",
+      });
+    }
   }
 
-  const endpoint = `${providerBaseUrl()}/chat/completions`;
+  if (!legs.some((leg) => leg.models.length > 0)) {
+    const hint = legs
+      .map((leg) => `set ${leg.modelEnv} (or its per-role pin), or make ${leg.baseUrl}/models reachable`)
+      .join("; ");
+    throw new ProviderError(`${label}: no model configured — ${hint}`);
+  }
+
   const detail: string[] = [];
+  /** Flat attempt order: every model of every leg, primary first. */
+  const attempts = legs.flatMap((leg) => leg.models.map((model) => ({ leg, model })));
+  /** Gateways whose key answered 401 — the rest of their models are skipped. */
+  const deadLegs = new Set<string>();
+  let authKilled = false;
+  let failedNonAuth = false;
+  const triedIds: string[] = [];
 
-  const tryModel = async (
-    model: string,
-    repair: boolean
-  ): Promise<{ json: unknown; usage?: Usage }> => {
-    const call = async (): Promise<{ json: unknown; usage?: Usage }> => {
-      // compose our own deadline with the caller's cancellation signal
-      const timeout = AbortSignal.timeout(timeoutMs);
-      const composed = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  const tryModel =
+    (leg: Leg) =>
+    async (
+      model: string,
+      repair: boolean
+    ): Promise<{ json: unknown; usage?: Usage }> => {
+      const call = async (): Promise<{ json: unknown; usage?: Usage }> => {
+        // compose our own deadline with the caller's cancellation signal
+        const timeout = AbortSignal.timeout(timeoutMs);
+        const composed = signal ? AbortSignal.any([signal, timeout]) : timeout;
 
-      const headers: Record<string, string> = { "Content-Type": "application/json" };
-      if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+        const headers: Record<string, string> = { "Content-Type": "application/json" };
+        if (leg.apiKey) headers.Authorization = `Bearer ${leg.apiKey}`;
 
-      const effort = reasoningEffortFor(model);
+        const effortKey = stateKey(leg.baseUrl, model);
+        const effort = reasoningEffortFor(effortKey);
 
       const body = JSON.stringify({
         model,
@@ -317,7 +472,7 @@ export async function chatJson<T>(opts: {
         ],
       });
 
-      const res = await fetch(endpoint, {
+      const res = await fetch(`${leg.baseUrl}/chat/completions`, {
         method: "POST",
         signal: composed,
         headers,
@@ -340,11 +495,11 @@ export async function chatJson<T>(opts: {
         // match is narrow: a generic 400 must not land here.
         if (res.status === 400 && /reasoning|thinking|effort/i.test(errorBody)) {
           const offered = offeredEfforts(errorBody);
-          const tried = reasoningRungs.get(model) ?? REASONING_LADDER;
+          const tried = reasoningRungs.get(effortKey) ?? REASONING_LADDER;
           const remaining = tried.filter(
             (rung) => rung !== effort && (!offered.size || offered.has(rung))
           );
-          reasoningRungs.set(model, remaining);
+          reasoningRungs.set(effortKey, remaining);
           // No rung left means the next request omits the field entirely;
           // retrying it again for this reason would be the identical request.
           tagged.reasoningRejected = remaining.length > 0;
@@ -419,15 +574,22 @@ export async function chatJson<T>(opts: {
     throw lastErr;
   };
 
-  for (const model of chain) {
-    if (onCooldown(model)) {
+  for (let i = 0; i < attempts.length; i++) {
+    const { leg, model } = attempts[i]!;
+    const stateId = stateKey(leg.baseUrl, model);
+    triedIds.push(model);
+    if (deadLegs.has(leg.baseUrl)) {
+      detail.push(`${model}: skipped (${leg.keyEnv} was rejected with 401)`);
+      continue;
+    }
+    if (onCooldown(stateId)) {
       detail.push(`${model}: skipped (cooling down after an earlier failure)`);
       continue;
     }
     try {
       let parsed: unknown;
       let usage: Usage | undefined;
-      const first = await tryModel(model, false);
+      const first = await tryModel(leg)(model, false);
       parsed = first.json;
       usage = first.usage;
 
@@ -440,7 +602,7 @@ export async function chatJson<T>(opts: {
           message: `${label}: ${model} output failed schema validation — retrying once with a repair instruction`,
           internal: true,
         });
-        const repaired = await tryModel(model, true);
+        const repaired = await tryModel(leg)(model, true);
         try {
           return { value: schema.parse(repaired.json), model, usage: repaired.usage };
         } catch (secondError) {
@@ -450,18 +612,37 @@ export async function chatJson<T>(opts: {
         }
       }
     } catch (err) {
-      // A bad key fails for every model, so stop rather than churn through the chain.
-      if (err instanceof ProviderError && err.status === 401) {
-        throw new ProviderError(
-          `${label}: the gateway rejected the API key (401). Check AI_API_KEY.`,
-          401
-        );
-      }
       if (signal?.aborted) throw err;
 
+      // A bad key fails for every model on one gateway, so retire the REST of
+      // that leg rather than churn through it — then give the next leg's key
+      // its own chance. The failure becomes the scan's error only when no leg
+      // survives, and it names the env var each dead key belongs to.
+      if (err instanceof ProviderError && err.status === 401) {
+        authKilled = true;
+        if (!deadLegs.has(leg.baseUrl)) {
+          deadLegs.add(leg.baseUrl);
+          const remaining = attempts.slice(i + 1).filter((a) => a.leg.baseUrl === leg.baseUrl);
+          if (remaining.length) {
+            onEvent?.({
+              agent: "SYSTEM",
+              level: "warn",
+              message: `${label}: ${leg.keyEnv} rejected (401) — skipping the remaining models on this gateway`,
+              internal: true,
+            });
+            for (const a of remaining) {
+              setCooldown(stateKey(a.leg.baseUrl, a.model), COOLDOWN_AUTH);
+            }
+          }
+          detail.push(`${model}: ${leg.keyEnv} rejected (401)`);
+          continue;
+        }
+      }
+
+      failedNonAuth = true;
       const status = err instanceof ProviderError ? err.status : undefined;
       const message = String(err instanceof Error ? err.message : err).slice(0, 220);
-      detail.push(`${chain.indexOf(model) === 0 ? "" : "fallback "}${model}: ${message}`);
+      detail.push(`${i === 0 ? "" : "fallback "}${model}: ${message}`);
 
       // Cooldown taxonomy, cheapest assumption per status:
       //
@@ -476,26 +657,45 @@ export async function chatJson<T>(opts: {
       //   400 — a request-shape contract failure is not a transient glitch:
       //         nothing changes in 15 seconds. Rest it like a no-credit state.
       //   other — gateways having a moment. Short rest only.
-      if (status === 404) setCooldown(model, COOLDOWN_GONE);
-      else if (status === 402) setCooldown(model, COOLDOWN_NO_CREDIT);
-      else if (status === 429) setCooldown(model, COOLDOWN_RATE_LIMIT);
-      else if (status === 400) setCooldown(model, COOLDOWN_NO_CREDIT);
-      else setCooldown(model, COOLDOWN_TRANSIENT);
+      if (status === 404) setCooldown(stateId, COOLDOWN_GONE);
+      else if (status === 402) setCooldown(stateId, COOLDOWN_NO_CREDIT);
+      else if (status === 429) setCooldown(stateId, COOLDOWN_RATE_LIMIT);
+      else if (status === 400) setCooldown(stateId, COOLDOWN_NO_CREDIT);
+      else setCooldown(stateId, COOLDOWN_TRANSIENT);
 
-      const next = chain.slice(chain.indexOf(model) + 1).find((m) => !onCooldown(m));
+      const next = attempts
+        .slice(i + 1)
+        .find(
+          (a) =>
+            !deadLegs.has(a.leg.baseUrl) && !onCooldown(stateKey(a.leg.baseUrl, a.model))
+        );
       if (next) {
         onEvent?.({
           agent: "SYSTEM",
           level: "warn",
-          message: `${label}: ${model} unusable (${status ?? "error"}) — falling back to ${next}`,
+          message: `${label}: ${model} unusable (${status ?? "error"}) — falling back to ${next.model}`,
           internal: true,
         });
       }
     }
   }
 
+  // The auth-only story is worth its own message: it names the env var each
+  // dead key belongs to, so the fix is copy-and-paste rather than guesswork.
+  if (authKilled && !failedNonAuth) {
+    const hints = [
+      ...new Set(
+        legs.filter((leg) => deadLegs.has(leg.baseUrl)).map((leg) => leg.keyEnv)
+      ),
+    ];
+    throw new ProviderError(
+      `${label}: the gateway rejected the API key (401). Check ${hints.join(" / ")}.`,
+      401
+    );
+  }
+
   throw new ProviderError(
-    `${label}: every model in the chain failed. Tried ${chain.join(", ")}.`,
+    `${label}: every model in the chain failed. Tried ${triedIds.join(", ")}.`,
     undefined,
     detail
   );

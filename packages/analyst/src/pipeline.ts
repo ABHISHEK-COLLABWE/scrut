@@ -121,6 +121,7 @@ export class PipelineAnalyst implements Analyst {
         signal: ctx.signal,
         onEvent: emit,
         label: "BT-02",
+        role: "bt",
       });
       const bt = btCall.value;
       served.add(btCall.model);
@@ -145,6 +146,7 @@ export class PipelineAnalyst implements Analyst {
       signal: ctx.signal,
       onEvent: emit,
       label: "JUDGE",
+      role: "judge",
     });
     const judge = judgeCall.value;
     served.add(judgeCall.model);

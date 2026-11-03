@@ -147,6 +147,9 @@ export async function runRedTeamSolo(opts: {
     maxTokens: Number(process.env.RT_MAX_TOKENS) || 1200,
     signal: opts.signal,
     label: "RT-01",
+    // Solo pass exists to keep coverage when the panel failed: cross-gateway
+    // rollover is the point here, unlike the panel seats above.
+    role: "rt",
   });
 
   const paths = mergeAttackPaths([
