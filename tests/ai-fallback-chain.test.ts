@@ -337,4 +337,16 @@ describe("Gnani-first chain with legacy fallback", () => {
     expect(message).toMatch(/AI_API_KEY_GNANI/);
     expect(message).toMatch(/AI_API_KEY/);
   });
+
+  it("never sends the Gnani key to the legacy gateway when its base is missing", () => {
+    // The half-configured state: a key without its base URL. Traffic stays on
+    // the legacy gateway with the legacy key — the dormant key engages
+    // nothing instead of 401-ing every call at the wrong host.
+    process.env.AI_API_KEY_GNANI = "gk-test";
+    process.env.AI_BASE_URL = GROQ_BASE;
+    process.env.AI_API_KEY = "legacy-key";
+
+    expect(providerBaseUrl()).toBe(GROQ_BASE);
+    expect(providerApiKey()).toBe("legacy-key");
+  });
 });

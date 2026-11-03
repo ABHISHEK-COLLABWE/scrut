@@ -53,6 +53,11 @@ export function providerBaseUrl(): string {
 
 /** The primary leg's key: the Gnani key when configured, else the legacy key. */
 export function providerApiKey(): string {
+  // Key and origin travel together: without AI_GNANI_BASE_URL the primary is
+  // the legacy gateway, so the legacy key must be used — sending a Gnani key
+  // to a Groq host would 401 every call. A key configured without its base
+  // engages nothing rather than misrouting traffic.
+  if (!gnaniBaseUrl()) return (process.env.AI_API_KEY ?? "").trim();
   return gnaniApiKey() || (process.env.AI_API_KEY ?? "").trim();
 }
 
