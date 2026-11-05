@@ -80,7 +80,36 @@ export async function POST(req: Request) {
   if (step === "init") return init(req);
   if (step === "chunk") return chunk(req);
   if (step === "finalize") return finalize(req);
-  return badRequest("Unknown step — init, chunk or finalize.");
+  if (step === "abort") return abort(req);
+  return badRequest("Unknown step — init, chunk, finalize or abort.");
+}
+
+/**
+ * The uploader giving up, announced.
+ *
+ * A slice that never completes leaves the row saying "uploading", which the
+ * dashboard renders as a scan that has not started yet — for up to the next
+ * reaper run. The client knows the transfer is dead the moment it stops; it
+ * should say so here rather than leave a ghost to expire.
+ *
+ * `deleteOne` refuses a row already queued or running, so a late abort fired
+ * after a successful finalize cannot kill a live scan.
+ */
+async function abort(req: Request) {
+  const ownerId = await getOwnerId();
+  if (!ownerId) return badRequest("Sign in to finish the upload.", 401);
+
+  let body: { scanId?: unknown };
+  try {
+    body = (await req.json()) as { scanId?: unknown };
+  } catch {
+    return badRequest("Could not read the abort request.");
+  }
+  const scanId = typeof body.scanId === "string" ? body.scanId : "";
+  if (!scanId) return badRequest("Which upload is this?");
+
+  await data.scans.deleteOne(scanId, ownerId).catch(() => {});
+  return NextResponse.json({ ok: true });
 }
 
 async function init(req: Request) {
@@ -410,11 +439,18 @@ async function finalize(req: Request) {
   // be reading files the winner had already deleted.
   const finalized = await data.chunks.finalize(scanId, archiveSize);
   if (!finalized.ok) {
-    // Another finalize won (or the row moved on). Answer like the idempotent
-    // branch above: the slices are the live storage, so nothing is collected
-    // — but this invocation's assembled copy is not the live one.
+    // This invocation's assembled copy is not the live archive either way, so
+    // it goes first. Then the reason decides the story: "not-uploading" is the
+    // race we expect — another finalize won and its pipeline owns the slices,
+    // so this reads as the idempotent retry above. Anything else ("gap",
+    // "empty", "missing") means the row is not a scan and never will be, and
+    // answering ok here would navigate the user to a run that cannot start.
     await discardZip();
-    return NextResponse.json({ ok: true, scanId, sourceName: scan.sourceName, sourceKind: "zip" });
+    if (finalized.reason === "not-uploading") {
+      return NextResponse.json({ ok: true, scanId, sourceName: scan.sourceName, sourceKind: "zip" });
+    }
+    await dropUpload();
+    return badRequest("Pieces of the upload are missing — start the scan again.");
   }
 
   const dayStart = startOfUtcDay();

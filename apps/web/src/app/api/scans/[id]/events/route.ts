@@ -157,6 +157,12 @@ export async function GET(
               }
               send("event", toEvent(e));
             }
+            // A row that vanished means the owner deleted the scan mid-watch.
+            // Skip the tick rather than acting on a status that no longer
+            // exists: the browser's next reconnect 404s on the gone row and
+            // ends the feed the normal way. A transient database error is a
+            // throw, not a null, so it takes the catch below and never lands
+            // here.
             if (!status) return;
             scan.status = status.status;
             scan.riskScore = status.riskScore;

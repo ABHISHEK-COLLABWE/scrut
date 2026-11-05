@@ -5,12 +5,11 @@ import { internalMutation } from "../_generated/server";
 /**
  * Scheduled maintenance for the Convex backend.
  *
- * `reap` is the hourly cron mutation: rows whose worker never settled them are
- * flipped to failed (queued/running) or deleted outright (abandoned uploads),
- * with their storage objects collected. Convex mutations are serializable
- * transactions, so the flip cannot stomp a row that came back to life
- * mid-sweep, and the sweep is idempotent — at-most-once scheduling makes
- * exactly that safe.
+ * `reap` is the cron mutation: rows whose worker never settled them are
+ * flipped to failed (queued/running/uploading), with their storage objects
+ * collected. Convex mutations are serializable transactions, so the flip cannot
+ * stomp a row that came back to life mid-sweep, and the sweep is idempotent —
+ * which is what makes the five-minute cadence safe to run often.
  *
  * `pruneEvents` is the retention pass, run daily. Cron arguments are static
  * JSON, so the cutoff is computed at run time rather than at deploy time.
@@ -19,10 +18,12 @@ import { internalMutation } from "../_generated/server";
  */
 
 const STALE_MS = 10 * 60 * 1000; // above the 300s platform cap, so quiet ≠ dead
-const SWEEP_LIMIT = 20; // per status per run; the next hourly run continues
+const SWEEP_LIMIT = 20; // per status per run; the next run continues
 const PRUNE_BATCH = 500;
 const PRUNE_BATCHES = 4; // ≤2k events per daily run
 const CANNED_FAILURE = "scan interrupted — the worker died mid-run; start it again.";
+const CANNED_UPLOAD =
+  "the upload never finished — the archive stopped arriving. Start the scan again.";
 
 /** Delete a scan's chunk rows and their storage objects. */
 async function collectChunks(ctx: MutationCtx, scanId: string): Promise<void> {
@@ -69,12 +70,22 @@ export const reap = internalMutation({
       }
     }
 
-    // Abandoned chunked intakes: no worker ever attached and nobody is
-    // waiting — delete outright, children included.
+    // Abandoned chunked intakes: no slice arrived for the whole staleness
+    // window, so nobody is still transferring. Collect the slices and settle
+    // the row as a failure — visibly. Deleting it instead is what made a dead
+    // upload indistinguishable from a scan that had not started yet: the
+    // dashboard card said "Uploading…" for the best part of an hour, and the
+    // person who pressed the button got no answer.
     for (const doc of await staleBatch(ctx, "uploading", cutoff)) {
       if (doc.archiveStorageId) await ctx.storage.delete(doc.archiveStorageId).catch(() => {});
       await collectChunks(ctx, doc.id);
-      await ctx.db.delete(doc._id);
+      await ctx.db.patch(doc._id, {
+        status: "failed",
+        error: CANNED_UPLOAD,
+        finishedAt: now,
+        updatedAt: now,
+        archiveStorageId: undefined,
+      });
       abandoned += 1;
     }
 

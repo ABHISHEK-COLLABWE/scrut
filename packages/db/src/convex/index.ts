@@ -501,16 +501,18 @@ export const data = {
       storageId: string;
       size: number;
     }): Promise<"landed" | "duplicate" | "rejected"> {
-      const res = await m(
-        internal.functions.chunks.add,
-        {
-          scanId: input.scanId,
-          seq: input.seq,
-          storageId: input.storageId as Id<"_storage">,
-          size: input.size,
-        },
-        { skipQueue: true }
-      );
+      // Queued, deliberately: the mutation heartbeats the SCAN row on every
+      // slice, and three slices travel at once. `skipQueue` would run them
+      // concurrently against the same row and Convex answers that with a
+      // ConcurrentApiConflict throw — a 500 on a slice is a 3.5 MB re-upload.
+      // One indexed insert plus one patch is microseconds; the transfer above it
+      // is the only thing worth parallelising.
+      const res = await m(internal.functions.chunks.add, {
+        scanId: input.scanId,
+        seq: input.seq,
+        storageId: input.storageId as Id<"_storage">,
+        size: input.size,
+      });
       return res.status;
     },
     async list(scanId: string) {

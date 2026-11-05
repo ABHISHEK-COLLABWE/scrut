@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Icon from "./Icon";
 import { GREEN } from "./DashboardSidebar";
-import { CHUNK_SIZE_BYTES } from "@/lib/upload-limit";
+import { CHUNK_SIZE_BYTES, SLICE_ATTEMPTS } from "@/lib/upload-limit";
 
 const INK = "#17181C";
 const RED_TEXT = "#B3261E";
@@ -133,19 +133,41 @@ export default function DashboardUploader({ liveUrlScans }: { liveUrlScans: bool
       let nextSeq = 0;
       let landedBytes = 0;
       let dead = false;
+      let deadWord = "";
       const fail = (message: string) => {
         if (dead) return;
         dead = true;
+        deadWord = message;
         setBusy(null);
         setPct(null);
         setError(message);
       };
 
+      // Retiring the row is the LAST word, not the first. Left alone an
+      // abandoned upload says "uploading", and the dashboard reads a dead
+      // transfer as a scan that has not started yet — but the server, not a
+      // stalled worker, decides whether the archive is whole.
+      const retire = () =>
+        fetch("/api/scans/chunked?step=abort", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ scanId }),
+        }).catch(() => {});
+
+      // A slice that fails its last attempt must be fatal AND explained: the
+      // silent `return false` used to leave the upload limping into finalize
+      // with a hole in it, and the user got a "pieces are missing" error for a
+      // transfer they never saw fail.
+      const giveUp = () => fail("The upload kept dropping — your connection lost the archive. Try again.");
+
       const sendSlice = async (seq: number): Promise<boolean> => {
         const start = seq * chunkBytes;
         const blob = whole.slice(start, Math.min(start + chunkBytes, whole.size));
-        for (let attempt = 1; attempt <= 3; attempt++) {
+        for (let attempt = 1; attempt <= SLICE_ATTEMPTS; attempt++) {
           if (dead) return false;
+          // Backoff doubles: on a link that is collapsing, a slice retried
+          // 300 ms later is retried into the same congestion.
+          const backoff = Math.min(400 * 2 ** (attempt - 1), 6000);
           try {
             const body = new FormData();
             body.append("scanId", scanId);
@@ -156,12 +178,12 @@ export default function DashboardUploader({ liveUrlScans }: { liveUrlScans: bool
               { method: "POST", body }
             );
             if (res.ok) return true; // fresh READY or duplicate-received, both are landed
-            if (res.status === 429) {
-              await pause(300 * attempt);
-              continue;
-            }
-            if (res.status >= 500) {
-              await pause(300 * attempt);
+            if (res.status === 429 || res.status >= 500) {
+              if (attempt === SLICE_ATTEMPTS) {
+                giveUp();
+                return false;
+              }
+              await pause(backoff);
               continue;
             }
             // 4xx from the server itself: retrying cannot heal a refusal.
@@ -172,14 +194,14 @@ export default function DashboardUploader({ liveUrlScans }: { liveUrlScans: bool
             // Transport failure: the server never answered. The slice may or
             // may not have landed — its (scanId, seq) uniqueness makes either
             // outcome safe, so just retry.
-            if (attempt === 3) {
-              fail("The upload kept dropping — try again.");
+            if (attempt === SLICE_ATTEMPTS) {
+              giveUp();
               return false;
             }
-            await pause(300 * attempt);
+            await pause(backoff);
           }
         }
-        return false; // attempts exhausted
+        return false;
       };
 
       function pause(ms: number) {
@@ -198,8 +220,13 @@ export default function DashboardUploader({ liveUrlScans }: { liveUrlScans: bool
         }
       };
       await Promise.all(Array.from({ length: Math.min(3, count) }, () => worker()));
-      if (dead) return;
 
+      // Finalize ALWAYS. A slice whose response never arrived still landed —
+      // the bytes are on the server, keyed by position — so a stalled worker is
+      // a report about this browser's network, not about the archive. The
+      // server is the only one who knows whether the pieces are all there, and
+      // this is the call that turns "37 MB arrived, one ACK lost" into a scan
+      // instead of a row parked at "uploading" forever.
       setPct(null);
       const finRes = await fetch("/api/scans/chunked?step=finalize", {
         method: "POST",
@@ -213,11 +240,21 @@ export default function DashboardUploader({ liveUrlScans }: { liveUrlScans: bool
         message?: string;
       } | null;
       if (!finRes.ok || !finData?.ok) {
+        // Genuinely incomplete (or signed out): retire the row so it stops
+        // claiming to be a scan that is about to start.
+        await retire();
         setBusy(null);
-        setError(finData?.message ?? finData?.error ?? "The scan could not start — try again.");
+        setError(
+          finData?.message ??
+            finData?.error ??
+            deadWord ??
+            "The scan could not start — try again."
+        );
         return;
       }
-      // Accepted: the mind map takes it from here.
+      // Accepted: the mind map takes it from here — including when a lane had
+      // already reported the transfer dead, which is exactly the case above.
+      setError(null);
       router.push(`/scan/${scanId}`);
     } catch {
       setBusy(null);

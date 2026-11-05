@@ -75,6 +75,18 @@ export const CHUNK_BODY_MB = 4;
 export const CHUNK_SIZE_BYTES = 3.5 * 1024 * 1024;
 
 /**
+ * Attempts per slice before the whole upload is called dead.
+ *
+ * A 3.5 MB slice is a long transfer, and a link that degrades under load (the
+ * usual story for a big archive from home) drops requests that a second later
+ * would have succeeded. Three attempts with 300 ms pauses spent that budget on
+ * the first hiccup; five, doubling to a 6 s ceiling, rides it out. A duplicate
+ * delivery is harmless, so being optimistic about retries costs nothing but
+ * bytes already in flight.
+ */
+export const SLICE_ATTEMPTS = 5;
+
+/**
  * The archive ceiling for the chunked path, WITHOUT the platform minimum:
  * chunks individually respect the body cap, so the platform's 4.5 MB limit
  * does not — and must not — apply to their total. Same default as

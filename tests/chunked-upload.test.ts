@@ -18,6 +18,7 @@ import { readFileSync } from "node:fs";
 import {
   CHUNK_BODY_MB,
   CHUNK_SIZE_BYTES,
+  SLICE_ATTEMPTS,
   chunkCount,
   configuredUploadMb,
   effectiveUploadMb,
@@ -49,6 +50,15 @@ const scansFn = readFileSync(
   "utf8"
 );
 const schema = readFileSync(new URL("../convex/schema.ts", import.meta.url), "utf8");
+const healthFn = readFileSync(
+  new URL("../convex/functions/_health.ts", import.meta.url),
+  "utf8"
+);
+const crons = readFileSync(new URL("../convex/crons.ts", import.meta.url), "utf8");
+const dbLayer = readFileSync(
+  new URL("../packages/db/src/convex/index.ts", import.meta.url),
+  "utf8"
+);
 
 describe("chunk constants", () => {
   it("chunks fit the platform body cap with headroom for multipart overhead", () => {
@@ -77,7 +87,13 @@ describe("chunk constants", () => {
 
 describe("chunked route wiring", () => {
   it("init mirrors the single-body start's gates before any row exists", () => {
-    const idx = (s: string) => route.indexOf(s);
+    // Scoped to init's own body: the file's other handlers use the same calls,
+    // and a first-match search across the whole route is not an order check.
+    const body = route.slice(
+      route.indexOf("async function init("),
+      route.indexOf("async function chunk(")
+    );
+    const idx = (s: string) => body.indexOf(s);
     // Edge guard, then sign-in, then the mirror row, then the day window —
     // and the row is created only after the token budget is paid.
     const order = [
@@ -226,8 +242,8 @@ describe("chunked route wiring", () => {
     expect(sweep).toContain('"scan_chunks"');
     expect(sweep).toContain("await ctx.storage.delete(chunk.storageId)");
     // Both row-deleting mutations go through it: the single delete (report,
-    // upload sweep) and the supersede purge. The hourly reaper in
-    // _health.ts#reap cleans an abandoned upload's slices itself.
+    // upload sweep) and the supersede purge. The reaper in _health.ts#reap
+    // collects an abandoned upload's slices itself.
     expect(scansFn.match(/deleteChildren\(ctx, id\)/g)?.length).toBe(2);
   });
 
@@ -269,7 +285,9 @@ describe("chunked route wiring", () => {
 
 describe("uploader wiring", () => {
   it("only large files take the chunked path; small ones keep the one-request flow", () => {
-    expect(uploader).toContain('import { CHUNK_SIZE_BYTES } from "@/lib/upload-limit"');
+    expect(uploader).toContain(
+      'import { CHUNK_SIZE_BYTES, SLICE_ATTEMPTS } from "@/lib/upload-limit"'
+    );
     expect(uploader).toContain("file.size > CHUNK_SIZE_BYTES");
     // The original door still exists, untouched, for small archives.
     expect(uploader).toContain('body.append("file", file)');
@@ -292,13 +310,116 @@ describe("uploader wiring", () => {
     expect(uploader).toContain("Math.min(3, count)");
     expect(uploader).toContain("nextSeq++");
     expect(uploader).toContain('body.append("seq"');
-    // Retries are dup-safe server-side, so the client leans on them.
-    expect(uploader).toContain("attempt <= 3");
+    // Retries are dup-safe server-side, so the client leans on them — and it
+    // has to lean hard: a 3.5 MB slice on a link that is degrading under the
+    // transfer fails attempts that would succeed seconds later. Three attempts
+    // spaced 300 ms apart spent the whole budget on the first hiccup, and the
+    // upload died mid-file.
+    expect(SLICE_ATTEMPTS).toBeGreaterThanOrEqual(5);
+    expect(uploader).toContain("attempt <= SLICE_ATTEMPTS");
+    // Backoff grows with the attempt instead of staying in the same second.
+    expect(uploader).toContain("400 * 2 ** (attempt - 1)");
   });
 
   it("shows real upload progress instead of a frozen Starting…", () => {
     expect(uploader).toContain("setPct(");
     expect(uploader).toContain("Uploading ${pct}%");
+  });
+});
+
+describe("a stalled upload ends honestly", () => {
+  // The production failure this set exists for: a 37 MB archive whose link
+  // degraded mid-transfer, so two slices never arrived and the uploader gave
+  // up. The row stayed "uploading", the dashboard card kept saying
+  // "Uploading… the scan starts as soon as the transfer completes", and the
+  // report page streamed nothing until the platform cut the connection at 300s
+  // — over and over. Nothing was wrong with the scanner; the dead transfer had
+  // no ending, so it looked like a scan that refused to start.
+  it("finalize is always attempted — a lost response is not a lost slice", () => {
+    // The production failure: all 11 slices of a 37 MB archive landed, but one
+    // slice's RESPONSE never reached the browser, a worker gave up, and the old
+    // `if (dead) return;` skipped finalize. The server had the whole file and
+    // nothing ever asked it to start.
+    //
+    // Asserted on the span, not the file: a worker loop still needs its own
+    // early return, and that one is correct. What must never exist again is an
+    // exit between the last worker finishing and the finalize call.
+    const drive = uploader.slice(
+      uploader.indexOf("await Promise.all(Array.from({ length: Math.min(3, count) }"),
+      uploader.indexOf("?step=finalize")
+    );
+    expect(drive).not.toBe("");
+    expect(drive).not.toContain("return");
+    expect(drive).not.toContain("dead");
+    const idx = (s: string) => uploader.indexOf(s);
+    expect(idx("?step=chunk")).toBeLessThan(idx("?step=finalize"));
+    // Only a server-side refusal retires the row, and it happens after the
+    // finalize attempt — never before it.
+    expect(idx("?step=finalize")).toBeLessThan(idx("await retire()"));
+    expect(uploader).toContain("const retire = ()");
+    expect(uploader).toContain('if (!finRes.ok || !finData?.ok)');
+    // A rescue clears the worker's stale error before navigating.
+    expect(uploader).toContain("setError(null);");
+  });
+
+  it("the uploader retires its row when the server agrees it is dead", () => {
+    expect(route).toContain('if (step === "abort") return abort(req)');
+    const abortStart = route.indexOf("async function abort(");
+    expect(abortStart).toBeGreaterThan(-1);
+    expect(route.indexOf("data.scans.deleteOne(scanId, ownerId)", abortStart)).toBeGreaterThan(
+      abortStart
+    );
+    // And an abort can never kill a live scan: the mutation refuses a row that
+    // already moved past uploading.
+    expect(scansFn).toContain('if (row.status === "queued" || row.status === "running")');
+  });
+
+  it("every exhausted slice explains itself", () => {
+    // A worker that returned false without a word let the upload limp into
+    // finalize with a hole in it, and the user read "pieces are missing" for a
+    // transfer they never saw fail.
+    expect(uploader.match(/giveUp\(\)/g)?.length).toBeGreaterThanOrEqual(2);
+    expect(uploader).not.toContain("return false; // attempts exhausted");
+  });
+
+  it("finalize calls a dead row a success only when a race owns it", () => {
+    const block = route.slice(route.indexOf("if (!finalized.ok) {"));
+    expect(block).toContain('finalized.reason === "not-uploading"');
+    // Any other reason (gap/empty/missing) rejects and retires the row — the
+    // old `return ok` sent the user to a scan that could never run.
+    expect(block.indexOf("await dropUpload();")).toBeLessThan(block.indexOf("const dayStart"));
+    expect(block).toContain("Pieces of the upload are missing");
+  });
+
+  it("slice writes serialize: three heartbeats on one row are a conflict", () => {
+    // Each accepted slice patches the SCAN row (its heartbeat). With
+    // `skipQueue` the three parallel writes race, and Convex answers a racing
+    // write with a ConcurrentApiConflict throw — a 500 that costs the client a
+    // 3.5 MB re-upload.
+    const add = dbLayer.slice(dbLayer.indexOf("async add(input: {"));
+    expect(add.slice(0, 1400)).not.toContain("skipQueue: true");
+    expect(chunksFn).toContain("await ctx.db.patch(scan._id, { updatedAt: now })");
+  });
+
+  it("the reaper fails an abandoned upload instead of erasing it", () => {
+    const reap = healthFn.slice(
+      healthFn.indexOf("export const reap"),
+      healthFn.indexOf("export const pruneEvents")
+    );
+    expect(reap).toContain('staleBatch(ctx, "uploading", cutoff)');
+    expect(reap).not.toContain("await ctx.db.delete(doc._id)");
+    expect(reap).toContain("CANNED_UPLOAD");
+    expect(healthFn).toContain("the upload never finished");
+    // The slices still go: an abandoned intake is not storage anyone reads.
+    expect(reap).toContain("await collectChunks(ctx, doc.id)");
+  });
+
+  it("the sweep runs on a five-minute clock", () => {
+    // Staleness is ten minutes; an hourly clock left a dead upload reading as
+    // "starting" for up to seventy minutes — the length of the silence was the
+    // bug, not the rule.
+    expect(crons).toContain('crons.interval("reap-stale-scans", { seconds: 60 * 5 }');
+    expect(crons).not.toContain("{ seconds: 60 * 60 }");
   });
 });
 
