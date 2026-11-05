@@ -19,6 +19,7 @@ import {
   PROMPT_INJECTION_MODE,
   SENSITIVE_INFO_TYPES,
   USER_SCANS_PER_HOUR,
+  userScanBudgetRule,
   type ArcjetRuleStatus,
 } from "../apps/web/src/lib/arcjet";
 
@@ -328,5 +329,43 @@ describe("bot policy", () => {
     // The snippet's expansions (SEARCH_ENGINE / MONITOR / PREVIEW) stay
     // commented out until a guarded write has a legitimate automated client.
     expect(BOT_ALLOW).toEqual([]);
+  });
+});
+
+/**
+ * The per-account cap is decided in Arcjet's cloud, and every number a
+ * rate-limit rule carries crosses the wire as a protobuf uint32. The SDK's
+ * own validation only checks "is a number": a fractional refillRate
+ * constructs cleanly, then aborts every remote decision with
+ * `invalid uint32` — which the routes treat as fail-open, so the cap
+ * silently vanishes from prod and each request logs
+ * `[arcjet] user rules errored, failing open`.
+ *
+ * Nothing here mocks a SDK boundary: the rule is the real object the client
+ * submits, converted by the real @arcjet/protocol converter and encoded by
+ * the real @bufbuild/protobuf writer — the exact gate a remote decide()
+ * crosses, and the exact line a bad config throws.
+ */
+describe("user scan budget — the rule's wire encoding", () => {
+  it("refill_rate and interval encode as uint32; the refills still restore 10 scans per hour", async () => {
+    const [{ toBinary }, { RuleSchema }, { ArcjetRuleToProtocol }] =
+      await Promise.all([
+        import("@bufbuild/protobuf"),
+        import("@arcjet/protocol/proto/decide/v1alpha1/decide_pb.js"),
+        import("@arcjet/protocol/convert"),
+      ]);
+
+    // The budget amount itself: capacity is the 10/hour ceiling the chip
+    // advertises, and the refills restore exactly that much per hour.
+    const rule = userScanBudgetRule[0];
+    expect(rule.capacity).toBe(USER_SCANS_PER_HOUR);
+    const tokensPerHour = (rule.refillRate * 3600) / rule.interval;
+    expect(tokensPerHour).toBe(USER_SCANS_PER_HOUR);
+
+    // Encoding is the gate prod tripped: a fractional refillRate errored
+    // here on every remote decide(), which the guards fail open on — with
+    // this throw, the whole per-account cap disappears from the fleet.
+    const wireRule = ArcjetRuleToProtocol(rule);
+    expect(() => toBinary(RuleSchema, wireRule)).not.toThrow();
   });
 });

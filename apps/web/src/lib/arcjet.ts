@@ -177,22 +177,37 @@ export const arcjetSignupClient = ARCJET_KEY
     })
   : null;
 
+/**
+ * The per-account cap, as the Arcjet rule it enforces. Semantics: capacity
+ * tokens may be spent at once; refillRate tokens restore per interval.
+ * Exported (and kept as a single object the client below consumes) so the
+ * config is a first-class, testable unit — encoding a rule for the wire is
+ * where Arcjet's real validation happens, and it must stay assertable.
+ */
+export const userScanBudgetRule = tokenBucket({
+  mode: "LIVE",
+  characteristics: ["userId"],
+  // Same 10/hour budget the sliding window bounded, now cost-aware:
+  // capacity 10 spends in one burst, then refills one scan every 6
+  // minutes (10 tokens per 60 minutes), so the cap curve differs only in
+  // the shape of the wait, never in the amount.
+  //
+  // Every number a rate-limit rule exchanges with Arcjet's cloud is a
+  // protobuf uint32. The SDK validates only "is a number" at construction —
+  // a fractional refillRate built clean and then errored every remote
+  // decision in prod (`invalid uint32: 0.1666…`), failing the guards open
+  // and silently striking the whole per-account cap from the fleet. Keep
+  // all three values integers, and pick an interval that divides the hour
+  // so the budget stays exactly 10/hour.
+  capacity: USER_SCANS_PER_HOUR,
+  refillRate: 1, // one token per interval
+  interval: "6m", // ten 6-minute intervals an hour × 1 token = 10/hour
+});
+
 export const arcjetUserClient = ARCJET_KEY
   ? arcjet({
       key: ARCJET_KEY,
-      rules: [
-        tokenBucket({
-          mode: "LIVE",
-          characteristics: ["userId"],
-          // Same 10/hour budget the sliding window bounded, now cost-aware:
-          // capacity 10 spends in one burst, then refills continuously
-          // (10 tokens per 60 minutes), so the cap curve differs only in
-          // the shape of the wait, never in the amount.
-          capacity: USER_SCANS_PER_HOUR,
-          refillRate: USER_SCANS_PER_HOUR / 60,
-          interval: "1m",
-        }),
-      ],
+      rules: [userScanBudgetRule],
     })
   : null;
 
