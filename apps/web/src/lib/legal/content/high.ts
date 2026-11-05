@@ -1,5 +1,6 @@
 import { LEGAL_PROFILE as P } from "../profile";
 import type { LegalBody, LegalSlug } from "../types";
+import { advertisedUploadMb } from "@/lib/upload-limit";
 
 /** Documents 7–13: money, retention, AI, security and the practical policies. */
 export const HIGH_DOCS: Record<
@@ -392,7 +393,7 @@ export const HIGH_DOCS: Record<
       {
         heading: "Service limits",
         bullets: [
-          "Uploads up to 150 MB; files that cannot be parsed are skipped.",
+          `Uploads up to ${advertisedUploadMb()} MB; files that cannot be parsed are skipped.`,
           "Scans are subject to per-account and per-IP rate limits to prevent abuse.",
           "AI stages have timeouts and may fall back or fail if a model provider is unavailable.",
           "Live URL scans are available on Pro and limited to public HTTP(S) targets.",

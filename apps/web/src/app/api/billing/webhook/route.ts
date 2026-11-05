@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import type DodoPayments from "dodopayments";
 import { data } from "@vibesec/db";
-import { billingClient, planFieldsFor } from "@/lib/billing";
+import { billingClient, planFieldsFor, webhookKeyConfigured } from "@/lib/billing";
 
 export const runtime = "nodejs";
 
@@ -29,6 +29,15 @@ export async function POST(req: Request) {
   if (!client) {
     return NextResponse.json(
       { error: "billing_unavailable", message: "Payments are not configured." },
+      { status: 503 }
+    );
+  }
+
+  // The SDK throws when it has no key to verify with, which would report every
+  // genuine delivery as a forged one. Name the real cause: a config gap.
+  if (!webhookKeyConfigured()) {
+    return NextResponse.json(
+      { error: "billing_unavailable", message: "Webhook verification is not configured." },
       { status: 503 }
     );
   }

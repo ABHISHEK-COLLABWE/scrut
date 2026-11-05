@@ -82,7 +82,7 @@ export interface ScanJobData {
   archive?: Uint8Array;
   /**
    * Archive already assembled on disk by a caller that streamed it there
-   * instead of buffering it. Preferred over `archive`: a 150 MB upload must
+   * instead of buffering it. Preferred over `archive`: a large upload must
    * not pass through memory to be scanned.
    */
   archivePath?: string;

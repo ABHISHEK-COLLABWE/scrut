@@ -41,6 +41,14 @@ export function validateTargetUrl(raw: string): URL {
   if (isPrivateHostname(url.hostname)) {
     throw new UserSafeError("Only public internet URLs can be scanned — internal and local addresses are blocked.");
   }
+  // The URL is persisted verbatim as the scan's display name and replayed into
+  // the transcript, so anything in the userinfo slot would be stored in clear
+  // text. A scan never needs it — refuse instead of holding a secret.
+  if (url.username || url.password) {
+    throw new UserSafeError(
+      "Remove the login details from that URL — scan targets cannot include a username or password."
+    );
+  }
   return url;
 }
 

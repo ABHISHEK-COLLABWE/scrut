@@ -117,7 +117,7 @@ describe("scanner warnings scrub", () => {
 describe("url-target authored messages are marked safe", () => {
   it("throws only UserSafeError — the messages are all operator-written", () => {
     expect(urlTarget).not.toMatch(/throw new Error\(/);
-    expect(urlTarget.match(/throw new UserSafeError\(/g)?.length).toBe(6);
+    expect(urlTarget.match(/throw new UserSafeError\(/g)?.length).toBe(7);
   });
 });
 

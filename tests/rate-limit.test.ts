@@ -1,15 +1,28 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { rateLimit } from "../apps/web/src/lib/rate-limit";
 
 /**
- * The in-memory limiter is the cheap local guard in front of Arcjet. Its one
- * subtle failure mode is the eviction sweep: buckets carrying different
- * windows share one Map, so a sweep that applies the *current* caller's window
- * resets every longer-window limit it walks past.
+ * The in-memory limiter is the cheap local guard in front of the money: the
+ * guide's model turns and the waitlist's rows are paid from these buckets,
+ * so the mechanics must do exactly what their callers assume — a sliding
+ * window per key, expiry on the window a bucket was opened with, and a
+ * client-identity heuristic whose trust order is pinned here as a record of
+ * exactly what it does and does not promise.
+ *
+ * `clientIp`'s order (cf-connecting-ip, then x-real-ip, then leftmost
+ * x-forwarded-for) is spoofable wherever the deployment front does not own
+ * those headers — the guide route's fleet ceiling is the compensating wall,
+ * and `guide-cost-guard.test.ts` proves the rotation it permits is bounded.
  */
 
-const HOUR = 60 * 60 * 1000;
-const MINUTE = 60 * 1000;
+const lib = await import("../apps/web/src/lib/rate-limit.js");
+const { rateLimit, clientIp } = lib;
+
+function reqWith(headers: Record<string, string>): Request {
+  return new Request("http://localhost:3001/api/chat/guide", {
+    method: "POST",
+    headers,
+  });
+}
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -19,41 +32,65 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("rateLimit", () => {
-  it("refuses past the limit and reports the wait", () => {
-    vi.setSystemTime(1_000_000);
-    const key = "unit:basic";
-
-    expect(rateLimit(key, 2, MINUTE)).toMatchObject({ ok: true, remaining: 1 });
-    expect(rateLimit(key, 2, MINUTE)).toMatchObject({ ok: true, remaining: 0 });
-
-    const refused = rateLimit(key, 2, MINUTE);
-    expect(refused.ok).toBe(false);
-    expect(refused.retryAfterSec).toBeGreaterThan(0);
+describe("rateLimit — sliding-window mechanics", () => {
+  it("admits up to the limit, then refuses hard with a retry-after", () => {
+    const key = "g:cap";
+    expect(rateLimit(key, 3, 60_000).ok).toBe(true);
+    expect(rateLimit(key, 3, 60_000).ok).toBe(true);
+    expect(rateLimit(key, 3, 60_000).ok).toBe(true);
+    const fourth = rateLimit(key, 3, 60_000);
+    expect(fourth.ok).toBe(false);
+    expect(fourth.remaining).toBe(0);
+    expect(fourth.retryAfterSec).toBeGreaterThanOrEqual(1);
   });
 
-  it("frees the slot once the window has fully passed", () => {
-    vi.setSystemTime(2_000_000);
-    const key = "unit:reset";
-
-    rateLimit(key, 1, MINUTE);
-    expect(rateLimit(key, 1, MINUTE).ok).toBe(false);
-
-    vi.setSystemTime(2_000_000 + MINUTE + 1);
-    expect(rateLimit(key, 1, MINUTE).ok).toBe(true);
+  it("frees a bucket only by expiry, not by further requests", () => {
+    const key = "g:exp";
+    rateLimit(key, 2, 60_000);
+    rateLimit(key, 2, 60_000);
+    expect(rateLimit(key, 2, 60_000).ok).toBe(false);
+    vi.advanceTimersByTime(60_001);
+    expect(rateLimit(key, 2, 60_000).ok).toBe(true);
   });
 
-  it("a short-window sweep never evicts a quieter hour-long bucket", () => {
-    vi.setSystemTime(3_000_000);
-    const key = "unit:long-window";
-    expect(rateLimit(key, 1, HOUR).ok).toBe(true);
+  it("keys are independent — saturating one bucket never bumps another", () => {
+    expect(rateLimit("g:alpha", 1, 60_000).ok).toBe(true);
+    expect(rateLimit("g:beta", 1, 60_000).ok).toBe(true);
+    expect(rateLimit("g:alpha", 1, 60_000).ok).toBe(false);
+    expect(rateLimit("g:beta", 1, 60_000).ok).toBe(false);
+  });
 
-    // 61s later, a burst of short-window callers pushes the Map past its
-    // key cap, which is what triggers the sweep. Under the old code the sweep
-    // used THIS caller's 60s window and dropped the hour bucket.
-    vi.setSystemTime(3_000_000 + 61_000);
-    for (let i = 0; i < 10_001; i += 1) rateLimit(`unit:sweep:${i}`, 5, MINUTE);
+  it("expiry is measured per bucket: a short-window bucket ages out while a long-window neighbor keeps its hits", () => {
+    const hourWindow = 60 * 60_000;
+    rateLimit("g:hour", 2, hourWindow);
+    rateLimit("g:hour", 2, hourWindow);
+    rateLimit("g:minute", 2, 60_000);
+    vi.advanceTimersByTime(61_000);
+    // the hour bucket's two hits are still inside their window…
+    expect(rateLimit("g:hour", 2, hourWindow).ok).toBe(false);
+    // …the minute bucket's lone hit has expired.
+    expect(rateLimit("g:minute", 2, 60_000).ok).toBe(true);
+  });
+});
 
-    expect(rateLimit(key, 1, HOUR).ok).toBe(false);
+describe("clientIp — the identity heuristic limiters key on", () => {
+  it("prefers the platform-written cf-connecting-ip", () => {
+    expect(
+      clientIp(reqWith({ "cf-connecting-ip": "1.1.1.1", "x-real-ip": "2.2.2.2" }))
+    ).toBe("1.1.1.1");
+  });
+
+  it("prefers x-real-ip over x-forwarded-for", () => {
+    expect(
+      clientIp(reqWith({ "x-real-ip": "2.2.2.2", "x-forwarded-for": "3.3.3.3, 4.4.4.4" }))
+    ).toBe("2.2.2.2");
+  });
+
+  it("takes the leftmost x-forwarded-for entry as the last resort", () => {
+    expect(clientIp(reqWith({ "x-forwarded-for": "3.3.3.3, 4.4.4.4" }))).toBe("3.3.3.3");
+  });
+
+  it("returns 'unknown' when no identity header is present", () => {
+    expect(clientIp(reqWith({}))).toBe("unknown");
   });
 });

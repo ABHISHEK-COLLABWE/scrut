@@ -10,18 +10,25 @@ import {
   pageMetadata,
   webPageNode,
 } from "@/lib/seo";
+import { advertisedUploadMb } from "@/lib/upload-limit";
 
 /**
  * /product — what the scanner actually does, in the order a visitor uses it
  * (drop a project in, get probed, ship a fix), then the real dashboard as
  * proof. Facts only: every claim here maps to a real capability — zips up to
- * 150 MB with node_modules skipped, the deterministic scanners plus the AI
- * red team, and the prioritized report with a fix per finding.
+ * the enforced upload cap with node_modules skipped, the deterministic
+ * scanners plus the AI red team, and the prioritized report with a fix per
+ * finding.
  */
 
 const TITLE = "Security scanning for AI-built apps — Secura";
-const DESCRIPTION =
-  "Upload a project up to 150 MB or scan a live URL. Secura runs secret, static-analysis and dependency scanners plus an AI red team, and returns a ranked report with a fix for every finding.";
+/**
+ * The cap routes enforce is the cap copy quotes: both places read the one
+ * value in lib/upload-limit, so the two can never drift again. (The 150 MB
+ * literal that used to live here had drifted below the actual 500 MB knob.)
+ */
+const UPLOAD_CAP = advertisedUploadMb();
+const DESCRIPTION = `Upload a project up to ${UPLOAD_CAP} MB or scan a live URL. Secura runs secret, static-analysis and dependency scanners plus an AI red team, and returns a ranked report with a fix for every finding.`;
 
 export const metadata: Metadata = pageMetadata({
   path: "/product",
@@ -33,7 +40,7 @@ const STEPS = [
   {
     n: "01",
     title: "Drop your project in",
-    body: "Bring the zip of the app you just built — projects up to 150 MB, and node_modules, build output and binary assets are skipped automatically.",
+    body: `Bring the zip of the app you just built — projects up to ${UPLOAD_CAP} MB, and node_modules, build output and binary assets are skipped automatically.`,
   },
   {
     n: "02",

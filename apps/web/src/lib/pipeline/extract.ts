@@ -239,7 +239,7 @@ export async function preflightZip(
 /**
  * Same checks, reading the archive from disk.
  *
- * The chunked intake assembles slices straight onto /tmp (holding a 150 MB
+ * The chunked intake assembles slices straight onto /tmp (holding such an archive
  * upload in memory twice was the old ceiling), so by preflight time the zip
  * exists only as a file. The budget is computed from its real byte size, which
  * is what the extractor will also see.

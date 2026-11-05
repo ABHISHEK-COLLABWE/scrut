@@ -97,3 +97,17 @@ export function chunkCount(
   if (!Number.isSafeInteger(sizeBytes) || sizeBytes <= 0) return 0;
   return Math.ceil(sizeBytes / chunkBytes);
 }
+
+/**
+ * The limit the promise carries — product copy, llms.txt, any surface that
+ * tells a visitor how big a project may be. Derived from the same knob the
+ * routes enforce (`MAX_UPLOAD_MB`, default 500) so the advertised number can
+ * never drift from the enforced ceiling again: one value lives in this
+ * module, every surface reads it. The request-body cap of the single-request
+ * transport is below this and is transport detail the chunked intake routes
+ * around; the enforcement copy sees is the chunked path's ceiling.
+ */
+export function advertisedUploadMb(): number {
+  return configuredUploadMb(process.env.MAX_UPLOAD_MB);
+}
+

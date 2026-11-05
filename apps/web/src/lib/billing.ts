@@ -68,6 +68,33 @@ export function billingClient(): DodoPayments | null {
 export const customerIdempotencyKey = (clerkId: string): string => `cust:${clerkId}`;
 
 /**
+ * True when the Dodo webhook signing key is present.
+ *
+ * Without it the SDK refuses to verify, so every genuine delivery would be
+ * rejected as a forged one (400) instead of reading as a config gap (503).
+ */
+export function webhookKeyConfigured(): boolean {
+  return Boolean(process.env.DODO_PAYMENTS_WEBHOOK_KEY?.trim());
+}
+
+/**
+ * Billing configuration for /api/health — names only, never secrets.
+ *
+ * A deployment with an API key but no webhook key can take money it cannot
+ * grant Pro for; reporting that mismatch here is the fix.
+ */
+export function describeBillingConfig(): {
+  configured: boolean;
+  webhookKey: "present" | "missing" | "n/a";
+} {
+  const configured = Boolean(
+    (process.env.DODO_PAYMENTS_API_KEY ?? process.env.DODO_LIVE_PAYMENT_KEY)?.trim()
+  );
+  if (!configured) return { configured: false, webhookKey: "n/a" };
+  return { configured: true, webhookKey: webhookKeyConfigured() ? "present" : "missing" };
+}
+
+/**
  * One checkout-mint key per logical press. Only when the browser supplies no
  * per-press id does time do the work instead: a 5-minute bucket converges
  * thundering retries of the same moment (the deployment-replay case) while

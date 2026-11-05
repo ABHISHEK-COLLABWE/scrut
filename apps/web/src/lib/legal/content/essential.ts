@@ -1,5 +1,6 @@
 import { LEGAL_PROFILE as P } from "../profile";
 import type { LegalBody, LegalSlug } from "../types";
+import { advertisedUploadMb } from "@/lib/upload-limit";
 
 /**
  * Documents 1–6: the essential set plus cookies.
@@ -31,7 +32,7 @@ export const ESSENTIAL_DOCS: Record<
         heading: "What we collect",
         bullets: [
           "Account data: your Clerk user id, email address, name, profile image URL, and whether your email is verified. Sign-in runs through Clerk using Google or a one-time email code; we never see or store your Google password.",
-          "Scan content: the archive or folder you upload (up to 150 MB), the file names and paths inside it, the public URL you ask us to scan, scanner evidence, findings, and the generated report.",
+          `Scan content: the archive or folder you upload (up to ${advertisedUploadMb()} MB), the file names and paths inside it, the public URL you ask us to scan, scanner evidence, findings, and the generated report.`,
           "Billing data: your Dodo customer and subscription ids, plan, subscription status and renewal date. Card details are entered on Dodo's hosted checkout and never reach our servers.",
           "Technical data: IP address, approximate location derived from it, browser and device information, and request timestamps, used for rate limiting, abuse prevention and debugging.",
           "Support data: whatever you include when you email us.",
@@ -258,7 +259,7 @@ export const ESSENTIAL_DOCS: Record<
       {
         heading: "What you can upload",
         bullets: [
-          "A ZIP archive, or a folder the browser zips for you, up to 150 MB.",
+          `A ZIP archive, or a folder the browser zips for you, up to ${advertisedUploadMb()} MB.`,
           "node_modules and similar dependency directories are skipped automatically, and binary assets such as images, video and archives are never extracted. Dependency checks use the lockfile and manifest files instead.",
           "Do not upload data you are not allowed to share with us or our processors, including third-party code you are not licensed to process, or production secrets you have not rotated.",
         ],
