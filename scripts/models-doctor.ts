@@ -60,7 +60,7 @@ function env(name: string): string {
   return (process.env[name] ?? "").trim();
 }
 
-const ROLES: Role[] = ["recon", "rt", "bt", "judge"];
+const ROLES: Role[] = ["recon", "rt", "bt", "judge", "guide"];
 
 async function main(): Promise<void> {
   if (HELP) {

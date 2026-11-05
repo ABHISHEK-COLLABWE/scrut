@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { ClerkProvider } from "@clerk/nextjs";
 import localFont from "next/font/local";
 import "./globals.css";
+import GuideChat from "@/components/GuideChat";
+import { ClerkBoundary } from "@/components/ClerkAvailability";
 import { OG_IMAGE, SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL } from "@/lib/seo";
 
 // The app's faces, read off the reference dashboard rather than guessed — and
@@ -113,7 +115,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html
+    <html suppressHydrationWarning
       lang="en"
       data-scroll-behavior="smooth"
       className={`${oxanium.variable} ${jetbrains.variable} ${geist.variable} ${manrope.variable} ${inter.variable}`}
@@ -121,8 +123,16 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         {/* ClerkProvider sits inside <body>, not around <html>: the current
             SDK reads request data here safely, and it keeps the html element's
-            font classes server-owned. */}
-        <ClerkProvider>{children}</ClerkProvider>
+            font classes server-owned. The boundary below it is the net for a
+            CDN blip — see ClerkAvailability. */}
+        <ClerkBoundary>
+          <ClerkProvider>{children}</ClerkProvider>
+        </ClerkBoundary>
+        {/* The app-guide chatbot is a floating leaf on every page: it helps
+            people find their way before they sign up and never touches the
+            scan engine. Hidden from screen-reader page flows as a dialog via
+            its own aria plumbing inside the component. */}
+        <GuideChat />
       </body>
     </html>
   );

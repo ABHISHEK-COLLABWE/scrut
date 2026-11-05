@@ -114,6 +114,7 @@ export function describeAnalystConfig(): {
       rt: chain("rt"),
       bt: chain("bt"),
       judge: chain("judge"),
+      guide: chain("guide"),
     },
   };
 }

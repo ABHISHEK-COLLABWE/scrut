@@ -113,7 +113,13 @@ export interface ModelListing {
  * blind spots. Pointing `AI_MODEL_BT` at a different family is the cheapest
  * accuracy win available here.
  */
-export type Role = "recon" | "rt" | "bt" | "judge";
+/**
+ * The app-guide chatbot ("Ask Secura") is a fifth role. Its pin lives in the
+ * same per-role family as the analyst's (`AI_MODEL_GUIDE`), so an operator
+ * pinning the guide's model writes one env var and gets exactly that model —
+ * the same precedence shape recon/rt/bt/judge all have.
+ */
+export type Role = "recon" | "rt" | "bt" | "judge" | "guide";
 
 export class ProviderError extends Error {
   constructor(
