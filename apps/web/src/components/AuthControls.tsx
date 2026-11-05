@@ -1,6 +1,8 @@
 "use client";
 
 import { SignInButton, SignUpButton, UserButton, useAuth } from "@clerk/nextjs";
+import Link from "next/link";
+import { useClerkLost } from "./ClerkAvailability";
 
 /**
  * The navbar's account controls, shared by every header variant.
@@ -26,8 +28,25 @@ const PLACEHOLDER = `${BTN_SHAPE} select-none bg-[#ECECEA] text-transparent`;
 
 export default function AuthControls() {
   const { isLoaded, isSignedIn } = useAuth();
+  const clerkLost = useClerkLost();
 
   if (!isLoaded) {
+    // Clerk's bundle never arrived, so `isLoaded` will never flip and the
+    // placeholder pills would sit there for the rest of the visit. Plain links
+    // need none of it: they reach the same flows, and the pages they land on
+    // carry the retry message.
+    if (clerkLost) {
+      return (
+        <div className="flex items-center gap-3">
+          <Link href="/sign-in" className={BTN}>
+            Sign in
+          </Link>
+          <Link href="/sign-up" className={BTN}>
+            Sign up
+          </Link>
+        </div>
+      );
+    }
     return (
       <div className="flex items-center gap-3" aria-hidden="true">
         <span className={PLACEHOLDER}>Sign in</span>

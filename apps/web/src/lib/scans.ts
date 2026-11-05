@@ -310,13 +310,16 @@ export async function createScan(input: CreateScanInput): Promise<CreateScanResu
 }
 
 /**
- * One scan with its findings and events.
+ * One scan with its findings.
+ *
+ * The transcript is not loaded: the report's SSE stream replays it, so pulling
+ * every event here was a full extra read the caller always discarded.
  *
  * Callers must still check ownership before rendering: this is an unscoped
  * lookup, and scan ids are guessable.
  */
 export async function getScan(id: string): Promise<ScanRecord | null> {
-  const scan = await data.scans.getWithChildren(id);
+  const scan = await data.scans.getWithFindings(id);
   return scan ? toScan(scan) : null;
 }
 

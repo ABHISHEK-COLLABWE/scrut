@@ -7,7 +7,12 @@ import { pipeline as streamPipeline } from "node:stream/promises";
 import { data } from "@vibesec/db";
 import { processScanJob, scratchArchivePath } from "@/lib/pipeline";
 import { preflightZipFile, UnsafeArchiveError } from "@/lib/pipeline/extract";
-import { getOwnerId, ensureUser, hasUnlimitedScans } from "@/lib/auth";
+import {
+  getOwnerId,
+  ensureUser,
+  refreshUserProfile,
+  hasUnlimitedScans,
+} from "@/lib/auth";
 import { scanListTag, countCompletedScans } from "@/lib/scans";
 import {
   FREE_SCANS_PER_DAY,
@@ -418,6 +423,9 @@ async function finalize(req: Request) {
 
   revalidateTag(scanListTag(ownerId));
   after(async () => {
+    // Profile drift re-syncs off the request path, same as the single-archive
+    // POST — the upload never waits on Clerk for a cosmetic refresh.
+    void refreshUserProfile().catch(() => {});
     try {
       await processScanJob({ scanId, archivePath: zipPath });
     } catch (err) {

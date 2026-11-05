@@ -399,6 +399,16 @@ body {
 .cursor-blink { animation: blink 1.1s steps(1) infinite; }
 @keyframes blink { 50% { opacity: 0; } }
 
+/* Secura's launcher bot hovers: a small idle float, up then settle down. */
+@keyframes bot-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-7px); }
+}
+.bot-float { animation: bot-float 3.2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .bot-float { animation: none; }
+}
+
 /* ------------------------------------------------------------------ */
 /* Report rail — the signature element.                                */
 /* A sticky instrument column: score dial, severity legend with live    */
@@ -1141,64 +1151,40 @@ main:not(.landing) .font-display {
   min-width: 0;
 }
 
-/* The top bar's riders on scan pages: the state word — a dot and a word,
-   blinking only while the run streams — and the closing action. The bar is
-   transparent now, so both are tuned for the paper ground: the severity ramp
-   for state, a hairline ghost for the way back. Reduced-motion gets a steady
-   dot. */
-.ref-liveline {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  flex-shrink: 0;
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--color-crit);
+/* The scan page's ground: paper plus the measurement dot grid.
+   It belongs to the shell, not the map stage, so the bar sits on the same
+   grid and a full-bleed feed still runs dots edge to edge. The stage inside
+   drops its own ground — two grids painted at different origins drift apart. */
+.ref-scan {
+  background-color: #F6F7F9;
+  background-image:
+    radial-gradient(rgba(23, 24, 28, 0.14) 1.5px, transparent 1.5px),
+    radial-gradient(1200px 620px at 24% -12%, #FFFFFF 0%, #FBFCFD 52%, #F4F5F7 100%);
+  background-size: 24px 24px, 100% 100%;
 }
-.ref-liveline-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: currentColor;
-}
-.ref-liveline-live .ref-liveline-dot {
-  animation: ref-blink 1.2s ease-in-out infinite;
-}
-@keyframes ref-blink {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.25; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .ref-liveline-live .ref-liveline-dot { animation: none; }
-}
-.ref-liveline-done { color: var(--color-low); }
-.ref-liveline-failed { color: var(--color-crit); }
 
-.ref-navbtn {
+.ref-scan .scanp { background: transparent; }
+.ref-scan .scanp::before { display: none; }
+
+/* The bar's back arrow. Same pill as the view switch — hairline, translucent
+   white over the dotted ground — so the two controls in the scan's chrome read
+   as one family. */
+.ref-back {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  justify-content: center;
+  width: 28px;
   height: 28px;
-  padding: 0 13px;
-  border-radius: 999px;
-  font-size: 12.5px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  flex-shrink: 0;
-  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+  border-radius: 9px;
+  border: 1px solid rgba(23, 24, 28, 0.1);
+  background: rgba(255, 255, 255, 0.9);
+  color: #17181C;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
 }
-.ref-navbtn-ghost {
-  border: 1px solid var(--color-line);
-  background: var(--color-panel);
-  color: var(--color-fog);
-}
-.ref-navbtn-ghost:hover {
-  border-color: #d4d4d8;
-  background: var(--color-panel-2);
-  color: var(--color-fog);
+.ref-back:hover {
+  border-color: rgba(23, 24, 28, 0.22);
+  background: #FFFFFF;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1301,14 +1287,30 @@ main:not(.landing) .font-display {
 }
 
 /* --- ProcessPanel: the scan canvas as an instrument (mirofish-style frame) ---
-   The map is the repo's own MindMap; this is its stage. The frame does not
-   draw the dot grid itself — the map's own `.mm::before` carries it — this
-   block owns only the camera, the HUD and the teaching hint. */
+   The map is the repo's own MindMap; this is its stage. The stage owns the
+   paper ground and the dot grid — the map layer above it is scaled by the
+   camera, so a background painted there would shrink with the zoom. The
+   camera, the HUD and the teaching hint live here too. */
 
 .scanp {
   position: relative;
   height: 100%;
   min-height: 100%;
+  /* The paper ground belongs to the stage, not the map: the camera scales the
+     map layer inside, so a background painted there shrinks with the zoom and
+     leaves the card's flat white showing around it. Painted here it fills the
+     frame at every zoom level. */
+  background: radial-gradient(1200px 620px at 24% -12%, #FFFFFF 0%, #FBFCFD 52%, #F4F5F7 100%);
+}
+
+.scanp::before {
+  /* faint measurement dot grid — the reference's instrument panel */
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(rgba(23, 24, 28, 0.14) 1.5px, transparent 1.5px);
+  background-size: 24px 24px;
+  pointer-events: none;
 }
 
 .scanp-cam {
@@ -1403,4 +1405,588 @@ main:not(.landing) .font-display {
 
 @media (prefers-reduced-motion: reduce) {
   .scanp-hint { animation: none; }
+}
+
+/* ------------------------------------------------------------------ */
+/* Scan split — the map beside the live feed.                          */
+/* The reference process console pairs its canvas with numbered phase  */
+/* cards and a terminal pinned to the bottom of the right column. The  */
+/* same reading order here: the map answers "what did it find", the    */
+/* rail answers "what is it doing right now" — phases, totals, then    */
+/* the transcript scrolling itself as lines land.                      */
+/* ------------------------------------------------------------------ */
+
+.scan-view {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 9px;
+  border: 1px solid rgba(23, 24, 28, 0.08);
+  background: rgba(255, 255, 255, 0.9);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 2px 10px rgba(20, 20, 15, 0.06);
+}
+
+.scan-view-btn {
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: #6A7480;
+  font-family: var(--font-mono), monospace;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: color 0.12s ease, background-color 0.12s ease, border-color 0.12s ease;
+}
+.scan-view-btn:hover { color: #17181C; }
+.scan-view-btn-on {
+  color: #17181C;
+  background: #FFFFFF;
+  border-color: rgba(23, 24, 28, 0.14);
+  box-shadow: 0 1px 2px rgba(10, 12, 16, 0.06);
+}
+
+/* The switch rides the canvas corner, like the reference console's tabs. */
+.scan-view-float {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  z-index: 30;
+}
+
+/* Map hides the rail, so the finished run's dashboard door floats on the
+   canvas instead — right end, to match where the rail puts it in Split. It
+   has to clear the two things parked in that corner: the guide bot's launcher
+   and the map's own zoom HUD, both bottom-anchored, so the pill sits above
+   them rather than beside them. Out of the bento it sizes to the control
+   rather than a grid row. */
+.scan-cta-float {
+  position: absolute;
+  right: 14px;
+  bottom: 132px;
+  z-index: 30;
+}
+.scan-cta-float .scan-jump-done {
+  width: auto;
+  max-width: none;
+  margin-inline: 0;
+}
+
+/* The two halves of the scan page: a row on a desk, a column on a phone. */
+.scan-split-row {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  width: 100%;
+}
+.scan-split-canvas {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.scan-split-rail {
+  display: flex;
+  flex: none;
+  width: 35%;
+  min-height: 0;
+}
+/* Stacked, the map keeps the top of the screen and the rail takes what is
+   left, so its own transcript scroll stays inside one viewport and the page
+   never scrolls twice. With only one mobile view there is nothing to switch
+   between, so the tabs go. */
+@media (max-width: 1023px) {
+  .scan-view-float { display: none; }
+  .scan-split-row { flex-direction: column; }
+  .scan-split-canvas {
+    flex: none;
+    width: 100%;
+    height: 42dvh;
+    min-height: 260px;
+  }
+  .scan-split-rail {
+    flex: 1 1 auto;
+    width: 100%;
+    min-height: 0;
+  }
+}
+
+.scan-rail {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  width: 100%;
+  gap: 12px;
+  padding: 14px 14px 12px;
+  /* The rail is the bento's canvas: a hair off paper so the white cards read
+     as separate objects instead of panels drawn on the page. It is also the
+     query container — the bento stacks by the rail's own width, so the wide
+     feed and a narrow split each get the right layout. */
+  background: #F4F5F7;
+  border-left: 1px solid var(--color-line);
+  container-type: inline-size;
+}
+
+.scan-bento {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas:
+    "prog"
+    "term";
+}
+
+.scan-card {
+  background: var(--color-panel);
+  border: 1px solid rgba(23, 24, 28, 0.08);
+  border-radius: 12px;
+  box-shadow: 0 1px 2px rgba(10, 12, 16, 0.04);
+}
+
+/* Completion: the one number the reader opens the rail for. */
+.scan-progress {
+  grid-area: prog;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 11px 13px 12px;
+}
+.scan-progress-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+.scan-progress-v {
+  font-family: var(--font-mono), monospace;
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+  line-height: 1;
+  color: #17181C;
+  font-variant-numeric: tabular-nums;
+}
+.scan-progress-v small {
+  margin-left: 1px;
+  font-size: 12px;
+  letter-spacing: 0;
+  color: #9AA3B2;
+}
+.scan-progress-cap {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono), monospace;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #71717A;
+  text-align: right;
+}
+.scan-progress-cap-failed { color: #C81E1E; }
+.scan-progress-track {
+  height: 6px;
+  border-radius: 999px;
+  background: #EDEFF3;
+  overflow: hidden;
+}
+.scan-progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #2F6BFF, #5B8CFF);
+  transition: width 0.45s cubic-bezier(0.22, 0.72, 0, 1);
+}
+.scan-progress-fill.is-done { background: #109862; }
+.scan-progress-fill.is-failed { background: #C81E1E; }
+@media (prefers-reduced-motion: reduce) {
+  .scan-progress-fill { transition: none; }
+}
+
+.scan-rail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+/* The rail's heading names the job: the project under the lens, what it is
+   doing, and three working dots that keep time while the scan streams. */
+.scan-rail-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+.scan-rail-project {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  /* The project is the rail's title; the task line under it is the caption. */
+  font-size: 17px;
+  letter-spacing: -0.02em;
+  color: #17181C;
+}
+.scan-rail-task {
+  display: inline-flex;
+  align-items: baseline;
+  flex-shrink: 0;
+  gap: 1px;
+  font-size: 13.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: #71717A;
+}
+.scan-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 5px;
+  transform: translateY(-1px);
+}
+.scan-dots span {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: scan-dot-pulse 1.2s ease-in-out infinite;
+}
+.scan-dots span:nth-child(2) { animation-delay: 0.15s; }
+.scan-dots span:nth-child(3) { animation-delay: 0.3s; }
+.scan-dots-done span { animation: none; opacity: 0.55; }
+@keyframes scan-dot-pulse {
+  0%, 100% { opacity: 0.25; transform: translateY(0); }
+  40% { opacity: 1; transform: translateY(-2px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scan-dots span { animation: none; opacity: 0.6; }
+}
+/* A phone-width rail cannot hold the heading, the state chip and the view
+   switch on one line: the chip steps aside (the gauge's caption still names
+   the state) and the heading takes a second line of its own. */
+@container (max-width: 460px) {
+  .scan-rail-head .scan-chip { display: none; }
+  .scan-rail-heading {
+    flex-wrap: wrap;
+    row-gap: 1px;
+  }
+  .scan-rail-task { flex-basis: 100%; }
+}
+
+.scan-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border: 1px solid rgba(23, 24, 28, 0.14);
+  border-radius: 999px;
+  font-family: var(--font-mono), monospace;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #71717A;
+  white-space: nowrap;
+}
+.scan-chip-live {
+  color: #B45309;
+  border-color: rgba(180, 83, 9, 0.28);
+  background: rgba(217, 119, 6, 0.06);
+}
+.scan-chip-done {
+  color: #15803D;
+  border-color: rgba(21, 128, 61, 0.26);
+  background: rgba(21, 128, 61, 0.05);
+}
+.scan-chip-failed {
+  color: #C81E1E;
+  border-color: rgba(200, 30, 30, 0.28);
+  background: rgba(200, 30, 30, 0.05);
+}
+.scan-chip-queued,
+.scan-chip-skipped { color: #8B92A0; border-style: dashed; }
+
+.scan-chip-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: scan-chip-pulse 1.6s ease-in-out infinite;
+}
+.scan-chip-done .scan-chip-dot,
+.scan-chip-failed .scan-chip-dot { animation: none; }
+@keyframes scan-chip-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scan-chip-dot { animation: none; }
+}
+
+/* The transcript: the largest bento cell, and the only one that scrolls. */
+.scan-console {
+  position: relative;
+  grid-area: term;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.scan-console-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  border-bottom: 1px solid rgba(23, 24, 28, 0.07);
+  font-family: var(--font-mono), monospace;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #71717A;
+}
+.scan-console-count { color: #9AA3B2; }
+
+.scan-term {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  /* The guide-bot launcher floats over the page's bottom-right corner; the
+     extra tail keeps the newest line above it instead of under it. */
+  padding: 8px 12px 96px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(23, 24, 28, 0.18) transparent;
+  overscroll-behavior: contain;
+}
+.scan-term::-webkit-scrollbar { width: 8px; }
+.scan-term::-webkit-scrollbar-thumb {
+  background: rgba(23, 24, 28, 0.14);
+  border-radius: 8px;
+}
+
+.scan-line {
+  display: grid;
+  grid-template-columns: 52px 68px minmax(0, 1fr);
+  gap: 8px;
+  padding: 2px 0;
+  font-family: var(--font-mono), monospace;
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: #3A414B;
+}
+.scan-line-ts {
+  color: #9AA3B2;
+  font-variant-numeric: tabular-nums;
+}
+.scan-line-agent {
+  color: #2F6BFF;
+  font-size: 9.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.scan-line-msg {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: #3A414B;
+}
+.scan-lv-error .scan-line-msg { color: #C63B40; }
+.scan-lv-warn .scan-line-msg { color: #9A6700; }
+.scan-lv-success .scan-line-msg { color: #15803D; }
+
+.scan-empty {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0;
+  font-family: var(--font-mono), monospace;
+  font-size: 10.5px;
+  color: #8B92A0;
+}
+.scan-empty-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #109862;
+  animation: scan-chip-pulse 1.4s ease-in-out infinite;
+}
+
+.scan-jump {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border: 1px solid rgba(23, 24, 28, 0.14);
+  border-radius: 999px;
+  background: #17181C;
+  color: #FFFFFF;
+  font-family: var(--font-mono), monospace;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(10, 12, 16, 0.18);
+}
+.scan-jump:hover { background: #2A2C33; }
+/* Completion gives the bento its own row for the exit: gauge, the way to the
+   dashboard, then the log. */
+.scan-bento-done {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "prog"
+    "term"
+    "cta";
+  /* The guide bot parks in the bottom-right corner, and the CTA is now the
+     rail's last row — so the bento holds the clearance instead of the log,
+     which keeps the transcript at its full height once the run lands. */
+  padding-bottom: 84px;
+}
+.scan-bento-done .scan-term { padding-bottom: 10px; }
+/* A wide, quiet rectangle — the dashboard is the only door left once the run
+   lands, so it reads as the page's primary action instead of a stray pill. */
+.scan-jump-done {
+  grid-area: cta;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  width: 100%;
+  max-width: 520px;
+  margin-inline: auto;
+  padding: 14px 24px;
+  border: 1px solid rgba(11, 122, 75, 0.9);
+  border-radius: 12px;
+  background: #0B7A4B;
+  color: #FFFFFF;
+  font-family: var(--font-mono), monospace;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  text-decoration: none;
+  box-shadow: 0 10px 26px rgba(11, 122, 75, 0.24);
+  transition: background-color 0.12s ease;
+}
+.scan-jump-done:hover { background: #0E8A57; }
+
+.scan-caret {
+  position: absolute;
+  right: 12px;
+  bottom: 9px;
+  width: 13px;
+  height: 2px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: rgba(23, 24, 28, 0.12);
+}
+.scan-caret span {
+  display: block;
+  width: 40%;
+  height: 100%;
+  background: #109862;
+  animation: scan-caret-sweep 1.8s ease-in-out infinite;
+}
+@keyframes scan-caret-sweep {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(280%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scan-caret, .scan-empty-dot { animation: none; }
+  .scan-caret span { animation: none; }
+}
+
+/* A rail wide enough to spare — an ultra-wide split — turns the gauge into a
+   single instrument strip: the number, the bar filling the room, then the
+   caption on the far right. */
+@container (min-width: 880px) {
+  .scan-progress {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 20px;
+  }
+  .scan-progress-top { display: contents; }
+  .scan-progress-v {
+    grid-column: 1;
+    grid-row: 1;
+    font-size: 32px;
+  }
+  .scan-progress-v small { font-size: 13px; }
+  .scan-progress-cap {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .scan-progress-track {
+    grid-column: 2;
+    grid-row: 1;
+    height: 8px;
+  }
+}
+
+/* The rail only ever renders as the 35% instrument column now — the full-bleed
+   feed mode is gone — so it keeps its own canvas, hairline and header spacing
+   from the base rules above. */
+
+@media (max-width: 1023px) {
+  /* Stacked, the hairline between the halves runs across the top instead of
+     down the left. */
+  .scan-rail { border-left: 0; border-top: 1px solid var(--color-line); }
+}
+
+/* ------------------------------------------------------------------ */
+/* Secura widget — the guide bot's thinking dots. The thoughtful pose  */
+/* already says "at work"; these three beads echo it, rising and       */
+/* settling in a staggered wave so "Thinking" reads as alive.          */
+/* Compositor-only (transform + opacity); reduced-motion readers get   */
+/* calm static beads instead.                                          */
+/* ------------------------------------------------------------------ */
+@keyframes secura-think {
+  0%, 80%, 100% { transform: translateY(0); opacity: 0.4; }
+  40% { transform: translateY(-4px); opacity: 1; }
+}
+
+.secura-think-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: currentColor;
+  animation: secura-think 1.15s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .secura-think-dot { animation: none; opacity: 0.55; }
+}
+
+/* The launcher's ambient speech bubble: each greeting fades in, rises a
+   little and settles (keying the element per message replays the entrance).
+   Compositor-only; the global reduced-motion killer flattens the entrance. */
+.secura-bubble-in {
+  animation: secura-bubble-in 0.4s cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+@keyframes secura-bubble-in {
+  from { opacity: 0; transform: translateY(6px) scale(0.97); }
+  to { opacity: 1; transform: none; }
 }

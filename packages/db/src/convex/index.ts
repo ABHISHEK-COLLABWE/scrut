@@ -384,13 +384,14 @@ export const data = {
       const doc = await q(internal.functions.scans.get, { id });
       return doc ? toScan(doc) : null;
     },
-    async getWithChildren(id: string): Promise<ScanWithChildren | null> {
-      const res = await q(internal.functions.scans.getWithChildren, { id });
+    async getWithFindings(id: string): Promise<ScanWithChildren | null> {
+      const res = await q(internal.functions.scans.getWithFindings, { id });
       if (!res) return null;
+      // No transcript: the report's SSE stream owns those rows.
       return {
         scan: toScan(res.scan),
         findings: res.findings.map(toFinding),
-        events: res.events.map(toEvent),
+        events: [],
       };
     },
     async list(ownerId: string, limit = 100): Promise<ScanRow[]> {

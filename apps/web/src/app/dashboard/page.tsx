@@ -1,12 +1,7 @@
 import type { Metadata } from "next";
 import { auth } from "@clerk/nextjs/server";
 import { cachedListScans } from "@/lib/scans";
-import {
-  getBillingSummary,
-  getOwnerId,
-  getViewer,
-  hasLiveUrlScans,
-} from "@/lib/auth";
+import { getDashboardContext, getOwnerId } from "@/lib/auth";
 import DashboardView from "./DashboardView";
 
 export const metadata: Metadata = {
@@ -24,11 +19,9 @@ export default async function Dashboard() {
   await auth.protect();
 
   const ownerId = await getOwnerId();
-  const [scans, viewer, liveUrlScans, billing] = await Promise.all([
+  const [scans, account] = await Promise.all([
     ownerId ? cachedListScans(ownerId) : Promise.resolve([]),
-    getViewer(),
-    hasLiveUrlScans(),
-    getBillingSummary(),
+    getDashboardContext(),
   ]);
 
   // The server owns "now": the wave's window cutoff and hydration must read
@@ -37,10 +30,10 @@ export default async function Dashboard() {
   return (
     <DashboardView
       scans={scans}
-      viewer={viewer}
+      viewer={account.viewer}
       nowMs={Date.now()}
-      liveUrlScans={liveUrlScans}
-      billing={billing}
+      liveUrlScans={account.liveUrlScans}
+      billing={account.billing}
       canDelete
     />
   );

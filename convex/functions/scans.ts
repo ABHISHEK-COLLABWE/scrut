@@ -110,7 +110,15 @@ export const get = internalQuery({
   },
 });
 
-export const getWithChildren = internalQuery({
+/**
+ * The report page and its summary endpoint: the scan plus its findings.
+ *
+ * The transcript is deliberately absent. The report draws the map from the
+ * SSE stream, which replays the events itself, so loading them here only to
+ * discard them doubled the cost of opening a report and let the payload grow
+ * with every line a scan ever wrote.
+ */
+export const getWithFindings = internalQuery({
   args: { id: v.string() },
   handler: async (ctx, { id }) => {
     const scan = await ctx.db
@@ -122,11 +130,7 @@ export const getWithChildren = internalQuery({
       .query("findings")
       .withIndex("by_scan_severity", (q) => q.eq("scanId", id))
       .collect();
-    const events = await ctx.db
-      .query("scan_events")
-      .withIndex("by_scan_ts", (q) => q.eq("scanId", id))
-      .collect();
-    return { scan, findings, events };
+    return { scan, findings };
   },
 });
 

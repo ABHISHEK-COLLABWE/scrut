@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { SignUp } from "@clerk/nextjs";
 import BrandMark from "@/components/BrandMark";
+import { ClerkReady } from "@/components/ClerkAvailability";
 
 // Account creation is a flow, not a landing page.
 export const metadata: Metadata = {
@@ -21,9 +22,11 @@ export default function SignUpPage() {
         <BrandMark size={20} />
         <span className="font-display text-[15px] font-semibold tracking-[0.18em]">SECURA</span>
       </div>
-      <Suspense>
-        <SignUp />
-      </Suspense>
+      <ClerkReady>
+        <Suspense>
+          <SignUp />
+        </Suspense>
+      </ClerkReady>
     </div>
   );
 }

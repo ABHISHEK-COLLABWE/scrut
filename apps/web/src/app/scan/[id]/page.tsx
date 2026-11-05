@@ -57,7 +57,8 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
   // scan: it contains file paths, attack paths and secret locations. Someone
   // else's scan id gets a redirect to their own dashboard, not the report.
   const ownerId = await getOwnerId();
-  const scan = await getScan(id);  if (!scan || !ownsResource(scan.ownerId, ownerId)) redirect("/dashboard");
+  const scan = await getScan(id);
+  if (!scan || !ownsResource(scan.ownerId, ownerId)) redirect("/dashboard");
 
   return (
     <main className="min-h-[100dvh]">

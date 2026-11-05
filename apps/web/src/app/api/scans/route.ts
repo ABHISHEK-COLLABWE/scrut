@@ -10,7 +10,13 @@ import {
   freeLimitBody,
   startOfUtcDay,
 } from "@/lib/trials";
-import { getOwnerId, ensureUser, hasUnlimitedScans, hasLiveUrlScans } from "@/lib/auth";
+import {
+  getOwnerId,
+  ensureUser,
+  refreshUserProfile,
+  hasUnlimitedScans,
+  hasLiveUrlScans,
+} from "@/lib/auth";
 import { buildZip, shouldSkipPath, safeEntryPath, topFolderName, ZipError } from "@/lib/zip";
 import { preflightZip, UnsafeArchiveError } from "@/lib/pipeline/extract";
 import { clientIp, rateLimit, tooMany } from "@/lib/rate-limit";
@@ -114,7 +120,8 @@ export async function POST(req: Request) {
 
   // The Scan row carries a foreign key to User, so the mirror must exist
   // before the insert. Upserting here keeps the table self-filling: no
-  // webhook, and profile changes sync on the next scan.
+  // webhook. The Clerk profile sync waits for the response's tail (below) so
+  // the upload is not gated on a Backend API round trip it does not need.
   await ensureUser();
 
   // Every scan costs CPU and (with an API key configured) real tokens. Cap per
@@ -217,6 +224,9 @@ export async function POST(req: Request) {
     if (!created.ok) return NextResponse.json(freeLimitBody(), { status: 402 });
     const scan = created.scan;
     after(async () => {
+      // Cosmetic profile drift re-syncs here, where its latency is off the
+      // upload path. The scan does not wait on it.
+      void refreshUserProfile().catch(() => {});
       try {
         await processScanJob({ scanId: scan.id });
       } catch (err) {
@@ -343,8 +353,12 @@ export async function POST(req: Request) {
   // invocation alive until the work settles, which is what makes a real scan
   // possible without a separate worker process to host it.
   after(async () => {
+    void refreshUserProfile().catch(() => {});
     try {
-      await processScanJob({ scanId: scan.id });
+      // Hand over the bytes already in memory: without this the pipeline
+      // fetches the archive back out of storage before extraction, paying a
+      // full extra archive transfer to read what this request just wrote.
+      await processScanJob({ scanId: scan.id, archive });
     } catch (err) {
       // processScanJob records its own failures on the row; this is only for the
       // case where it could not even do that.

@@ -618,7 +618,7 @@ export default function MindMap({
   failed,
   riskScore,
   className,
-  transcript,
+  highlightId,
   scanId,
 }: {
   events: GraphEventLike[];
@@ -628,11 +628,10 @@ export default function MindMap({
   riskScore?: number | null;
   className?: string;
   /**
-   * The raw transcript section, handed over by the host. The map only owns
-   * the open/close switch — the drawer slides over the canvas when opened,
-   * so the transcript lives one button away without stealing the hero slot.
+   * A branch id the rail asked to highlight — the phase the reader clicked
+   * stays lit on the map for a beat, so the feed can point at what it names.
    */
-  transcript?: React.ReactNode;
+  highlightId?: string | null;
   /**
    * The scan's id, when the host has one — session flags (the completion
    * nudge) scope to it, so every finished scan earns its own notice.
@@ -648,7 +647,7 @@ export default function MindMap({
       failed={failed}
       riskScore={riskScore}
       className={className}
-      transcript={transcript}
+      highlightId={highlightId}
       scanId={scanId}
     />
   );
@@ -661,7 +660,7 @@ function MindMapBody({
   failed,
   riskScore,
   className,
-  transcript,
+  highlightId,
   scanId,
 }: {
   graph: ReturnType<typeof scanGraphFromEvents>;
@@ -670,7 +669,7 @@ function MindMapBody({
   failed: boolean;
   riskScore?: number | null;
   className?: string;
-  transcript?: React.ReactNode;
+  highlightId?: string | null;
   scanId?: string;
 }) {
   const projectName = graph.root?.name ?? "";
@@ -678,29 +677,35 @@ function MindMapBody({
     () => buildTree(graph, projectName, done, failed, riskScore ?? null),
     [graph, projectName, done, failed, riskScore]
   );
-  /* Canvas width arrives from a ResizeObserver on the map's own frame, so the
-     composition can centre itself whatever the viewport does. */
-  const chainRef = useRef<HTMLDivElement>(null);
-  const [canvasW, setCanvasW] = useState(0);
+  /* The stage's own size, so the whole tree can be fitted inside it. The map
+     does not scroll: scrollbars on an instrument canvas read as a broken
+     panel, and a scan that runs off the edge hides the very findings the
+     reader came for. Everything drawn is scaled to fit the stage; the camera
+     in ProcessPanel zooms from that fitted frame. */
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [stage, setStage] = useState({ w: 0, h: 0 });
   useEffect(() => {
-    const el = chainRef.current;
+    const el = scrollRef.current;
     if (!el) return;
-    setCanvasW(el.clientWidth);
-    const ro = new ResizeObserver(() => setCanvasW(el.clientWidth));
+    const read = () => setStage({ w: el.clientWidth, h: el.clientHeight });
+    read();
+    const ro = new ResizeObserver(read);
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
 
+  /** The logical canvas width: never narrower than the tree's own floor. */
+  const logicalW = Math.max(stage.w, COL_MIN_W);
+
   const layout = useMemo(() => {
     const laid = measureTree(tree);
-    if (canvasW <= 0) return laid;
     // Center the whole composition in the canvas: the tree plus the lane its
     // story needs (44px gap + 320px boxes + rail clearance ≈ 420). Reserving
     // the lane even before a story exists means selections never reflow the
     // map — the tree sits one place, the story grows into its own lane.
     const minX = Math.min(...laid.rows.map((r) => r.x));
     const maxX = Math.max(...laid.rows.map((r) => r.x + r.w));
-    const offset = Math.max(0, Math.round((canvasW - (maxX - minX + 420)) / 2) - minX);
+    const offset = Math.max(0, Math.round((logicalW - (maxX - minX + 420)) / 2) - minX);
     if (offset === 0) return laid;
     return {
       ...laid,
@@ -711,21 +716,9 @@ function MindMapBody({
         child: { ...e.child, x: e.child.x + offset },
       })),
     };
-  }, [tree, canvasW]);
+  }, [tree, logicalW]);
 
-  const scrollRef = useRef<HTMLDivElement>(null);
-  // Auto-scroll state: default ON so the map lands on the newest discovery;
-  // the reader scrolling up turns it off until they come back to the bottom.
-  const nearBottom = useRef(true);
   const [selected, setSelected] = useState<Dossier | null>(null);
-  const [logOpen, setLogOpen] = useState(false);
-
-  const laidCount = layout.rows.length;
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (!el || !nearBottom.current) return;
-    el.scrollTo({ top: el.scrollHeight, behavior: done || failed ? "smooth" : "auto" });
-  }, [laidCount, done, failed]);
 
   /**
    * Auto-open the FIRST finding as it lands, so the reader learns what the
@@ -743,17 +736,14 @@ function MindMapBody({
     setSelected(dossierOfFinding(newest));
   }, [graph, done, failed]);
 
-  // Escape closes the topmost layer: the dossier, else the transcript drawer.
+  // Escape closes the dossier when one is open.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       setSelected((cur) => {
-        if (cur) {
-          setDossierOpen(false);
-          return null;
-        }
-        setLogOpen(false);
-        return cur;
+        if (!cur) return cur;
+        setDossierOpen(false);
+        return null;
       });
     };
     window.addEventListener("keydown", onKey);
@@ -867,7 +857,7 @@ function MindMapBody({
   }, [done, failed, nudgeFlag]);
 
   const story = useMemo(() => {
-    if (!selected || canvasW <= 0) return null;
+    if (!selected || logicalW <= 0) return null;
     const anchor = layout.rows.find((r) => r.node.id === selectedPillId);
     if (!anchor) return null;
 
@@ -902,7 +892,7 @@ function MindMapBody({
       why: underReview ? null : cap(selected.whyItMatters, 200),
       fix: underReview ? null : cap(selected.howToFix, 320),
     };
-  }, [selected, selectedPillId, layout, canvasW]);
+  }, [selected, selectedPillId, layout, logicalW]);
 
   /* The boxes stack in normal flow inside the wrapper, so their heights are
      whatever the browser makes them — the rail is drawn from measured rects,
@@ -913,9 +903,6 @@ function MindMapBody({
     review: { y: number; h: number };
     fix: { y: number; h: number } | null;
     verify: { y: number; h: number } | null;
-    /** bottom of the visible scroll window, in canvas coordinates, captured
-        when the story appeared — decides whether the stack must grow upward. */
-    visBottom: number;
   } | null>(null);
   useLayoutEffect(() => {
     const el = storyRef.current;
@@ -931,13 +918,11 @@ function MindMapBody({
         const r = c.getBoundingClientRect();
         return { y: r.top - wrap.top, h: r.height };
       };
-      const sc = scrollRef.current;
       setStoryGeom({
         h: el.clientHeight,
         review: box(".mm-story-rev") ?? { y: 0, h: 0 },
         fix: box(".mm-story-fix"),
         verify: box(".mm-story-verify"),
-        visBottom: sc ? sc.scrollTop + sc.clientHeight : Number.POSITIVE_INFINITY,
       });
     };
     read();
@@ -946,20 +931,40 @@ function MindMapBody({
     return () => ro.disconnect();
   }, [story]);
 
-  /* The stack must stay inside the window the user is looking at. A pill near
-     the map's bottom rows has no room below for a ~420px story, so the story
-     slides up and grows upward from the pill — that was the reported bug: the
-     review used to keep pushing downward off-screen. The clamp is continuous,
-     not a hard flip: it lifts the stack just as much as the space requires. */
+  /* The stack must stay inside the map. A pill near the bottom rows has no
+     room below for a ~420px story, so the story slides up and grows upward
+     from the pill — that was the reported bug: the review used to keep
+     pushing downward off-screen. The clamp is continuous, not a hard flip:
+     it lifts the stack just as much as the space requires. The whole canvas
+     is fitted to the stage, so the map's own bottom is the visible bottom. */
   let storyY = story ? story.y : 0;
   if (story && storyGeom) {
-    const limit = Math.min(Math.max(contentH, 320) - 24, storyGeom.visBottom - 12);
+    const limit = Math.max(contentH, 320) - 24;
     if (story.y + storyGeom.h > limit) {
       storyY = Math.max(8, limit - storyGeom.h);
     }
   }
 
   const canvasH = Math.max(contentH, 320, story && storyGeom ? storyY + storyGeom.h + 24 : 0);
+
+  /* Fit-to-stage: the whole scan is drawn at whatever scale the stage allows,
+     so the map opens complete — every branch, every finding, edge to edge.
+     The camera zoom multiplies this base scale, so zooming in is a detail
+     pass over a map the reader has already seen whole. A story lane can run
+     past the tree's right edge; it joins the measured width so selecting a
+     finding never pushes boxes out of frame. */
+  /* The coach label rides past the first vulnerability's pill; at split-view
+     widths that overhang is the widest thing on the map, so it joins the
+     measured width or the fit clips its last words. */
+  const coachW = nudge && !selected && firstVulnRow ? 216 : 0;
+  const coachExtent = firstVulnRow && coachW ? firstVulnRow.x + firstVulnRow.w + 14 + coachW : 0;
+  const contentW = Math.max(logicalW, story ? story.x + story.w + 24 : 0, coachExtent);
+  const fit =
+    stage.w > 0 && stage.h > 0
+      ? Math.min(1, stage.w / contentW, stage.h / canvasH)
+      : 1;
+  const fitX = Math.max(0, (stage.w - contentW * fit) / 2);
+  const fitY = Math.max(0, (stage.h - canvasH * fit) / 2);
 
   const storyEdges: Array<{ d: string; dashed: boolean }> = [];
   if (story && storyGeom) {
@@ -1004,14 +1009,10 @@ function MindMapBody({
     <div className={`mm relative flex h-full min-h-0 flex-col overflow-hidden ${className ?? ""}`}>
       <style>{mmStyles}</style>
 
-      {/* — scrollable map body — */}
+      {/* — the fitted map — */}
       <div
         ref={scrollRef}
-        className="mm-scroll relative min-h-0 flex-1 overflow-auto"
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          nearBottom.current = el.scrollHeight - el.clientHeight - el.scrollTop < 64;
-        }}
+        className="mm-scroll relative min-h-0 flex-1 overflow-hidden"
         onClick={(e) => {
           // Clicking map whitespace — not a pill, not the dossier — clears the
           // selection, the same affordance the reference graph uses.
@@ -1020,12 +1021,24 @@ function MindMapBody({
           setSelected(null);
         }}
       >
-        <div ref={chainRef} className="relative min-h-full" style={{ height: canvasH, minWidth: COL_MIN_W }}>
+        <div
+          className="relative"
+          style={{
+            width: contentW,
+            height: canvasH,
+            transform: `translate(${fitX}px, ${fitY}px) scale(${fit})`,
+            transformOrigin: "0 0",
+            // Nothing is drawn until the stage has been measured: an
+            // unscaled first paint would flash a map several times the
+            // viewport, then snap down to fit.
+            visibility: stage.w > 0 ? "visible" : "hidden",
+          }}
+        >
           <svg
             className="mm-svg absolute left-0 top-0"
-            width={Math.max(canvasW, COL_MIN_W)}
+            width={contentW}
             height={canvasH}
-            viewBox={`0 0 ${Math.max(canvasW, COL_MIN_W)} ${canvasH}`}
+            viewBox={`0 0 ${contentW} ${canvasH}`}
             aria-hidden="true"
           >
             <defs>
@@ -1084,7 +1097,7 @@ function MindMapBody({
               {storyEdges.length > 0 && (
                 <svg
                   className="mm-svg mm-story-svg absolute left-0 top-0"
-                  width={Math.max(canvasW, COL_MIN_W)}
+                  width={contentW}
                   height={canvasH}
                   aria-hidden="true"
                 >
@@ -1215,7 +1228,9 @@ function MindMapBody({
                 data-mm-pill={n.clickable ? "1" : undefined}
                 className={`mm-pill mm-${n.kind}${n.dashed ? " mm-pill-dashed" : ""}${
                   n.pending ? " mm-pill-pending" : ""
-                }${isSel ? " mm-pill-sel" : ""}${n.clickable ? " mm-pill-click" : ""}`}
+                }${isSel ? " mm-pill-sel" : ""}${n.clickable ? " mm-pill-click" : ""}${
+                  highlightId === n.id ? " mm-pill-focus" : ""
+                }`}
                 style={{ left: r.x, top: r.y, width: r.w, height: r.h }}
                 role={n.clickable ? "button" : undefined}
                 tabIndex={n.clickable ? 0 : undefined}
@@ -1287,32 +1302,19 @@ function MindMapBody({
         </aside>
       )}
 
-      {/* — footer strip — */}
-      <div className="absolute bottom-3 left-4 right-4 z-20 flex items-end justify-between gap-3">
-        {transcript ? (
-          <button type="button" className="mm-ghost-btn" onClick={() => setLogOpen((v) => !v)} aria-expanded={logOpen}>
-            <Icon name={logOpen ? "chevron-down" : "arrow-up-right"} size={13} aria-hidden="true" />
-            {logOpen ? "Hide transcript" : "View transcript"}
-          </button>
-        ) : (
-          <span />
-        )}
-        {!done && !failed && (
+      {/* — footer strip: the live sweep, until the run lands — */}
+      {!done && !failed && (
+        <div className="absolute bottom-3 left-4 right-4 z-20 flex items-end justify-end gap-3">
           <span className="mm-scanline" aria-hidden="true">
             <span />
           </span>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* — dossier: the deep-detail card, opened from the review box — */}
       {selected && dossierOpen && (
         <DossierCard dossier={selected} onClose={() => setDossierOpen(false)} />
       )}
-
-      {/* — transcript drawer, over the canvas — */}
-      <TranscriptDrawer open={logOpen} onClose={() => setLogOpen(false)}>
-        {transcript}
-      </TranscriptDrawer>
     </div>
   );
 }
@@ -1479,45 +1481,16 @@ function DossierCard({ dossier, onClose }: { dossier: Dossier; onClose: () => vo
   );
 }
 
-/* --- transcript drawer -------------------------------------------------------- */
-
-function TranscriptDrawer({
-  open,
-  onClose,
-  children,
-}: {
-  open: boolean;
-  onClose: () => void;
-  children: React.ReactNode;
-}) {
-  if (!open) return null;
-  return (
-    <div className="absolute inset-0 z-40 flex flex-col">
-      <button type="button" className="mm-scrim" onClick={onClose} aria-label="Close transcript" />
-      <div className="mm-drawer">{children}</div>
-    </div>
-  );
-}
-
 /* --- styles ---------------------------------------------------------------------- */
 
 const mmStyles = `
 /* Canvas: one paper instrument surface inside the light page. Ink on white —
    the graph reads like annotations on paper rather than an overlay screen. */
 .mm {
-  background:
-    radial-gradient(1200px 620px at 24% -12%, #FFFFFF 0%, #FBFCFD 52%, #F4F5F7 100%);
+  /* Transparent on purpose: the paper ground and its dot grid live on the
+     un-scaled stage (.scanp) so zooming never reveals a white edge. */
   color: #17181C;
   font-family: var(--font-body), system-ui, sans-serif;
-}
-.mm::before {
-  /* faint measurement dot grid — the reference's instrument panel */
-  content: "";
-  position: absolute;
-  inset: 0;
-  background-image: radial-gradient(rgba(23, 24, 28, 0.14) 1.5px, transparent 1.5px);
-  background-size: 24px 24px;
-  pointer-events: none;
 }
 .mm-kicker {
   font-family: var(--font-mono);
@@ -1541,10 +1514,6 @@ const mmStyles = `
   animation: mm-sweep 2.8s ease-in-out infinite;
 }
 @keyframes mm-sweep { 0% { left: -40%; } 100% { left: 110%; } }
-
-.mm-scroll { scrollbar-width: thin; scrollbar-color: rgba(23,24,28,0.16) transparent; }
-.mm-scroll::-webkit-scrollbar { width: 8px; height: 8px; }
-.mm-scroll::-webkit-scrollbar-thumb { background: rgba(23,24,28,0.14); border-radius: 8px; }
 
 .mm-svg { pointer-events: none; }
 .mm-edge {
@@ -1678,9 +1647,9 @@ const mmStyles = `
 }
 .mm-story-verify:hover { border-style: solid; background: #F2FAF6; }
 
-/* The scan's state word and the bar's closing actions moved up into the
-   dark top bar — they live in globals.css now (.ref-liveline, .ref-navbtn);
-   the strip that carried them is retired, and the map owns its full canvas. */
+/* The scan's state word and the bar's closing actions moved up into the top
+   bar, then out of it — the strip that carried them is retired, and the map
+   owns its full canvas. */
 
 .mm-summary-dot {
   width: 6px;
@@ -1707,6 +1676,11 @@ const mmStyles = `
   backdrop-filter: blur(6px);
   box-shadow: 0 18px 48px rgba(10, 12, 16, 0.18);
   animation: mm-slide 240ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+/* On a phone the canvas' view switch owns the top-left corner; drop the
+   completion toast below it instead of underneath the tabs. */
+@media (max-width: 640px) {
+  .mm-nudge { top: 56px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .mm-nudge { animation: none; }
@@ -1827,6 +1801,20 @@ const mmStyles = `
 .mm-pill-sel {
   border-color: ${ACCENT};
   background: rgba(61, 125, 242, 0.09);
+}
+/* A phase the rail pointed at: the branch wears the accent ring for a beat. */
+.mm-pill-focus {
+  border-color: ${ACCENT};
+  box-shadow: 0 0 0 3px rgba(61, 125, 242, 0.18), 0 1px 2px rgba(10, 12, 16, 0.05);
+  animation: mm-focus 2.4s ease-out both;
+}
+@keyframes mm-focus {
+  0% { box-shadow: 0 0 0 0 rgba(61, 125, 242, 0.42); }
+  40% { box-shadow: 0 0 0 6px rgba(61, 125, 242, 0.14); }
+  100% { box-shadow: 0 0 0 3px rgba(61, 125, 242, 0.18), 0 1px 2px rgba(10, 12, 16, 0.05); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mm-pill-focus { animation: none; }
 }
 .mm-pill-icon { display: grid; place-items: center; color: #2F63E0; flex-shrink: 0; }
 .mm-leaf .mm-pill-icon { color: #7A828F; }
@@ -1958,8 +1946,8 @@ const mmStyles = `
   justify-content: center;
   gap: 7px;
   border-radius: 8px;
-  border: 1px solid #17181C;
-  background: #17181C;
+  border: 1px solid #0B7A4B;
+  background: #0B7A4B;
   color: #F5F6F8;
   font-size: 12px;
   font-weight: 600;
@@ -1967,69 +1955,7 @@ const mmStyles = `
   cursor: pointer;
   transition: background-color 120ms ease, border-color 120ms ease;
 }
-.mm-cta:hover { background: #2B2E34; border-color: #2B2E34; }
-.mm-ghost-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  border-radius: 8px;
-  border: 1px solid rgba(23, 24, 28, 0.18);
-  background: #FFFFFF;
-  color: #3E4652;
-  font-size: 11.5px;
-  font-weight: 500;
-  padding: 6px 11px;
-  cursor: pointer;
-  transition: border-color 120ms ease, color 120ms ease;
-}
-.mm-ghost-btn:hover { border-color: rgba(23, 24, 28, 0.36); color: #17181C; }
-
-/* Transcript drawer */
-.mm-scrim {
-  position: absolute; inset: 0;
-  background: rgba(244, 245, 247, 0.55);
-  border: 0; cursor: pointer;
-}
-.mm-drawer {
-  position: absolute;
-  inset: 10px;
-  border-radius: 12px;
-  border: 1px solid rgba(23, 24, 28, 0.14);
-  background: rgba(255, 255, 255, 0.99);
-  overflow-y: auto;
-  padding: 14px;
-  box-shadow: 0 18px 48px rgba(10, 12, 16, 0.12);
-  animation: mm-slide 200ms cubic-bezier(0.32, 0.72, 0, 1) both;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(23,24,28,0.16) transparent;
-}
-/* Loglines inside the paper drawer share the ink palette: the report's
-   light ".logline" ramp is tuned for the same ground, so it applies
-   directly — only the level tints are re-tuned for text-on-white. */
-.mm-line {
-  display: flex;
-  gap: 10px;
-  padding: 2.5px 0;
-  font-size: 11.5px;
-  line-height: 1.5;
-}
-.mm-line-ts {
-  flex-shrink: 0;
-  width: 56px;
-  font-family: var(--font-mono);
-  color: #5F6672;
-}
-.mm-line-agent {
-  flex-shrink: 0;
-  width: 62px;
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  color: #79818D;
-}
-.mm-line-msg { color: #3E4652; min-width: 0; overflow-wrap: anywhere; }
-.mm-lv-error .mm-line-msg { color: #C03434; }
-.mm-lv-warn .mm-line-msg { color: #9A6700; }
-.mm-lv-success .mm-line-msg { color: #0F7B4F; }
+.mm-cta:hover { background: #0E8A57; border-color: #0E8A57; }
 @media (max-width: 640px) {
   .mm-dossier { left: 12px; right: 12px; width: auto; }
 }

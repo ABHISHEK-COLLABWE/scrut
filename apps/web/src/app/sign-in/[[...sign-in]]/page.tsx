@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { SignIn } from "@clerk/nextjs";
 import BrandMark from "@/components/BrandMark";
+import { ClerkReady } from "@/components/ClerkAvailability";
 
 // Sign-in is a flow, not a landing page.
 export const metadata: Metadata = {
@@ -21,9 +22,13 @@ export default function SignInPage() {
         <BrandMark size={20} />
         <span className="font-display text-[15px] font-semibold tracking-[0.18em]">SECURA</span>
       </div>
-      <Suspense>
-        <SignIn />
-      </Suspense>
+      {/* Clerk owns the card; the watchdog is what it renders instead when
+          Clerk's own bundle never arrives. */}
+      <ClerkReady>
+        <Suspense>
+          <SignIn />
+        </Suspense>
+      </ClerkReady>
     </div>
   );
 }

@@ -11,14 +11,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
  *
  *   wheel  scroll down = zoom IN, scroll up = zoom OUT (the reference
  *          page's mapping, clamped 0.6–1.6, centre-anchored)
- *   drag   pointer-drag pans the map when the scaled content overflows
- *          (mouse only — touch keeps the map's native scroll)
+ *   drag   pointer-drag pans the zoomed map (mouse only — touch keeps the
+ *          browser's own gesture handling)
  *   HUD    bottom-right steppers for precision, and a reset
  *
- * The zoom is a flat `transform: scale()` on the map's wrapper, so the map
- * never re-lays out: pills land at their drawn spot and hit-testing simply
- * follows the transform. Camera transitions ease; `prefers-reduced-motion`
- * gets an instant camera.
+ * The map fits itself to the stage, so at 100% the whole scan is visible and
+ * the canvas never grows scrollbars. Zoom scales the wrapper and drag moves
+ * it by a clamped screen offset: the camera pans pixels, not a scroll
+ * position, so there is no scroll rail to see no matter how far it zooms.
  */
 
 const Z_MIN = 0.6;
@@ -26,6 +26,11 @@ const Z_MAX = 1.6;
 /** Per wheel-notch zoom factor. Trackpads send many smaller deltas; Math.exp
  *  makes the camera rate continuous across both input styles. */
 const WHEEL_RATE = 0.0009;
+/** Pixels a press must travel before it counts as a pan instead of a click. */
+const DRAG_THRESHOLD = 4;
+/** Where the camera scales from, as fractions of the frame — mirrors the
+ *  transform-origin on `.scanp-cam`. */
+const ORIGIN_Y = 0.42;
 
 export default function ProcessPanel({
   children,
@@ -35,28 +40,64 @@ export default function ProcessPanel({
   const [zoom, setZoom] = useState(1);
   const [hint, setHint] = useState(true);
   const [panning, setPanning] = useState(false);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
   const frameRef = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ x: number; y: number; l: number; t: number } | null>(
+  const frameSize = useRef({ w: 0, h: 0 });
+  const drag = useRef<{ x: number; y: number; px: number; py: number } | null>(
     null
   );
+  /** True once the press has travelled far enough to be a pan, not a click. */
+  const dragging = useRef(false);
 
-  /** Inner scroller of the map — a stable class the map has shipped since day
-   *  one, resolved lazily. Reach-in is deliberately read-only: the frame moves
-   *  pixels, it does not own layout. */
-  const scroller = useCallback((): HTMLElement | null => {
-    return frameRef.current?.querySelector<HTMLElement>(".mm-scroll") ?? null;
+  useEffect(() => {
+    const el = frameRef.current;
+    if (!el) return;
+    const read = () => {
+      frameSize.current = { w: el.clientWidth, h: el.clientHeight };
+    };
+    read();
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    return () => ro.disconnect();
   }, []);
 
   const clamp = (z: number) => Math.min(Z_MAX, Math.max(Z_MIN, z));
+
+  /**
+   * Keep the scaled canvas overlapping the frame: a drag may not throw a
+   * branch entirely out of view. Bounds follow where the scale origin sits —
+   * the frame only overflows by (z-1) around it, and that overflow is all
+   * there is to pan.
+   */
+  const clampPan = useCallback((p: { x: number; y: number }, z: number) => {
+    const { w, h } = frameSize.current;
+    const mx = Math.max(0, (w * (z - 1)) / 2);
+    const up = Math.max(0, h * (z - 1) * ORIGIN_Y);
+    const down = Math.max(0, h * (z - 1) * (1 - ORIGIN_Y));
+    return {
+      x: Math.min(mx, Math.max(-mx, p.x)),
+      y: Math.min(up, Math.max(-down, p.y)),
+    };
+  }, []);
+
+  // Zooming back out must not leave the canvas parked off-centre.
+  useEffect(() => {
+    setPan((p) => clampPan(p, zoom));
+  }, [zoom, clampPan]);
 
   const bump = useCallback((next: number) => {
     setZoom(z => clamp(next));
     setHint(false);
   }, []);
 
+  const reset = useCallback(() => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+    setHint(false);
+  }, []);
+
   /* Wheel/trackpad camera. preventDefault: while the camera is active the
-     wheel is the zoom control, exactly like the reference console — the map
-     below keeps its native scroll for panning, and touch keeps it too. */
+     wheel is the zoom control, exactly like the reference console. */
   useEffect(() => {
     const el = frameRef.current;
     if (!el) return;
@@ -72,36 +113,62 @@ export default function ProcessPanel({
     return () => el.removeEventListener("wheel", onWheel);
   }, []);
 
-  /* Mouse drag to pan: the map's own scroller moves at the inverse of the
-     zoom, so content follows the hand at 1:1 on screen. */
+  /* Mouse drag to pan. The offset is applied after the scale, so the content
+     follows the hand 1:1 on screen at any zoom.
+
+     Capture deliberately starts on the first *move*, not on the press:
+     capturing at pointerdown retargets the follow-up `click` to this frame,
+     and a click retargeted past the map means the vulnerability pills, the
+     dossier buttons and the zoom HUD never receive theirs — the report looks
+     dead to the mouse. A press that never crosses the threshold stays a
+     plain click and lands where the reader aimed. */
   const onPointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
       if (e.pointerType === "touch" || e.button !== 0) return;
-      const sc = scroller();
-      if (!sc) return;
-      drag.current = { x: e.clientX, y: e.clientY, l: sc.scrollLeft, t: sc.scrollTop };
-      setPanning(true);
-      e.currentTarget.setPointerCapture(e.pointerId);
+      drag.current = { x: e.clientX, y: e.clientY, px: pan.x, py: pan.y };
+      dragging.current = false;
     },
-    [scroller]
+    [pan.x, pan.y]
   );
 
   const onPointerMove = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
       const d = drag.current;
       if (!d) return;
-      const sc = scroller();
-      if (!sc) return;
-      sc.scrollLeft = d.l - (e.clientX - d.x) / zoom;
-      sc.scrollTop = d.t - (e.clientY - d.y) / zoom;
+      if (!dragging.current) {
+        if (
+          Math.abs(e.clientX - d.x) < DRAG_THRESHOLD &&
+          Math.abs(e.clientY - d.y) < DRAG_THRESHOLD
+        ) {
+          return;
+        }
+        dragging.current = true;
+        setPanning(true);
+        e.currentTarget.setPointerCapture(e.pointerId);
+      }
+      setPan(
+        clampPan(
+          { x: d.px + (e.clientX - d.x), y: d.py + (e.clientY - d.y) },
+          zoom
+        )
+      );
     },
-    [scroller, zoom]
+    [clampPan, zoom]
   );
 
   const endPan = useCallback(() => {
     drag.current = null;
+    dragging.current = false;
     setPanning(false);
   }, []);
+
+  /* Leaving the frame only abandons a press that never became a drag; a live
+     drag holds pointer capture, so its events keep arriving here. */
+  const onPointerLeave = useCallback(() => {
+    if (!dragging.current) endPan();
+  }, [endPan]);
+
+  const atHome = Math.abs(zoom - 1) < 0.001 && pan.x === 0 && pan.y === 0;
 
   return (
     <div
@@ -111,11 +178,11 @@ export default function ProcessPanel({
       onPointerMove={onPointerMove}
       onPointerUp={endPan}
       onPointerCancel={endPan}
-      onPointerLeave={endPan}
+      onPointerLeave={onPointerLeave}
     >
       <div
         className="scanp-cam"
-        style={{ transform: `scale(${zoom})` }}
+        style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}
         aria-label="Scan canvas"
       >
         {children}
@@ -152,9 +219,9 @@ export default function ProcessPanel({
         <button
           type="button"
           className="scanp-btn"
-          onClick={() => bump(1)}
-          disabled={Math.abs(zoom - 1) < 0.001}
-          aria-label="Reset zoom to 100%"
+          onClick={reset}
+          disabled={atHome}
+          aria-label="Reset zoom and position"
         >
           ⤾
         </button>

@@ -50,24 +50,42 @@ export async function hasLiveUrlScans(): Promise<boolean> {
 }
 
 /**
- * What the dashboard needs to render the billing card: whether Pro is on,
- * when the paid period ends, whether a cancellation is pending, and whether
- * the Dodo customer exists yet (no portal before the first checkout).
+ * Everything the dashboard rail needs about the account: the display identity,
+ * the live-URL entitlement, and the billing card's state.
+ *
+ * One `currentUser()` and one User row read feed all three. They used to be
+ * three helpers that each repeated both lookups, and all three ran on the
+ * dashboard's critical path.
  */
-export async function getBillingSummary(): Promise<BillingSummary | null> {
-  const { userId } = await auth();
-  if (!userId) return null;
-  const row = await data.users.getByClerk(userId);
-  if (!row) {
-    return { isPro: false, canManage: false, renewsAt: null, cancelled: false };
+export async function getDashboardContext(): Promise<{
+  viewer: { firstName: string | null; email: string | null; imageUrl: string | null } | null;
+  liveUrlScans: boolean;
+  billing: BillingSummary | null;
+}> {
+  const [user, row] = await Promise.all([
+    currentUser(),
+    getOwnerId().then((id) => (id ? data.users.getByClerk(id) : null)),
+  ]);
+  if (!user) {
+    return { viewer: null, liveUrlScans: false, billing: null };
   }
   return {
-    isPro: isProRow(row),
-    // The portal is keyed by Dodo's customer id, written when the first
-    // checkout's webhook lands. Until then there is no subscription to manage.
-    canManage: Boolean(row.dodoCustomerId && row.dodoSubscriptionId),
-    renewsAt: row.planRenewsAt?.getTime() ?? null,
-    cancelled: row.planStatus === "cancelled",
+    viewer: {
+      firstName: user.firstName ?? null,
+      email: user.primaryEmailAddress?.emailAddress ?? null,
+      imageUrl: user.imageUrl ?? null,
+    },
+    liveUrlScans: row ? isProRow(row) : false,
+    billing: row
+      ? {
+          isPro: isProRow(row),
+          // The portal is keyed by Dodo's customer id, written when the first
+          // checkout's webhook lands. Until then there is no subscription to manage.
+          canManage: Boolean(row.dodoCustomerId && row.dodoSubscriptionId),
+          renewsAt: row.planRenewsAt?.getTime() ?? null,
+          cancelled: row.planStatus === "cancelled",
+        }
+      : { isPro: false, canManage: false, renewsAt: null, cancelled: false },
   };
 }
 
@@ -78,9 +96,21 @@ export async function getBillingSummary(): Promise<BillingSummary | null> {
  * without a Clerk round trip (the paywall's plan gate, admin checks, and the
  * Scan.ownerId foreign key, which fails on inserts when the row is missing).
  * Called where rows are written — starting a scan — so the table fills itself
- * without a webhook, and email/name changes sync on the next scan.
+ * without a webhook.
+ *
+ * Only a missing row needs Clerk: checking for it is one indexed read, while
+ * `currentUser()` is a Backend API round trip that every upload was paying.
+ * Profile drift lands through `refreshUserProfile` after the response instead.
  */
 export async function ensureUser(): Promise<void> {
+  const { userId } = await auth();
+  if (!userId) return;
+  if (await data.users.getByClerk(userId)) return;
+  await refreshUserProfile();
+}
+
+/** Pull the Clerk profile onto the User row. */
+export async function refreshUserProfile(): Promise<void> {
   const user = await currentUser();
   if (!user) return;
   const email =
@@ -122,22 +152,4 @@ export function ownsResource(
 ): boolean {
   if (!userId || !ownerId) return false;
   return ownerId === userId;
-}
-
-/**
- * Name, address and avatar for the dashboard's account spot. Null when signed
- * out — the rail falls back to its sign-in prompt rather than inventing a name.
- */
-export async function getViewer(): Promise<{
-  firstName: string | null;
-  email: string | null;
-  imageUrl: string | null;
-} | null> {
-  const user = await currentUser();
-  if (!user) return null;
-  return {
-    firstName: user.firstName ?? null,
-    email: user.primaryEmailAddress?.emailAddress ?? null,
-    imageUrl: user.imageUrl ?? null,
-  };
 }
