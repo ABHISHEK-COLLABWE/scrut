@@ -86,6 +86,25 @@ const nextConfig = {
     };
     return config;
   },
+
+  // Public media is replaced under a new URL, never edited in place: every
+  // reference bumps `?v=`, so the browser can keep the bytes for a year
+  // instead of revalidating the 1 MB hero clip on each visit. Only the
+  // versioned files get this — og.jpg and the favicon are fetched by social
+  // cards and crawlers that never see a `?v=`, and must stay revalidating.
+  // Bump the `?v=` in the markup whenever one of these files changes.
+  async headers() {
+    const immutable = [
+      { key: "Cache-Control", value: "public, max-age=31536000, immutable" },
+    ];
+    return [
+      { source: "/:all*(mp4|webm)", headers: immutable },
+      { source: "/scan-demo-poster.jpg", headers: immutable },
+      { source: "/monitor-flat.webp", headers: immutable },
+      { source: "/dashboard-live.webp", headers: immutable },
+      { source: "/dashboard-live.png", headers: immutable },
+    ];
+  },
 };
 
 export default nextConfig;
