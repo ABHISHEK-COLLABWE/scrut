@@ -20,7 +20,7 @@ const TOOLTIP_STYLE = {
   background: "#141414",
   border: "1px solid #2A2A2A",
   borderRadius: 10,
-  fontFamily: "var(--font-geist), system-ui, sans-serif",
+  fontFamily: "var(--font-body)",
   fontSize: 12.5,
   padding: "10px 12px",
   color: "#F2F2F2",

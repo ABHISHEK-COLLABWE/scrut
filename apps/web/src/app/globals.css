@@ -39,8 +39,13 @@
   --color-low: #15803D;
   --color-ok: #15803D;
 
-  --font-display: var(--font-geist), system-ui, sans-serif;
-  --font-body: var(--font-geist), system-ui, sans-serif;
+  /* One face site-wide, the hero headline's own: Instrument Sans carries
+     display *and* body/UI, so the dashboard, the scan view and the legal
+     pages read in the same voice as the landing. Both files stay registered
+     in layout.tsx; --font-ref-sans remains for anything that explicitly
+     asks for it. JetBrains Mono stays the label/number face. */
+  --font-display: var(--font-ref-display), system-ui, sans-serif;
+  --font-body: var(--font-ref-display), system-ui, sans-serif;
   --font-mono: var(--font-jetbrains), ui-monospace, monospace;
 }
 
@@ -582,9 +587,9 @@ body {
   transition: width 600ms cubic-bezier(0.22, 1, 0.36, 1);
 }/* ------------------------------------------------------------------ */
 /* Landing — AgenForce scope. White ground, near-black type, neutral    */
-/* surfaces; Manrope display over Inter body. Everything sits under     */
-/* .landing (tokens) or the lf- prefix (signatures) — the app pages     */
-/* (dashboard, report, scan) are untouched.                             */
+/* surfaces. Type comes from the global `@theme` tokens, so the landing */
+/* and the app pages speak with the same faces. Everything sits under   */
+/* .landing (tokens) or the lf- prefix (signatures).                    */
 /* ------------------------------------------------------------------ */
 .landing {
   /* AgenForce tokens. */
@@ -600,11 +605,6 @@ body {
   --lf-yellow: #EDB200;
   --lf-orange: #FE6E00;
 
-  /* Type: Manrope carries display (700–800, tight tracking), Inter the
-     body. Both are loaded in layout.tsx as CSS variables. */
-  --font-display: var(--font-manrope), var(--font-inter), system-ui, sans-serif;
-  --font-body: var(--font-inter), system-ui, sans-serif;
-
   /* In-page CTAs on the landing and product pages paint from --hero-blue;
      inside this scope those become AgenForce's dark neutrals so every
      marketing button re-skins at once. */
@@ -615,11 +615,6 @@ body {
   background-color: #FFFFFF;
   color: var(--lf-fg);
   font-family: var(--font-body);
-}
-
-/* App pages keep the Oxanium display voice; the landing no longer shares it. */
-main:not(.landing) .font-display {
-  --font-display: var(--font-oxanium), system-ui, sans-serif;
 }
 
 /* ------------------------------------------------------------------ */
@@ -662,6 +657,52 @@ main:not(.landing) .font-display {
   background-size: 56px 56px;
   -webkit-mask-image: radial-gradient(ellipse 75% 60% at 50% 0%, black 25%, transparent 78%);
   mask-image: radial-gradient(ellipse 75% 60% at 50% 0%, black 25%, transparent 78%);
+}
+
+/* The pinstripe ground: a 1px rule every 24px, edge to edge, no horizontals
+   and no fade — one set of lines runs the full height of the page and the
+   full width of the viewport. Painted at z-index -1 inside an `isolate`d
+   <main>, which puts them over the white ground and under every section's
+   own background, so filled panels cover them for free. 24px divides both
+   the copy column and its side margins, so a rule still lands on the text's
+   left edge at every breakpoint. */
+.lf-vert-lines {
+  --lf-rule-gap: 24px;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image: linear-gradient(
+    to right,
+    rgba(10, 10, 10, 0.05) 0 1px,
+    transparent 1px
+  );
+  background-size: var(--lf-rule-gap) 100%;
+  background-repeat: repeat-x;
+}
+
+/* The hero keeps its own copy of the rules on top of the veil, so the line
+   system does not stop at the fold. They are masked out on the bloom's own
+   ellipse — the same radii and centre the veil uses, re-declared here
+   because those custom properties live on `.rays-veil`, not on a shared
+   ancestor — so nothing crosses the petals; the flower sits in a clear
+   field and the rules resume around it. */
+.lf-vert-lines--hero {
+  z-index: 0;
+  --veil-w: max(100vw, 177.8svh);
+  --veil-h: max(100svh, 56.25vw);
+  -webkit-mask-image: radial-gradient(
+    calc(0.4 * var(--veil-w)) calc(0.75 * var(--veil-h)) at
+      calc(50vw + 0.05 * var(--veil-w)) calc(50svh + 0.06 * var(--veil-h)),
+    transparent 0 58%,
+    #000 82%
+  );
+  mask-image: radial-gradient(
+    calc(0.4 * var(--veil-w)) calc(0.75 * var(--veil-h)) at
+      calc(50vw + 0.05 * var(--veil-w)) calc(50svh + 0.06 * var(--veil-h)),
+    transparent 0 58%,
+    #000 82%
+  );
 }
 
 /* Buttons: the dark filled and hairline outlined pair. */
@@ -728,7 +769,10 @@ main:not(.landing) .font-display {
      gutter. The stage starts on that gutter and never on the page edge. */
   --lf-gutter: max(24px, calc((100% - 1152px) / 2));
   --lf-bleed: clamp(24px, 5vw, 140px);
-  padding-left: var(--lf-gutter);
+  /* The old hard-coded +32/+24 left padding, now a token so a stage that
+     already sits inside the copy column can zero it and line up. */
+  --lf-nudge: 0px;
+  padding-left: calc(var(--lf-gutter) + var(--lf-nudge));
   margin-top: clamp(44px, 6vw, 80px);
 }
 .lf-stage {
@@ -745,7 +789,7 @@ main:not(.landing) .font-display {
      its box, so a phone keeps a small left margin — enough to clear the
      corner, small enough that the dashboard's main columns stay on screen. */
   .lf-stage-wrap {
-    padding-left: calc(var(--lf-gutter) + 32px);
+    --lf-nudge: 32px;
     --lf-bleed: 44px;
   }
 }
@@ -753,7 +797,7 @@ main:not(.landing) .font-display {
   /* Nudged off the measured column so the panel reads as a separate plane
      instead of starting on the headline's exact edge. */
   .lf-stage-wrap {
-    padding-left: calc(var(--lf-gutter) + 24px);
+    --lf-nudge: 24px;
   }
   .lf-stage {
     height: clamp(360px, 52vw, 560px);
@@ -762,6 +806,31 @@ main:not(.landing) .font-display {
 @media (min-width: 1024px) {
   .lf-stage {
     height: clamp(420px, 48vw, 820px);
+  }
+}
+/* The stage inside the console section is already a child of the same
+   max-w-6xl column as the headline, so the gutter would inset it twice.
+   Zeroing both tokens puts the panel's near edge on the text column; the
+   right bleed is untouched because it comes from --lf-bleed. Two classes
+   so this wins over the bare-selector rules above wherever they sit. */
+.lf-stage-wrap.lf-stage-wrap--flush {
+  --lf-gutter: 0px;
+  --lf-nudge: 0px;
+}
+/* The console stage is also pinned to the viewport, not the column. Inside a
+   max-w-6xl row the panel stops at 1152px + bleed, so on a wide screen it
+   floats with a white margin to its right instead of reading as pushed
+   off-frame. The negative right margin is the exact distance from the
+   column's right edge to the viewport's, plus a 40px overrun; --lf-bleed is
+   already inside that sum, so the panel lands 40px past the edge at every
+   width. margin-left only shifts the near edge away from the headline; it
+   cancels out of the right-edge maths because the box is width:auto.
+   Desktop-only: below lg the stage stacks under the copy and keeps the
+   column's own bleed. */
+@media (min-width: 1024px) {
+  .lf-stage-wrap.lf-stage-wrap--console {
+    margin-left: clamp(64px, 7vw, 140px);
+    margin-right: calc(var(--gutter-start) + 100% + var(--lf-bleed) - 100vw - 40px);
   }
 }
 .lf-shot-back,
@@ -1024,11 +1093,11 @@ main:not(.landing) .font-display {
   overflow: hidden;
   background: #FFFFFF;
 }
-/* The clip is padded to the panel's 2.34:1: the recording is cropped to the
-   graph and the report cards and scaled to fill the panel height, so the
-   content reads at the largest size the panel allows. The side margins are
-   filled with each row's median edge colour — no bars, no dot-grid streaks.
-   Cover is kept only to absorb the sub-pixel ratio difference at the seam. */
+/* The clip is cut to the panel's 2.34:1 instead of padded: the black
+   surround, the empty strip above the app header and the robot/zoom bar
+   below the feed are all cropped away, so the picture runs edge to edge
+   under the bezel with no margins to hide. Cover is kept only to absorb
+   the sub-pixel ratio difference at the seam. */
 .lf-monitor video {
   display: block;
   width: 100%;
@@ -1051,9 +1120,10 @@ main:not(.landing) .font-display {
    that blinks, with a tight dark ping that fires every cycle. */
 .lf-live-dot {
   position: relative;
+  flex: none;
   width: 8px;
   height: 8px;
-  margin-right: 1px;
+  margin-right: 9px;
   border-radius: 999px;
   background: #B91C1C;
   animation: lf-live-core 1.2s linear infinite;
@@ -1135,10 +1205,10 @@ main:not(.landing) .font-display {
 /* App pages — the scope the product surfaces share (scan pages, dash-  */
 /* board, report). The dark reference theme is retired: `@theme` above   */
 /* carries the one light palette, so this class survives as the anchor   */
-/* the components hang styling on and the font voice of the app pages.   */
+/* the components hang styling on and the type scale of the app pages.   */
 /* ------------------------------------------------------------------ */
 .ref-scope {
-  font-family: var(--font-geist), system-ui, sans-serif;
+  font-family: var(--font-body);
   font-size: 14px;
   line-height: 1.5;
 }

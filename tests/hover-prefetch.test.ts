@@ -65,6 +65,13 @@ describe("hover-prefetch wiring", () => {
     new URL("../apps/web/src/app/page.tsx", import.meta.url),
     "utf8"
   );
+  // The hero lives in its own component since the landing merge — the CTAs
+  // it renders moved with it, so the intent-prefetch contract is pinned
+  // there, and page.tsx is only checked for delegating to that hero.
+  const hero = readFileSync(
+    new URL("../apps/web/src/components/landing/LandingHero.tsx", import.meta.url),
+    "utf8"
+  );
   const header = readFileSync(
     new URL("../apps/web/src/components/SiteHeader.tsx", import.meta.url),
     "utf8"
@@ -97,11 +104,14 @@ describe("hover-prefetch wiring", () => {
   });
 
   it("the hero CTAs prefetch their destination on intent", () => {
+    // The landing renders the hero component; the CTAs themselves live in
+    // the hero since the merge.
+    expect(landing).toContain(`import LandingHero from "@/components/landing/LandingHero"`);
     // The filled CTA lands on the dynamic dashboard render; the ghost opens a
     // full demo report. Both are read-only, so both are safe to speculate.
-    expect(landing).toContain(`import HoverPrefetchLink from "@/components/HoverPrefetchLink"`);
-    expect(landing).toContain(`<HoverPrefetchLink href="/dashboard" className="lf-btn lf-btn-dark">`);
-    expect(landing).toContain(`<HoverPrefetchLink href="/scan/demo" className="lf-btn lf-btn-ghost">`);
+    expect(hero).toContain(`import HoverPrefetchLink from "@/components/HoverPrefetchLink"`);
+    expect(hero).toContain(`<HoverPrefetchLink href="/dashboard" className="primary-cta">`);
+    expect(hero).toContain(`<HoverPrefetchLink href="/scan/demo" className="secondary-cta">`);
   });
 
   it("header route links prefetch, in-page anchors keep the plain Link", () => {

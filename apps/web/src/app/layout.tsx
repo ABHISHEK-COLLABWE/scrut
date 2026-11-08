@@ -6,28 +6,29 @@ import GuideChat from "@/components/GuideChat";
 import { ClerkBoundary } from "@/components/ClerkAvailability";
 import { OG_IMAGE, SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL } from "@/lib/seo";
 
-// The app's faces, read off the reference dashboard rather than guessed — and
-// SELF-HOSTED, not `next/font/google`: the Google loader fetches its catalogue
-// at build time, so one flaky CDN response in CI fails the whole build with a
-// cryptic null deref (seen here: the git pipeline's `next build` died while
-// identical local uploads passed). These are the latin variable subsets
-// vendored from Fontsource; the CSS variable names are unchanged, so no other
-// file moves. Geist is UI/body, Oxanium the app display face, JetBrains Mono
-// labels the landing kickers, and the Manrope/Inter pair carries the landing's
-// display + body voice.
-const geist = localFont({
-  src: "./fonts/geist.woff2",
-  weight: "100 900",
-  variable: "--font-geist",
-  preload: false,
+// The app's faces, SELF-HOSTED, not `next/font/google`: the Google loader
+// fetches its catalogue at build time, so one flaky CDN response in CI fails
+// the whole build with a cryptic null deref (seen here: the git pipeline's
+// `next build` died while identical local uploads passed).
+//
+// One voice site-wide, taken from the landing hero: Instrument Sans carries
+// display (headings, buttons, wordmarks) and Source Sans 3 is body/UI. Both
+// are open variable subsets vendored into ./fonts; the hero CSS historically
+// aliased them as "Reference Display"/"Reference Sans" because the proprietary
+// originals are not licensed. They are registered here instead of there so
+// every route — app pages, legal, dashboard, waitlist — resolves the same
+// tokens. JetBrains Mono stays the label/number face.
+const refDisplay = localFont({
+  src: "./fonts/reference-display.woff2",
+  weight: "400 700",
+  variable: "--font-ref-display",
   display: "swap",
 });
 
-const oxanium = localFont({
-  src: "./fonts/oxanium.woff2",
-  weight: "200 800",
-  variable: "--font-oxanium",
-  preload: false,
+const refSans = localFont({
+  src: "./fonts/reference-sans.woff2",
+  weight: "100 900",
+  variable: "--font-ref-sans",
   display: "swap",
 });
 
@@ -37,23 +38,6 @@ const jetbrains = localFont({
   src: "./fonts/jetbrains-mono.woff2",
   weight: "100 800",
   variable: "--font-jetbrains",
-  display: "swap",
-});
-
-// The AgenForce pair, landing only: Manrope carries the display voice
-// (700–800, tight tracking — the geometric grotesque the template is set in)
-// and Inter is the body face. Both land as CSS variables consumed by .landing.
-const manrope = localFont({
-  src: "./fonts/manrope.woff2",
-  weight: "200 800",
-  variable: "--font-manrope",
-  display: "swap",
-});
-
-const inter = localFont({
-  src: "./fonts/inter.woff2",
-  weight: "100 900",
-  variable: "--font-inter",
   display: "swap",
 });
 
@@ -118,7 +102,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html suppressHydrationWarning
       lang="en"
       data-scroll-behavior="smooth"
-      className={`${oxanium.variable} ${jetbrains.variable} ${geist.variable} ${manrope.variable} ${inter.variable}`}
+      className={`${refDisplay.variable} ${refSans.variable} ${jetbrains.variable}`}
     >
       <body>
         {/* ClerkProvider sits inside <body>, not around <html>: the current
