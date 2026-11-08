@@ -69,7 +69,9 @@ function csp(): string {
     `connect-src 'self' ${CLERK_SRC} ${CLERK_TELEMETRY} https://*.protect.clerk.com:*`,
     `frame-src 'self' ${CLERK_SRC} ${CLERK_PROTECT}`,
     "worker-src 'self' blob:",
-    "media-src 'self'",
+    // The landing hero experiment streams its full-bleed backdrop from a
+    // single CloudFront bucket; this is the exact host, nothing broader.
+    "media-src 'self' https://d8j0ntlcm91z4.cloudfront.net",
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
