@@ -1,5 +1,5 @@
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { readFile, readdir } from "node:fs/promises";
+import { join, relative, sep } from "node:path";
 import type { RawFinding } from "@vibesec/core";
 import type { Scanner } from "./types.js";
 
@@ -9,6 +9,41 @@ interface AuditPackage {
   via: Array<string | { title?: string; severity?: "critical" | "high" | "moderate" | "low"; cwe?: string[]; url?: string }>;
   range: string;
   effects?: string[];
+}
+
+/**
+ * Directories never worth walking for a lockfile — the repo map's own rule.
+ */
+const SKIP_DIRS = new Set(["node_modules", ".git", ".next", "dist", "build", "out", "vendor", "coverage"]);
+const MAX_LOCKFILES = 20;
+
+/**
+ * Every lockfile in the archive, not just one at the root.
+ *
+ * Real uploads nest their projects: a zip containing two workspaces dims the
+ * root lookup, and the transcript then honestly says "no package-lock.json
+ * found" while two lockfiles sit in the archive unread. Advisoriers are the
+ * dependency check — missing them is a false negative, not a skip.
+ */
+async function collectLockfiles(root: string): Promise<string[]> {
+  const out: string[] = [];
+  const walk = async (dir: string): Promise<void> => {
+    if (out.length >= MAX_LOCKFILES) return;
+    const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+    for (const e of entries) {
+      if (out.length >= MAX_LOCKFILES) return;
+      const full = join(dir, e.name);
+      if (e.isDirectory()) {
+        if (!SKIP_DIRS.has(e.name)) await walk(full);
+        continue;
+      }
+      if (e.isFile() && (e.name === "package-lock.json" || e.name === "npm-shrinkwrap.json")) {
+        out.push(full);
+      }
+    }
+  };
+  await walk(root);
+  return out;
 }
 
 export class DepsScanner implements Scanner {
@@ -22,8 +57,16 @@ export class DepsScanner implements Scanner {
     const raw: RawFinding[] = [];
     const warnings: string[] = [];
 
-    for (const manifest of ["package-lock.json", "npm-shrinkwrap.json"]) {
-      const lockPath = join(repoPath, manifest);
+    const lockfiles = await collectLockfiles(repoPath);
+    if (!lockfiles.length) {
+      warnings.push("deps: no package-lock.json found in the archive");
+    }
+    if (lockfiles.length >= MAX_LOCKFILES) {
+      warnings.push(`deps: archive holds ${MAX_LOCKFILES}+ lockfiles — checking the first ${MAX_LOCKFILES}`);
+    }
+
+    for (const lockPath of lockfiles.slice(0, MAX_LOCKFILES)) {
+      const rel = relative(repoPath, lockPath).split(sep).join("/");
       try {
         const lock = JSON.parse(await readFile(lockPath, "utf8"));
         const pkgs: Record<string, AuditPackage> = lock.packages ?? {};
@@ -44,16 +87,20 @@ export class DepsScanner implements Scanner {
               installedVersion: versionFromPath(pkgPath),
               patchedVersion: fixAvailable(info) ?? undefined,
               confidence: 90,
+              // Which workspace the advisory lives in: a nested lockfile must
+              // not present itself as the repository root's.
+              path: rel,
             });
           }
         }
       } catch {
         // no lockfile / not parseable — fine, other scanners cover the rest
+        warnings.push(`deps: ${rel} is not a parsable lockfile`);
       }
     }
 
-    if (raw.length === 0) {
-      warnings.push("deps: no package-lock.json found or no advisories in lockfile");
+    if (raw.length === 0 && lockfiles.length > 0) {
+      warnings.push(`deps: ${lockfiles.length} lockfile(s) found, no advisories recorded in them`);
     }
     return { raw, warnings };
   }

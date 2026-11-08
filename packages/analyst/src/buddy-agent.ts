@@ -106,23 +106,40 @@ export class BuddyAgentAnalyst implements Analyst {
     const filesSeen = new Set<string>(repoMap.files.map((f) => f.path));
 
     // ---- Agentic loop ----
+    // A turn's model error must not end the review. Recon is a best-effort
+    // phase: whatever the provider could not answer is a lost turn, and the
+    // exploit enumeration, verification and judge — the stages that actually
+    // produce the report — still run. (Observed on a real scan: one provider
+    // rejection at recon turn 5 aborted the whole analyst, so the report
+    // shipped with scanner findings only and no model-written context.)
     for (let turn = 1; turn <= MAX_TURNS; turn++) {
       if (ctx.signal?.aborted) break;
-      const step = await chatJson({
-        apiKey: this.apiKey,
-        models: reconChain,
-        system: buddySystem(MAX_TURNS),
-        user: this.renderState(repoMap, targetUrl, toolLog),
-        schema: AgentStepSchema,
-        maxTokens: 500,
-        signal: ctx.signal,
-        onEvent: ctx.emit,
-        label: "RT-01",
-        role: "recon",
-      }).then((r) => {
-        served.add(r.model);
-        return r.value;
-      });
+      let step: AgentStep;
+      try {
+        step = await chatJson({
+          apiKey: this.apiKey,
+          models: reconChain,
+          system: buddySystem(MAX_TURNS),
+          user: this.renderState(repoMap, targetUrl, toolLog),
+          schema: AgentStepSchema,
+          maxTokens: 500,
+          signal: ctx.signal,
+          onEvent: ctx.emit,
+          label: "RT-01",
+          role: "recon",
+        }).then((r) => {
+          served.add(r.model);
+          return r.value;
+        });
+      } catch (err) {
+        if (ctx.signal?.aborted) break;
+        // A user cancellation is a stop, not a degrade. Anything else is a
+        // lost recon turn: log it honestly, keep the recon collected so far,
+        // and hand the enumeration the evidence that was already gathered.
+        emit({ agent: "RT-01", level: "warn", message: `recon turn ${turn} failed — continuing the review with the recon collected so far` });
+        console.warn(`[buddy-agent] recon turn ${turn} failed: ${String(err instanceof Error ? err.message : err).slice(0, 300)}`);
+        break;
+      }
 
       emit({ agent: "RT-01", level: "info", message: `turn ${turn}: ${step.thought.slice(0, 140)}` });
 
@@ -168,16 +185,27 @@ export class BuddyAgentAnalyst implements Analyst {
     for (const m of red.served) served.add(m);
     if (!red.served.length) {
       emit({ agent: "RT-01", level: "info", message: "The review panel had no responses — running the attack pass on a single model" });
-      red = await runRedTeamSolo({
-        apiKey: this.apiKey,
-        // Solo recovery runs on the GLOBAL signal, not the closed enumeration
-        // window: by the time the fallback fires the window is usually spent,
-        // and a solo call with an already-aborted signal just fails silently.
-        models: await resolveModelPool({ signal: ctx.signal }),
-        user: redTeamUser,
-        signal: ctx.signal,
-        emit: ctx.emit,
-      });
+      try {
+        red = await runRedTeamSolo({
+          apiKey: this.apiKey,
+          // Solo recovery runs on the GLOBAL signal, not the closed enumeration
+          // window: by the time the fallback fires the window is usually spent,
+          // and a solo call with an already-aborted signal just fails silently.
+          models: await resolveModelPool({ signal: ctx.signal }),
+          user: redTeamUser,
+          signal: ctx.signal,
+          emit: ctx.emit,
+        });
+      } catch (err) {
+        // Solo recovery failing has the same consequence as the whole panel
+        // failing: an empty enumeration, not a dead phase. The judge still runs
+        // and can shape a verdict from the deterministic evidence in front of
+        // it; throwing here would throw away every successful model call that
+        // preceded the failure.
+        emit({ agent: "RT-01", level: "warn", message: "The single-model attack pass also failed — enumerating no attack paths this run" });
+        console.warn(`[buddy-agent] solo RT fallback failed: ${String(err instanceof Error ? err.message : err).slice(0, 300)}`);
+        red = { paths: [], served: [], attempted: 0 };
+      }
       for (const m of red.served) served.add(m);
     }
     emit({
