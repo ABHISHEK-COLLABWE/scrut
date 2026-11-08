@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400" role="img" aria-label="Abstract red and blue smoke">
+  <defs>
+    <radialGradient id="g1" cx="30%" cy="72%" r="65%">
+      <stop offset="0%" stop-color="#ff8a4d"/>
+      <stop offset="55%" stop-color="#b83a1f"/>
+      <stop offset="100%" stop-color="#3a1108"/>
+    </radialGradient>
+    <radialGradient id="g2" cx="72%" cy="26%" r="60%">
+      <stop offset="0%" stop-color="#e8b9a0"/>
+      <stop offset="60%" stop-color="#8a3f2e"/>
+      <stop offset="100%" stop-color="#141c1f"/>
+    </radialGradient>
+    <filter id="smoke" x="-30%" y="-30%" width="160%" height="160%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.012 0.02" numOctaves="4" seed="7" result="noise"/>
+      <feDisplacementMap in="SourceGraphic" in2="noise" scale="90"/>
+      <feGaussianBlur stdDeviation="2.4"/>
+    </filter>
+    <filter id="smoke2" x="-40%" y="-40%" width="180%" height="180%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.02 0.028" numOctaves="5" seed="11" result="noise2"/>
+      <feDisplacementMap in="SourceGraphic" in2="noise2" scale="120"/>
+      <feGaussianBlur stdDeviation="3"/>
+    </filter>
+  </defs>
+  <rect width="400" height="400" fill="#101617"/>
+  <g filter="url(#smoke)" opacity="0.9">
+    <rect width="400" height="400" fill="url(#g1)"/>
+  </g>
+  <g filter="url(#smoke2)" opacity="0.75">
+    <ellipse cx="285" cy="115" rx="170" ry="125" fill="url(#g2)"/>
+  </g>
+  <rect width="400" height="400" fill="#0a0f10" opacity="0.16"/>
+</svg>

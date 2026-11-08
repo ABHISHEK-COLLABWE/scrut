@@ -20,3 +20,8 @@ coverage/
 .freebuff/
 .vercel
 .env*
+
+# Imported chat transcripts and the agent's own memory store. They can quote
+# env values and keys verbatim, so they stay on this machine.
+.cloud-attachments/
+.ecc/
