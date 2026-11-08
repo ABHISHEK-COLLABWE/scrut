@@ -1,0 +1,806 @@
+/* ---------------------------------------------------------------------------
+   VEPROTC landing hero. The Vantage full-viewport
+   composition on the site's own white ground: the cinematic frame plays
+   unfiltered but luminance-keyed, so its black room turns transparent and the
+   white page shows through, while the orange plume keeps its exact pixels.
+   Nothing is masked, feathered or re-coloured. The navbar is the shipped
+   Secura one — mark and wordmark left, Product / Pricing / FAQs and the
+   account controls right — in its shipped dark-on-white colours.
+   Two CTAs: "Start your free scan" and "View a demo scan".
+
+   Fonts: the hero's two faces — Instrument Sans for the headline, Source Sans
+   3 for everything else — are the vendored open subsets registered site-wide
+   in layout.tsx as --font-ref-display / --font-ref-sans. They are now the
+   whole site's voice, so this file only consumes those variables.
+
+   All selectors are scoped under .veproc2 so nothing leaks into the product
+   pages. `body:has([data-veproc2-hero])` rules only bind while a page that
+   carries this hero is mounted.
+--------------------------------------------------------------------------- */
+
+/* The hero owns exactly one screen, and the landing's sections continue
+   below it, so the page scrolls. */
+body:has([data-veproc2-hero]) {
+  background: #fff;
+}
+
+/* The left gutter the hero headline is set from, published to the whole
+   landing so the sections below can start a title on the same edge. Without
+   it they sit inside the centred 1152px column and the page reads as two
+   different margins. `.veproc2 .screen` still declares its own copy of these
+   values for the hero, so the numbers live twice on purpose: the hero's are
+   its tokens, this one is the shared contract with the body. */
+.landing {
+  --gutter-start: clamp(36px, 4.177vw, 96px);
+}
+
+@media (max-width: 619px) {
+  .landing {
+    --gutter-start: clamp(16px, 5.5vw, 28px);
+  }
+}
+
+/* ---------------------------------------------------------------- layout */
+
+.veproc2.viewport {
+  position: relative;
+  isolation: isolate;
+  background: #fff;
+  font-family: var(--font-ref-sans), Arial, sans-serif;
+}
+
+.veproc2 .screen {
+  position: relative;
+  width: 100%;
+  height: 100svh;
+  min-height: 560px;
+  background: #fff;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+/* The key is baked into /hero-keyed.webm: each frame carries its own
+   luminance as an alpha channel, so the black room is genuinely
+   transparent and the white ground is what shows. Nothing is composited
+   at paint time — an SVG `filter: url(#…)` on a <video> is silently
+   dropped by GPU-accelerated Chrome, which rendered the black frame. */
+.veproc2 .background {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* The ambient rays the key leaves behind are painted out rather than keyed
+   out: the hero's ground is flat #fff, so a white vignette over the frame
+   hides them and costs nothing at encode time. The ellipse is sized from
+   `cover`'s own geometry — the rendered source is max(100vw, 177.8svh) wide
+   and max(100svh, 56.25vw) tall, and the bloom sits at 55% / 56% of it — so
+   the hole tracks the flower instead of sliding off it on a phone. */
+.veproc2 .rays-veil {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  /* --veil-w / --veil-h are the source's rendered size under `cover`; the
+     bloom is 0.185 wide and 0.275 tall of that, centred at 55% / 56%. The
+     clear zone ends exactly at the bloom's own edge and the white ramps in
+     by ~1.7x it, so the arms are painted out while the petals stay lit.
+     On a portrait screen the crop has already thrown the arms off-frame,
+     so the hole simply grows past the viewport and does nothing. */
+  --veil-w: max(100vw, 177.8svh);
+  --veil-h: max(100svh, 56.25vw);
+  background: radial-gradient(
+    calc(0.31 * var(--veil-w)) calc(0.58 * var(--veil-h)) at
+      calc(50vw + 0.05 * var(--veil-w)) calc(50svh + 0.06 * var(--veil-h)),
+    rgba(255, 255, 255, 0) 60%,
+    #fff 100%
+  );
+}
+
+/* ------------------------------------------------------- desktop tokens */
+
+.veproc2 .screen {
+  --gutter-start: clamp(36px, 4.177vw, 96px);
+  --gutter-end: clamp(36px, 4.04vw, 96px);
+  --header-top: clamp(20px, 2.264vh, 30px);
+  --hero-bottom: clamp(34px, 5.19vh, 64px);
+  --display-size: clamp(58px, 7.64vh, 88px);
+  --display-leading: clamp(72px, 9.34vh, 106px);
+  --copy-size: clamp(14px, 1.70vh, 19px);
+  --copy-leading: clamp(19px, 2.17vh, 24px);
+  --title-copy-gap: clamp(15px, 2.08vh, 24px);
+  --copy-cta-gap: clamp(24px, 3.11vh, 36px);
+  --cta-height: clamp(38px, 3.96vh, 44px);
+  --compact-control-font-size: clamp(17px, 1.75vh, 19px);
+  --action-control-font-size: clamp(17px, 1.78vh, 19.5px);
+  --primary-control-font-size: clamp(17px, 1.77vh, 19.25px);
+  --control-inline-nudge: -1px;
+  --control-baseline-shift: clamp(1px, 0.19vh, 2px);
+  --copy-optical-shift: clamp(0px, 0.1vh, 1px);
+}
+
+/* ---------------------------------------------------------------- header */
+
+/* The shipped navbar's arrangement: mark and wordmark pressing the left edge,
+   the links pushed right, the account controls last. The keyed frame leaves
+   the top of the screen white, so its shipped dark-on-white colours are used
+   unchanged. */
+.veproc2 .header {
+  position: absolute;
+  inset: var(--header-top) var(--gutter-end) auto var(--gutter-start);
+  height: 48px;
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
+/* Growing to the leftover header width is what lets the nav's
+   `margin-left: auto` actually reach the right gutter. */
+.veproc2 .header-actions {
+  display: flex;
+  align-items: center;
+  gap: clamp(20px, 1.95vw, 29px);
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* Same shipped arrangement — mark left, links pushed right, account
+   controls last — painted for the dark room it now sits in. */
+.veproc2 .brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #0a0a0a;
+  text-decoration: none;
+  animation: none;
+}
+
+.veproc2 .wordmark {
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: 0.18em;
+}
+
+.veproc2 .nav {
+  display: flex;
+  align-items: center;
+  gap: clamp(20px, 2.2vw, 32px);
+  margin-left: auto;
+}
+
+.veproc2 .nav a {
+  font-size: 13.5px;
+  font-weight: 450;
+  letter-spacing: -0.1px;
+  color: #5a6070;
+  text-decoration: none;
+}
+
+.veproc2 .nav a:hover {
+  color: #0a0a0a;
+}
+
+/* Menu toggle — desktop only. Two hairlines morph into an X while open. */
+.veproc2 .menu-toggle {
+  display: none;
+}
+
+/* The nav anchors into the shipped sections mounted below the hero. */
+html:has([data-veproc2-hero]) {
+  scroll-behavior: smooth;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:has([data-veproc2-hero]) {
+    scroll-behavior: auto;
+  }
+}
+
+.landing section[id] {
+  scroll-margin-top: 84px;
+}
+
+/* ------------------------------------------------------------------ hero */
+
+.veproc2 .hero-content {
+  position: absolute;
+  left: var(--gutter-start);
+  bottom: var(--hero-bottom);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.veproc2 .hero-title {
+  font-family: var(--font-ref-display), var(--font-ref-sans), Arial, sans-serif;
+  font-weight: 500;
+  font-optical-sizing: auto;
+  font-size: var(--display-size);
+  line-height: var(--display-leading);
+  letter-spacing: -2.1px;
+  -webkit-text-stroke: 0.12px currentColor;
+  white-space: nowrap;
+  color: #0a0a0a;
+}
+
+.veproc2 .line {
+  display: block;
+  overflow: hidden;
+  transform-origin: left center;
+}
+
+.veproc2 .line-one {
+  transform: scaleX(0.775);
+}
+
+.veproc2 .line-two {
+  transform: scaleX(0.793);
+  color: #0a0a0a;
+}
+
+.veproc2 .line-reveal {
+  display: inline-block;
+  will-change: transform;
+}
+
+.veproc2 .hero-copy {
+  margin-left: 1px;
+  width: clamp(390px, 31.67vw, 500px);
+  margin-top: var(--title-copy-gap);
+  font-size: var(--copy-size);
+  line-height: var(--copy-leading);
+  font-weight: 350;
+  letter-spacing: 0.13px;
+  color: #6b7280;
+}
+
+/* Two CTAs, sized by their own labels so neither can clip: the shipped
+   landing's filled near-black primary and its hairline-outlined secondary. */
+.veproc2 .cta-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: clamp(10px, 1.1vw, 14px);
+  margin-top: var(--copy-cta-gap);
+}
+
+.veproc2 .primary-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: var(--cta-height);
+  padding: 0 5px 0 16px;
+  border: none;
+  border-radius: 7px;
+  background: #171717;
+  color: #fff;
+  cursor: pointer;
+  box-shadow:
+    0 1px 2px rgba(10, 10, 10, 0.2),
+    0 10px 28px -14px rgba(10, 10, 10, 0.45);
+  font-family: inherit;
+  text-decoration: none;
+}
+
+.veproc2 .primary-cta .label {
+  font-size: var(--primary-control-font-size);
+  font-weight: 450;
+  letter-spacing: -0.3px;
+  white-space: nowrap;
+}
+
+.veproc2 .primary-cta .arrow-box {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.16);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+.veproc2 .secondary-cta {
+  display: inline-flex;
+  align-items: center;
+  height: var(--cta-height);
+  padding: 0 18px;
+  border: 1px solid #e3e3e1;
+  border-radius: 7px;
+  background: #fff;
+  color: #0a0a0a;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(10, 10, 10, 0.06);
+  font-family: inherit;
+  font-size: var(--action-control-font-size);
+  font-weight: 450;
+  letter-spacing: -0.3px;
+  white-space: nowrap;
+  text-decoration: none;
+}
+
+/* Interactive motion, motion-safe users only. */
+.veproc2 a,
+.veproc2 button {
+  transition: filter 140ms ease, opacity 140ms ease;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .veproc2 a:hover,
+  .veproc2 button:hover {
+    filter: brightness(1.08);
+  }
+}
+
+.veproc2 a:focus-visible,
+.veproc2 button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+/* ------------------------------------------------------- entrance motion */
+
+@keyframes entrance-brand {
+  from {
+    opacity: 0;
+    transform: translateY(7px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes entrance-nav {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes entrance-action {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes entrance-line {
+  from {
+    transform: translate3d(0, 110%, 0) skewY(2deg);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@keyframes entrance-copy {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.995);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* The head script gates every hidden start state behind .motion-pending and
+   removes it on the last CTA's animationend (3500ms fallback). */
+@media (prefers-reduced-motion: no-preference) {
+  html.motion-pending .veproc2 .brand,
+  html.motion-pending .veproc2 .nav a,
+  html.motion-pending .veproc2 .menu-toggle,
+  html.motion-pending .veproc2 .hero-copy,
+  html.motion-pending .veproc2 .primary-cta,
+  html.motion-pending .veproc2 .secondary-cta {
+    opacity: 0;
+  }
+
+  html.motion-pending .veproc2 .line-reveal {
+    transform: translate3d(0, 110%, 0) skewY(2deg);
+  }
+
+  html.motion-pending .veproc2 .hero-copy {
+    transform: translateY(12px) scale(0.995);
+  }
+
+  html.motion-pending .veproc2 .primary-cta {
+    transform: translateY(10px) scale(0.99);
+  }
+
+  html.motion-pending .veproc2 .secondary-cta {
+    transform: translateY(10px) scale(0.99);
+  }
+
+  html.motion-pending .veproc2 .brand {
+    animation: entrance-brand 580ms cubic-bezier(0.16, 1, 0.3, 1) 60ms both;
+  }
+
+  html.motion-pending .veproc2 .nav a:nth-child(1) {
+    animation: entrance-nav 480ms cubic-bezier(0.16, 1, 0.3, 1) 130ms both;
+  }
+
+  html.motion-pending .veproc2 .nav a:nth-child(2) {
+    animation: entrance-nav 480ms cubic-bezier(0.16, 1, 0.3, 1) 175ms both;
+  }
+
+  html.motion-pending .veproc2 .nav a:nth-child(3) {
+    animation: entrance-nav 480ms cubic-bezier(0.16, 1, 0.3, 1) 220ms both;
+  }
+
+  html.motion-pending .veproc2 .menu-toggle {
+    animation: entrance-action 520ms cubic-bezier(0.16, 1, 0.3, 1) 140ms both;
+  }
+
+  html.motion-pending .veproc2 .line-one .line-reveal {
+    animation: entrance-line 800ms cubic-bezier(0.22, 1, 0.36, 1) 300ms both;
+  }
+
+  html.motion-pending .veproc2 .line-two .line-reveal {
+    animation: entrance-line 850ms cubic-bezier(0.22, 1, 0.36, 1) 440ms both;
+  }
+
+  html.motion-pending .veproc2 .hero-copy {
+    animation: entrance-copy 620ms cubic-bezier(0.16, 1, 0.3, 1) 740ms both;
+  }
+
+  html.motion-pending .veproc2 .primary-cta {
+    animation: entrance-action 560ms cubic-bezier(0.16, 1, 0.3, 1) 960ms both;
+  }
+
+  html.motion-pending .veproc2 .secondary-cta {
+    animation: entrance-action 560ms cubic-bezier(0.16, 1, 0.3, 1) 1010ms both;
+  }
+}
+
+/* --------------------------------------------------------- tablet header */
+
+@media (min-width: 620px) and (max-width: 790px),
+  (min-width: 620px) and (max-width: 1100px) and (orientation: portrait) {
+  .veproc2 .header {
+    align-items: center;
+  }
+
+  /* Nav and account controls collapse into the dark-glass dropdown. */
+  .veproc2 .header-actions {
+    position: absolute;
+    top: calc(100% + 10px);
+    right: 0;
+    width: min(324px, calc(100vw - 2 * var(--gutter-start)));
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    padding: 14px;
+    border: 1px solid #e8ebf2;
+    border-radius: 16px;
+    background: rgba(255, 255, 255, 0.94);
+    box-shadow:
+      0 18px 40px rgba(10, 10, 10, 0.14),
+      0 2px 6px rgba(10, 10, 10, 0.06);
+    backdrop-filter: blur(18px) saturate(140%);
+    -webkit-backdrop-filter: blur(18px) saturate(140%);
+    transform-origin: top right;
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(-8px) scale(0.985);
+    transition:
+      opacity 280ms ease,
+      transform 280ms cubic-bezier(0.16, 1, 0.3, 1),
+      visibility 0s 280ms;
+    z-index: 30;
+  }
+
+  .veproc2 .header.menu-open .header-actions {
+    opacity: 1;
+    visibility: visible;
+    transform: none;
+    transition:
+      opacity 280ms ease,
+      transform 280ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .veproc2 .nav {
+    margin-left: 0;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+  }
+
+  .veproc2 .nav a {
+    font-size: 17px;
+    padding: 9px 10px;
+    border-radius: 9px;
+    white-space: nowrap;
+  }
+
+  /* The Clerk island is the one div child; give it a divider and centre the
+     pair instead of leaving it hanging at the dropdown's left edge. */
+  .veproc2 .header-actions > div {
+    justify-content: center;
+    gap: 8px;
+    margin-top: 8px;
+    padding-top: 12px;
+    border-top: 1px solid rgba(10, 10, 10, 0.08);
+  }
+
+  .veproc2 .menu-toggle {
+    display: grid;
+    place-items: center;
+    margin-left: auto;
+    width: 46px;
+    height: 46px;
+    border: 1px solid #e8ebf2;
+    border-radius: 11px;
+    background: rgba(255, 255, 255, 0.72);
+    box-shadow: 0 2px 8px rgba(10, 10, 10, 0.08);
+    backdrop-filter: blur(14px) saturate(140%);
+    -webkit-backdrop-filter: blur(14px) saturate(140%);
+    cursor: pointer;
+  }
+
+  .veproc2 .menu-toggle .toggle-line {
+    transition: transform 260ms cubic-bezier(0.16, 1, 0.3, 1), opacity 200ms ease;
+    transform-origin: center;
+  }
+
+  .veproc2 .header.menu-open .menu-toggle .toggle-line-1 {
+    transform: translateY(3.5px) rotate(45deg);
+  }
+
+  .veproc2 .header.menu-open .menu-toggle .toggle-line-2 {
+    transform: translateY(-3.5px) rotate(-45deg);
+  }
+}
+
+/* ------------------------------------------------- stacked one-column flow */
+
+/* Phones and portrait tablets give up the corner-anchored composition: the
+   claim reads first, then the copy, then the two actions at equal width.
+   Keeping a pinned bottom-right element while the headline is nowrap drops
+   the second line underneath it at any width below ~1100px.
+
+   The screen becomes a growing flex column instead of a fixed one: on a short
+   portrait viewport the stacked content is taller than 100svh, and the
+   desktop `overflow: hidden` would clip the headline rather than scroll. */
+@media (max-width: 619px),
+  (min-width: 620px) and (max-width: 1100px) and (orientation: portrait) {
+  .veproc2 .screen {
+    height: auto;
+    min-height: 100svh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .veproc2 .hero {
+    position: static;
+    flex: 1 0 auto;
+    /* The headline is nowrap, so the column's min-content width is the full
+       un-scaled line. Without this the flex item refuses to shrink below it
+       and every sibling (the buttons) inherits a canvas wider than the
+       screen. The scaleX() only ever affects paint, never layout. */
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    padding: calc(var(--header-top) + 62px) var(--gutter-start)
+      calc(var(--hero-bottom) + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* Dissolve the desktop stack wrapper so its children become items of the
+     hero column and can be ordered. */
+  .veproc2 .hero-content {
+    display: contents;
+  }
+
+  .veproc2 .hero-title {
+    order: 1;
+    /* The desktop headline is nowrap and horizontally scaled to sit on one
+       line; a phone has no scale that both fits and stays readable, so the
+       claim is allowed to wrap and the paint-time scaleX goes away. */
+    white-space: normal;
+  }
+
+  .veproc2 .line {
+    overflow: visible;
+    transform: none;
+  }
+
+  .veproc2 .hero-copy {
+    order: 2;
+    width: 100%;
+    margin-top: var(--title-copy-gap);
+  }
+
+  .veproc2 .hero-copy br {
+    display: none;
+  }
+
+  /* Equal width by stacking: two half-width buttons cannot fit "Start your
+     free scan" plus its arrow inside a 390px gutter-to-gutter row. */
+  .veproc2 .cta-row {
+    order: 3;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    margin-top: clamp(16px, 3.4svh, 24px);
+  }
+
+  .veproc2 .cta-row > * {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .veproc2 .primary-cta {
+    padding: 0 6px 0 18px;
+  }
+}
+
+/* Portrait tablets share the stacked flow but need their own scale: the
+   desktop headline clamp is sized against viewport height, so a 768x1024
+   screen gets a 78px line that no longer fits gutter to gutter. */
+@media (min-width: 620px) and (max-width: 1100px) and (orientation: portrait) {
+  .veproc2 .screen {
+    --display-size: clamp(40px, 6.4vw, 66px);
+    --display-leading: clamp(48px, 7.4vw, 78px);
+    --copy-size: clamp(15px, 1.9vw, 19px);
+    --copy-leading: clamp(21px, 2.5vw, 26px);
+    --title-copy-gap: clamp(14px, 2.2vw, 22px);
+    --cta-height: clamp(42px, 5.6vw, 50px);
+    --primary-control-font-size: clamp(16px, 2vw, 19px);
+    --action-control-font-size: clamp(16px, 2vw, 19px);
+  }
+}
+
+/* --------------------------------------------------------- mobile layout */
+
+@media (max-width: 619px) {
+  .veproc2 .screen {
+    /* tighter hero stack, safe-area aware on notched devices */
+    --gutter-start: clamp(16px, 5.5vw, 28px);
+    --gutter-end: clamp(16px, 5.5vw, 28px);
+    --gutter-mobile: var(--gutter-start);
+    --hero-bottom: clamp(22px, 4.6svh, 40px);
+    --display-size: clamp(30px, 8.6vw, 50px);
+    --display-leading: clamp(38px, 9.8vw, 58px);
+    --copy-size: clamp(13px, 3.6vw, 16px);
+    --copy-leading: clamp(18px, 4.9vw, 21px);
+    --title-copy-gap: clamp(12px, 3vw, 18px);
+    --copy-cta-gap: clamp(18px, 4.6vw, 26px);
+    --cta-height: clamp(38px, 10.6vw, 44px);
+    --primary-control-font-size: clamp(15px, 4vw, 18px);
+    --action-control-font-size: clamp(15px, 4vw, 18px);
+  }
+
+  .veproc2 .header {
+    inset: calc(var(--header-top) + env(safe-area-inset-top, 0px)) var(--gutter-mobile) auto;
+  }
+
+  .veproc2 .hero-title {
+    letter-spacing: -1.2px;
+  }
+
+  .veproc2 .menu-toggle {
+    display: grid;
+    place-items: center;
+    margin-left: auto;
+    width: 46px;
+    height: 46px;
+    border: 1px solid #e8ebf2;
+    border-radius: 11px;
+    background: rgba(255, 255, 255, 0.72);
+    box-shadow: 0 2px 8px rgba(10, 10, 10, 0.08);
+    backdrop-filter: blur(14px) saturate(140%);
+    -webkit-backdrop-filter: blur(14px) saturate(140%);
+    cursor: pointer;
+  }
+
+  .veproc2 .header-actions {
+    position: absolute;
+    top: calc(100% + 10px);
+    right: 0;
+    width: min(340px, calc(100vw - 2 * var(--gutter-mobile) + 24px));
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    padding: 14px;
+    border: 1px solid #e8ebf2;
+    border-radius: 16px;
+    background: rgba(255, 255, 255, 0.94);
+    box-shadow:
+      0 18px 40px rgba(10, 10, 10, 0.14),
+      0 2px 6px rgba(10, 10, 10, 0.06);
+    backdrop-filter: blur(18px) saturate(140%);
+    -webkit-backdrop-filter: blur(18px) saturate(140%);
+    transform-origin: top right;
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(-8px) scale(0.985);
+    transition:
+      opacity 280ms ease,
+      transform 280ms cubic-bezier(0.16, 1, 0.3, 1),
+      visibility 0s 280ms;
+    z-index: 30;
+  }
+
+  .veproc2 .header.menu-open .header-actions {
+    opacity: 1;
+    visibility: visible;
+    transform: none;
+    transition:
+      opacity 280ms ease,
+      transform 280ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .veproc2 .nav {
+    margin-left: 0;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+  }
+
+  .veproc2 .nav a {
+    font-size: 17px;
+    padding: 10px 10px;
+    border-radius: 9px;
+    white-space: nowrap;
+  }
+
+  .veproc2 .header-actions > div {
+    justify-content: center;
+    gap: 8px;
+    margin-top: 8px;
+    padding-top: 12px;
+    border-top: 1px solid rgba(10, 10, 10, 0.08);
+  }
+
+  .veproc2 .menu-toggle .toggle-line {
+    transition: transform 260ms cubic-bezier(0.16, 1, 0.3, 1), opacity 200ms ease;
+    transform-origin: center;
+  }
+
+  .veproc2 .header.menu-open .menu-toggle .toggle-line-1 {
+    transform: translateY(3.5px) rotate(45deg);
+  }
+
+  .veproc2 .header.menu-open .menu-toggle .toggle-line-2 {
+    transform: translateY(-3.5px) rotate(-45deg);
+  }
+}
+
+/* Very short desktop viewports: pull the stack and the card in so nothing
+   clips, without changing the composition. */
+@media (min-width: 620px) and (max-height: 560px) {
+  .veproc2 .screen {
+    --hero-bottom: clamp(20px, 3.2vh, 34px);
+    --display-size: clamp(44px, 9.6vh, 66px);
+    --display-leading: clamp(54px, 11.6vh, 80px);
+    --title-copy-gap: clamp(10px, 1.8vh, 18px);
+    --copy-cta-gap: clamp(16px, 2.6vh, 26px);
+  }
+}
+
+/* Landscape phones: the claim shrinks so it still clears the video's room. */
+@media (max-width: 945px) and (max-height: 480px) and (orientation: landscape) {
+  .veproc2 .screen {
+    --display-size: clamp(28px, 7.4vw, 44px);
+    --display-leading: clamp(34px, 8.8vw, 52px);
+    --hero-bottom: clamp(14px, 4.2vh, 26px);
+  }
+}
