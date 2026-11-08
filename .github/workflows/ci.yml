@@ -52,3 +52,22 @@ jobs:
       # the runner cannot reach (the default is 127.0.0.1) and an API key, and
       # without both it silently skips — a green step that proves nothing. Run
       # it where the gateway lives instead: `AI_LIVE=1 npm run verify:ai`.
+
+  # Post-deploy smoke: after a merge to main deploys, hit the routes a visitor
+  # actually uses and fail the run if any of them is short of healthy. This is
+  # the tripwire, not the safety net — it has no Vercel token, so it cannot
+  # roll back; it goes red so someone runs `npm run deploy:prod` (which rolls
+  # back on failure) or `vercel rollback` locally. Skipped until the
+  # PROD_URL repo variable is set (Settings → Secrets and variables →
+  # Actions → Variables).
+  smoke-prod:
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PROD_URL != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Smoke production
+        run: node scripts/smoke-prod.mjs "${{ vars.PROD_URL }}"
