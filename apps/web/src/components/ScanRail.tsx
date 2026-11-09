@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import DashboardCta from "./DashboardCta";
 import Icon from "./Icon";
+import ScanDisclaimer from "./ScanDisclaimer";
 import type { ScanGraphState } from "@/lib/scan-graph";
 
 /**
@@ -181,6 +182,10 @@ export default function ScanRail({
           {failed ? "failed" : done ? "all done" : "live"}
         </span>
       </header>
+
+      {/* The caveat rides with the run: live, it explains what the map is
+          drawing; after, it stands next to the findings it applies to. */}
+      <ScanDisclaimer />
 
       <div className={`scan-bento${done ? " scan-bento-done" : ""}`}>
         <section className="scan-card scan-progress" aria-label="Scan progress">
