@@ -1,6 +1,6 @@
-# Vulnix — Design System (MASTER)
+# RepoRadar — Design System (MASTER)
 
-Source of truth for the Vulnix UI. Read this before building or restyling a page.
+Source of truth for the RepoRadar UI. Read this before building or restyling a page.
 
 ## Direction
 

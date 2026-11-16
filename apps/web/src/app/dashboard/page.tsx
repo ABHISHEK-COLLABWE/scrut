@@ -5,7 +5,7 @@ import { getDashboardContext, getOwnerId } from "@/lib/auth";
 import DashboardView from "./DashboardView";
 
 export const metadata: Metadata = {
-  title: "Dashboard — Vulnix",
+  title: "Dashboard — RepoRadar",
   robots: { index: false, follow: false },
 };
 

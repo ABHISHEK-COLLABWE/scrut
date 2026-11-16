@@ -14,7 +14,7 @@
 - Port 3000 belongs to the user's dev server — `npx convex dev` must be verified to not bind it; if the local backend binds 3000, stop and re-scope.
 - Production env/destructive ops (Supabase deletion, Vercel env changes, Convex prod deploy) require an explicit user pick.
 - Env-embedding changes need a deploy-carrier commit (Vercel auto-cancels "don't affect project" commits).
-- `db:harden` remains Supabase-side only while Supabase is still active; after cutover it is retired.
+- `db:reporadar` remains Supabase-side only while Supabase is still active; after cutover it is retired.
 - Measured baseline to preserve (from live-prod audit): e2e scan 172.3s (45.5s upload + 126.8s pipeline), SSE tick 1200ms, cumulative `writeMs` telemetry, ≤3.5 MiB chunk rows, 500 MB ceiling, MAX_SEQ ≈ 143.
 - **No secrets in code/logs**; Convex deploy keys go to Vercel/Vault envs only.
 

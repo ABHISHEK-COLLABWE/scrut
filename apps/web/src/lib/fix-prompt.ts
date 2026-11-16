@@ -10,7 +10,7 @@
  * These builders are pure and deterministic. No model call, no quota, no
  * network: the same finding always produces the same prompt, which is also
  * what makes it snapshot-testable. The AI that executes it is the user's
- * own (Cursor, Lovable, v0, Claude) — Vulnix's job is the brief.
+ * own (Cursor, Lovable, v0, Claude) — RepoRadar's job is the brief.
  */
 
 export interface FixPromptFinding {

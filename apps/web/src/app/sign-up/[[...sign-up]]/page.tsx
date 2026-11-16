@@ -6,7 +6,7 @@ import { ClerkReady } from "@/components/ClerkAvailability";
 
 // Account creation is a flow, not a landing page.
 export const metadata: Metadata = {
-  title: "Create an account — Vulnix",
+  title: "Create an account — RepoRadar",
   robots: { index: false, follow: false },
 };
 
@@ -20,7 +20,7 @@ export default function SignUpPage() {
     <div className="flex min-h-screen flex-col items-center justify-center gap-8 px-6">
       <div className="flex items-center gap-2.5 text-[#0A0A0A]">
         <BrandMark size={20} />
-        <span className="font-display text-[15px] font-semibold tracking-[0.18em]">VULNIX</span>
+        <span className="font-display text-[15px] font-semibold tracking-[0.18em]">REPORADAR</span>
       </div>
       <ClerkReady>
         <Suspense>

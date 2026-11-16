@@ -45,7 +45,7 @@ export const metadata: Metadata = {
   // Absolute origin for canonicals and OG images on every route; page-level
   // metadata only supplies the path.
   metadataBase: new URL(SITE_URL),
-  // Pages already carry the "— Vulnix" suffix, so the template is a pass-through.
+  // Pages already carry the "— RepoRadar" suffix, so the template is a pass-through.
   title: {
     default: SITE_TITLE,
     template: "%s",

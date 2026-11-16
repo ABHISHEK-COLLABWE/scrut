@@ -2,7 +2,7 @@
   "name": "vibesec",
   "version": "0.1.0",
   "private": true,
-  "description": "Vulnix — AI security review for vibe-coded apps",
+  "description": "RepoRadar — AI security review for vibe-coded apps",
   "workspaces": [
     "apps/*",
     "packages/*"

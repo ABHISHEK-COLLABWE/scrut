@@ -12,7 +12,7 @@ import GraphPreview from "./GraphPreview";
  * page that gets screenshotted.
  */
 export const metadata: Metadata = {
-  title: "Vulnix — scan graph preview",
+  title: "RepoRadar — scan graph preview",
   robots: { index: false, follow: false },
 };
 

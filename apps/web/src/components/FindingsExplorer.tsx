@@ -159,7 +159,7 @@ export default function FindingsExplorer({
       if (w) {
         w.document.body.style.cssText =
           "font:13px/1.6 ui-monospace,monospace;padding:24px;white-space:pre-wrap";
-        w.document.title = "Vulnix fix prompt";
+        w.document.title = "RepoRadar fix prompt";
         w.document.body.textContent = text;
       }
     }

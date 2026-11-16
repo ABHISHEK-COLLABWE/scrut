@@ -1,4 +1,4 @@
-// INTENTIONALLY VULNERABLE — Vulnix test fixture. Never deploy.
+// INTENTIONALLY VULNERABLE — RepoRadar test fixture. Never deploy.
 const mysql = require("mysql");
 const config = require("./config");
 
