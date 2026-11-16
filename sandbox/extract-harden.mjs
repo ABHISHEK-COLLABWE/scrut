@@ -1,5 +1,5 @@
 /**
- * RepoRadared zip extraction for the sandbox worker.
+ * Hardened zip extraction for the sandbox worker.
  *
  * Mirrors the production extractor's guarantees (apps/web/src/lib/pipeline/extract.ts):
  * zip-slip rejection, entry-count and size bombs, no symlinks. Kept as a tiny
