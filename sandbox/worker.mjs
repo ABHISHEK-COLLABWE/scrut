@@ -55,7 +55,7 @@ async function extractZip(zipPath, destDir) {
   // Same hardening as the production extractor (apps/web/src/lib/pipeline/extract.ts):
   // zip-slip, bombs, and symlinks are rejected. Reimplemented here as a small
   // yauzl wrapper to keep the image dependency-free.
-  const { extractZip: hardened } = await import("./extract-reporadar.mjs");
+  const { extractZip: hardened } = await import("./extract-harden.mjs");
   return hardened(zipPath, destDir);
 }
 
