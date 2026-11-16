@@ -2,7 +2,7 @@
   "name": "vibesec",
   "version": "0.1.0",
   "private": true,
-  "description": "Secura — AI security review for vibe-coded apps",
+  "description": "Vulnix — AI security review for vibe-coded apps",
   "workspaces": [
     "apps/*",
     "packages/*"
