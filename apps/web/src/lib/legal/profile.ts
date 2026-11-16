@@ -6,18 +6,18 @@
  * changing them here changes the whole legal section in one edit.
  */
 export const LEGAL_PROFILE = {
-  product: "Secura",
-  entity: "Secura",
+  product: "Vulnix",
+  entity: "Vulnix",
   /** Short descriptor used in the first sentence of most documents. */
-  entityKind: "the operator of Secura",
+  entityKind: "the operator of Vulnix",
   address: "the address we provide on request through the contact below",
   jurisdiction: "India",
   governingLaw: "the laws of India",
   courts: "the courts of India",
-  privacyEmail: "privacy@secura.app",
-  supportEmail: "support@secura.app",
-  securityEmail: "security@secura.app",
-  legalEmail: "legal@secura.app",
+  privacyEmail: "privacy@vulnix.app",
+  supportEmail: "support@vulnix.app",
+  securityEmail: "security@vulnix.app",
+  legalEmail: "legal@vulnix.app",
   updated: "28 October 2026",
 } as const;
 

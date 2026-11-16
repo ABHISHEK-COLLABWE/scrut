@@ -404,7 +404,7 @@ body {
 .cursor-blink { animation: blink 1.1s steps(1) infinite; }
 @keyframes blink { 50% { opacity: 0; } }
 
-/* Secura's launcher bot hovers: a small idle float, up then settle down. */
+/* Vulnix's launcher bot hovers: a small idle float, up then settle down. */
 @keyframes bot-float {
   0%, 100% { transform: translateY(0); }
   50% { transform: translateY(-7px); }
@@ -2007,7 +2007,7 @@ body {
 }
 
 /* ------------------------------------------------------------------ */
-/* Secura widget — the guide bot's thinking dots. The thoughtful pose  */
+/* Vulnix widget — the guide bot's thinking dots. The thoughtful pose  */
 /* already says "at work"; these three beads echo it, rising and       */
 /* settling in a staggered wave so "Thinking" reads as alive.          */
 /* Compositor-only (transform + opacity); reduced-motion readers get   */

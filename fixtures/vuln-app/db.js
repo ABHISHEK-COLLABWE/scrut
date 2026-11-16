@@ -1,4 +1,4 @@
-// INTENTIONALLY VULNERABLE — Secura test fixture. Never deploy.
+// INTENTIONALLY VULNERABLE — Vulnix test fixture. Never deploy.
 const mysql = require("mysql");
 const config = require("./config");
 

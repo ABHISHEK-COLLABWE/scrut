@@ -4,11 +4,11 @@ import Image from "next/image";
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 
 /**
- * The Secura widget: the app-guide bot aboard every page ("Ask Secura").
+ * The Vulnix widget: the app-guide bot aboard every page ("Ask Vulnix").
  *
  * The bot has two still poses, swapped by state:
  *   rest     — resting/smiling pose: sit at the lower corner as the launcher,
- *              and greet inside the panel ("Hi! I'm Secura…")
+ *              and greet inside the panel ("Hi! I'm Vulnix…")
  *   thinking — chin-on-hand pose while an answer is being prepared
  * (voice capture and speak-back are unchanged; see notes below.)
  *
@@ -34,7 +34,7 @@ interface GuideTurn {
 const MAX_HISTORY = 8;
 const SPEAK_PREF_KEY = "securo-guide-speak";
 
-/** Secura's two poses (see comment at the top of this file) — 2.7 KB each in WebP. */
+/** Vulnix's two poses (see comment at the top of this file) — 2.7 KB each in WebP. */
 const BOT_REST = "/bot/secura-rest.webp";
 const BOT_THINKING = "/bot/secura-thinking.webp";
 
@@ -272,7 +272,7 @@ export default function GuideChat() {
 
   /**
    * ChatGPT-feel: the full answer arrives in one body, and the widget plays
-   * it back token by token so Secura reads as composing out loud. The link
+   * it back token by token so Vulnix reads as composing out loud. The link
    * chips land only once the words are all out. Reduced-motion users get
    * the whole reply at once — the thinking pose and dots already did the
    * "waiting" work.
@@ -537,8 +537,8 @@ export default function GuideChat() {
             }
             setOpen(true);
           }}
-          aria-label="Ask Secura — open the guide chat"
-          title="Ask Secura — drag me anywhere"
+          aria-label="Ask Vulnix — open the guide chat"
+          title="Ask Vulnix — drag me anywhere"
           className="block rounded-full transition duration-200 hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900 focus-visible:ring-offset-2"
         >
           <Image
@@ -550,7 +550,7 @@ export default function GuideChat() {
             draggable={false}
             className="bot-float h-[88px] w-[88px] drop-shadow-[0_10px_22px_rgba(0,0,0,0.16)]"
           />
-          <span className="sr-only">Ask Secura</span>
+          <span className="sr-only">Ask Vulnix</span>
         </button>
       </div>
     );
@@ -560,7 +560,7 @@ export default function GuideChat() {
     <div
       className="fixed right-4 bottom-4 z-50 flex w-[min(92vw,24rem)] flex-col overflow-hidden rounded-2xl border border-neutral-200 bg-white/95 shadow-2xl backdrop-blur sm:right-6 sm:bottom-6"
       role="dialog"
-      aria-label="Ask Secura guide chat"
+      aria-label="Ask Vulnix guide chat"
       data-role="guide-chat-open"
     >
       <div className="flex items-center justify-between border-b border-neutral-200 bg-neutral-900 px-4 py-3 text-white">
@@ -573,7 +573,7 @@ export default function GuideChat() {
             unoptimized
             className="h-6 w-6"
           />
-          Ask Secura
+          Ask Vulnix
         </div>
         <div className="flex items-center gap-1.5">
           <button
@@ -607,14 +607,14 @@ export default function GuideChat() {
           <div className="flex items-start gap-3 py-1">
             <Image
               src={BOT_REST}
-              alt="Secura, the guide bot, smiling at rest"
+              alt="Vulnix, the guide bot, smiling at rest"
               width={96}
               height={96}
               unoptimized
               className="h-24 w-24 shrink-0"
             />
             <div className="rounded-2xl rounded-tl-sm border border-neutral-200 bg-white px-3 py-2 text-sm leading-relaxed text-neutral-700 shadow-sm">
-              <p className="font-medium text-neutral-900">Hey, I&apos;m Secura. What&apos;s up?</p>
+              <p className="font-medium text-neutral-900">Hey, I&apos;m Vulnix. What&apos;s up?</p>
               <p className="mt-1">
                 Ask me what this app does, where the demo lives, how a scan works, or what a plan
                 gets you. Hold <span aria-hidden="true">🎙</span> and just talk if typing&apos;s a hassle.
@@ -653,7 +653,7 @@ export default function GuideChat() {
           <div className="flex items-center gap-2">
             <Image
               src={BOT_THINKING}
-              alt="Secura thinking"
+              alt="Vulnix thinking"
               width={44}
               height={44}
               unoptimized

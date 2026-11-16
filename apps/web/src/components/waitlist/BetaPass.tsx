@@ -35,7 +35,7 @@ export default function BetaPass({
               <span className="flex items-center gap-2 text-white">
                 <BrandMark size={17} />
                 <span className="font-display text-[12px] font-semibold tracking-[0.2em]">
-                  SECURA
+                  VULNIX
                 </span>
               </span>
               <span className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-white/35">
@@ -69,7 +69,7 @@ export default function BetaPass({
 
             <div className="mt-8 flex items-center justify-between border-t border-dashed border-white/15 pt-4 font-mono text-[9.5px] uppercase tracking-[0.16em] text-white/35">
               <span>{joined ? "Invite reserved" : "No card"}</span>
-              <span>Secura 2026</span>
+              <span>Vulnix 2026</span>
             </div>
           </div>
 
@@ -95,7 +95,7 @@ export default function BetaPass({
                 {number}
               </span>
               <span className="font-mono text-[9.5px] uppercase tracking-[0.22em] text-white/40 [writing-mode:vertical-rl]">
-                Secura 2026
+                Vulnix 2026
               </span>
             </div>
           </div>

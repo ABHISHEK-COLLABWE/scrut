@@ -79,23 +79,15 @@ export default function LandingHero() {
   };
 
   return (
-    <div className="veproc2 viewport">
+    <div className="veproc2 viewport hero-dark">
       <section className="screen" id="screen" data-veproc2-hero>
-        {/* The key lives in the file, not in the browser: each frame's own
-            luminance was baked into its alpha channel, so the black room is
-            genuinely transparent and the white page shows through it.
-            `filter: url(#…)` on a <video> is dropped by GPU-accelerated
-            Chrome, which is why the SVG-filter version rendered white in a
-            software capture and black on a real machine. */}
+        {/* The frame as shot, black room included. The luminance-keyed
+            `/hero-keyed.webm` is the same footage with its room transparent
+            for the white ground; the dark hero carries the alpha-free version
+            so the flower's rays travel over near-black. */}
         <video className="background" autoPlay muted loop playsInline disablePictureInPicture aria-hidden="true">
-          <source src="/hero-keyed.webm?v=2" type="video/webm" />
+          <source src="/hero-dark.webm" type="video/webm" />
         </video>
-
-        {/* The veil: the hero's ground is flat white, so a white vignette
-            painted over the frame erases the ambient rays that survive the
-            key. It is an ellipse centred on the bloom, transparent inside
-            and solid white outside. */}
-        <div className="rays-veil" aria-hidden="true" />
 
         {/* The page's column rules continue through the hero. They are the
             same `.lf-vert-lines` box the sections below use, so the two sets
@@ -109,9 +101,9 @@ export default function LandingHero() {
         <header ref={headerRef} className={menuOpen ? "header menu-open" : "header"}>
           {/* The shipped navbar's arrangement: mark + wordmark pressing the
               left edge, the links pushed to the right, account controls last. */}
-          <a href="#screen" className="brand" aria-label="Secura home">
+          <a href="#screen" className="brand" aria-label="Vulnix home">
             <BrandMark size={22} />
-            <span className="wordmark">SECURA</span>
+            <span className="wordmark">VULNIX</span>
           </a>
 
           <div ref={headerActionsRef} id="tablet-navigation" className="header-actions" inert={narrow && !menuOpen}>
@@ -148,7 +140,7 @@ export default function LandingHero() {
               </span>
             </h1>
             <p className="hero-copy">
-              Point Secura at your repo and a panel of AI agents — scanners, a
+              Point Vulnix at your repo and a panel of AI agents — scanners, a
               red team, a blue team and a judge — returns a prioritized report
               with a fix for every finding. In minutes, not sprints.
             </p>

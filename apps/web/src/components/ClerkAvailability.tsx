@@ -60,7 +60,7 @@ export function ClerkUnavailableCard() {
     <div className="panel w-full max-w-[380px] p-6">
       <p className="kicker">Connection</p>
       <h1 className="mt-2 font-display text-[19px] font-semibold tracking-[-0.02em] text-[#0A0A0A]">
-        Secura couldn&apos;t reach sign-in
+        Vulnix couldn&apos;t reach sign-in
       </h1>
       <p className="mt-2 text-[14px] leading-relaxed text-[#52525B]">
         Your connection dropped while the sign-in service was loading. Nothing

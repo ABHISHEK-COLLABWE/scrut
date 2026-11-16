@@ -10,7 +10,7 @@ export default function ScanDisclaimer({
   return (
     <p className={`text-[11.5px] leading-relaxed text-[#6B6B66] ${className}`}>
       <span className="font-semibold text-[#3F3F46]">AI can be wrong.</span>{" "}
-      Secura&apos;s scans pair automated checks with AI analysis, so a finding
+      Vulnix&apos;s scans pair automated checks with AI analysis, so a finding
       is a lead, not proof — and no scan catches everything. Verify anything
       critical before you act.{" "}
       <Link

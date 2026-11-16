@@ -2,7 +2,7 @@
   "name": "vibesec",
   "version": "0.1.0",
   "private": true,
-  "description": "Secura — AI security review for vibe-coded apps",
+  "description": "Vulnix — AI security review for vibe-coded apps",
   "workspaces": [
     "apps/*",
     "packages/*"
@@ -32,7 +32,7 @@
     "deepmerge-ts": "^8.0.2"
   },
   "dependencies": {
-    "convex": "^1.49.0",
+    "convex": "^1.50.0",
     "dotenv": "^18.0.3"
   }
 }

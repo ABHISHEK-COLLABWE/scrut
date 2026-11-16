@@ -12,14 +12,14 @@ import {
  *
  * Search engines and answer engines both need absolute URLs, one stable
  * description of the product, and pages that reference the same entities
- * instead of re-declaring them. The graph describes Secura once here; every
+ * instead of re-declaring them. The graph describes Vulnix once here; every
  * crawlable page contributes its own WebPage and Breadcrumb and points back
  * at the same Organization / WebSite / SoftwareApplication nodes.
  */
 
 export const SITE_URL = "https://securoapp.vercel.app";
-export const SITE_NAME = "Secura";
-export const SITE_TITLE = "Secura — security review for vibe-coded apps";
+export const SITE_NAME = "Vulnix";
+export const SITE_TITLE = "Vulnix — security review for vibe-coded apps";
 export const SITE_DESCRIPTION =
   "Upload your AI-built project. Deterministic scanners and an AI red team find what the code generator left open — evidence and a fix for every finding.";
 export const GITHUB_URL =
@@ -44,7 +44,7 @@ export const OG_IMAGE = {
   type: "image/jpeg",
   width: 1200,
   height: 630,
-  alt: "Secura — security review built for the way you vibe-code",
+  alt: "Vulnix — security review built for the way you vibe-code",
 };
 
 /**
