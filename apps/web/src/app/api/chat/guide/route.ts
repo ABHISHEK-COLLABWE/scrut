@@ -17,7 +17,7 @@ export const runtime = "nodejs";
 export const maxDuration = 60;
 
 /**
- * The Ask Secura endpoint: one route, two shapes.
+ * The Ask Vulnix endpoint: one route, two shapes.
  *
  *   JSON      {message, history?, speak?}  -> typed question
  *   multipart (field `audio`, `speak`?)    -> mic clip: Gnani STT -> answer
@@ -136,7 +136,7 @@ export async function POST(req: Request) {
   }
   const parsed = ChatBodySchema.safeParse(raw);
   if (!parsed.success) {
-    return NextResponse.json({ error: "Ask me something about Secura." }, { status: 400 });
+    return NextResponse.json({ error: "Ask me something about Vulnix." }, { status: 400 });
   }
   return serveTurn(parsed.data.message, parsed.data.history ?? [], parsed.data.speak ?? false);
 }

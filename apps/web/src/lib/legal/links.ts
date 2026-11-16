@@ -18,7 +18,7 @@ export const LEGAL_LINKS: (LegalMeta & { slug: LegalSlug })[] = [
     number: 2,
     slug: "terms",
     title: "Terms of Service",
-    short: "The agreement for using Secura, including liability and dispute terms.",
+    short: "The agreement for using Vulnix, including liability and dispute terms.",
     tier: "Essential",
   },
   {
@@ -46,7 +46,7 @@ export const LEGAL_LINKS: (LegalMeta & { slug: LegalSlug })[] = [
     number: 6,
     slug: "cookies",
     title: "Cookie Policy",
-    short: "The cookies Secura sets, what they do, and how to control them.",
+    short: "The cookies Vulnix sets, what they do, and how to control them.",
     tier: "High",
   },
   {
@@ -81,7 +81,7 @@ export const LEGAL_LINKS: (LegalMeta & { slug: LegalSlug })[] = [
     number: 11,
     slug: "security-disclosure",
     title: "Security Disclosure Policy",
-    short: "How to report a vulnerability in Secura, and the testing boundaries.",
+    short: "How to report a vulnerability in Vulnix, and the testing boundaries.",
     tier: "High",
   },
   {
@@ -109,7 +109,7 @@ export const LEGAL_LINKS: (LegalMeta & { slug: LegalSlug })[] = [
     number: 15,
     slug: "subprocessors",
     title: "Subprocessor List",
-    short: "The vendors that host, authenticate, bill and analyse for Secura.",
+    short: "The vendors that host, authenticate, bill and analyse for Vulnix.",
     tier: "Conditional",
   },
   {

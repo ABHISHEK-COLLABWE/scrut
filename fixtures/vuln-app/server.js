@@ -1,4 +1,4 @@
-// INTENTIONALLY VULNERABLE — Secura test fixture. Never deploy.
+// INTENTIONALLY VULNERABLE — Vulnix test fixture. Never deploy.
 const express = require("express");
 const mysql = require("mysql");
 const jwt = require("jsonwebtoken");

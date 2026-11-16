@@ -1,4 +1,4 @@
-// INTENTIONALLY VULNERABLE — Secura test fixture. Never deploy.
+// INTENTIONALLY VULNERABLE — Vulnix test fixture. Never deploy.
 const express = require("express");
 const router = express.Router();
 const db = require("../db");

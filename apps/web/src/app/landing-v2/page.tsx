@@ -26,9 +26,9 @@ import LandingBody from "@/components/landing/LandingBody";
 const MOTION_BOOTSTRAP = `try{(function(){if(window.matchMedia("(prefers-reduced-motion: reduce)").matches)return;var d=document.documentElement;d.classList.add("motion-pending");window.__veprocMotionFallback=setTimeout(function(){d.classList.remove("motion-pending")},3500)})()}catch(e){}`;
 
 export const metadata: Metadata = {
-  title: "Security review built for the way you vibe-code · Secura",
+  title: "Security review built for the way you vibe-code · Vulnix",
   description:
-    "Point Secura at your repo and a panel of AI agents returns a prioritized security report with a fix for every finding.",
+    "Point Vulnix at your repo and a panel of AI agents returns a prioritized security report with a fix for every finding.",
   robots: {
     index: false,
     follow: false,

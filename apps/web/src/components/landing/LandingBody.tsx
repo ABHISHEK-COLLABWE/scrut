@@ -217,13 +217,13 @@ export default function LandingBody({
                   <div className="lf-stage">
                     <div className="lf-shot-back" aria-hidden="true">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src="/dashboard-live.webp?v=light3" alt="" />
+                      <img src="/dashboard-live.webp?v=light5" alt="" />
                     </div>
                     <div className="lf-shot-front">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
-                        src="/dashboard-live.webp?v=light3"
-                        alt="Secura dashboard with live scan"
+                        src="/dashboard-live.webp?v=light5"
+                        alt="Vulnix dashboard with live scan"
                       />
                     </div>
                     <div className="lf-stage-blur" aria-hidden="true" />
@@ -251,8 +251,8 @@ export default function LandingBody({
                 <div className="relative">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
-                    src="/dashboard-live.webp?v=light3"
-                    alt="The Secura dashboard: recent scans, their findings and the report for each one"
+                    src="/dashboard-live.webp?v=light5"
+                    alt="The Vulnix dashboard: recent scans, their findings and the report for each one"
                     className="block aspect-[16/10] w-full object-cover object-top"
                   />
                   <div
@@ -304,7 +304,7 @@ export default function LandingBody({
                       playsInline
                       preload="auto"
                       poster="/scan-demo-poster.jpg?v=4"
-                      aria-label="A Secura scan, from the zip drop to the finished report"
+                      aria-label="A Vulnix scan, from the zip drop to the finished report"
                     >
                       <source src="/scan-demo.mp4?v=4" type="video/mp4" />
                     </video>
@@ -445,7 +445,7 @@ export default function LandingBody({
         <div className="lf-footer-lines" aria-hidden="true" />
         <div className="relative mx-auto grid max-w-6xl gap-12 md:grid-cols-[1.5fr_1fr_1fr_1fr]">
           <div>
-            <Link href="/" className="flex items-center gap-2.5 text-[#0A0A0A]" aria-label="Secura home">
+            <Link href="/" className="flex items-center gap-2.5 text-[#0A0A0A]" aria-label="Vulnix home">
               <svg viewBox="0 0 44 44" width={20} height={20} aria-hidden="true">
                 <path
                   d="M37.84 19.77A16 16 0 1 1 36.73 28.25"
@@ -456,7 +456,7 @@ export default function LandingBody({
                 />
                 <path d="M22 10v24" stroke="currentColor" strokeWidth="6.5" strokeLinecap="round" />
               </svg>
-              <span className="font-display text-[15px] font-bold tracking-[0.14em]">SECURA</span>
+              <span className="font-display text-[15px] font-bold tracking-[0.14em]">VULNIX</span>
             </Link>
             <p className="mt-4 max-w-[32ch] text-[14px] leading-relaxed text-[#6B7280]">
               Security review for apps built by AI — scanners, red team, blue
@@ -492,7 +492,7 @@ export default function LandingBody({
         </div>
 
         <div className="relative mx-auto mt-12 flex max-w-6xl flex-wrap items-center justify-between gap-4 border-t border-[#E5E5E5] pt-6">
-          <span className="text-[13px] text-[#71717A]">© 2026 Secura. Built for the vibe-coding era.</span>
+          <span className="text-[13px] text-[#71717A]">© 2026 Vulnix. Built for the vibe-coding era.</span>
           <Link href="/legal" className="text-[13px] text-[#71717A] underline underline-offset-2 transition-colors hover:text-[#0A0A0A]">
             All legal documents
           </Link>

@@ -18,9 +18,9 @@ const base = (process.argv[2] || process.env.SMOKE_BASE_URL || "https://securoap
 const TIMEOUT_MS = 15_000;
 
 const CHECKS = [
-  { name: "landing", path: "/", titleIncludes: "Secura" },
+  { name: "landing", path: "/", titleIncludes: "Vulnix" },
   { name: "demo report", path: "/scan/demo", titleIncludes: "Live scan report" },
-  { name: "waitlist", path: "/waitlist", titleIncludes: "Secura founding beta" },
+  { name: "waitlist", path: "/waitlist", titleIncludes: "Vulnix founding beta" },
 ];
 
 function findUrlStrings(value, found = []) {

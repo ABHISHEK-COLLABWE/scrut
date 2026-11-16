@@ -1,4 +1,4 @@
-# Secura
+# Vulnix
 
 Security review for vibe-coded apps. Paste a project folder (or drop a zip) and a
 real pipeline scans it: deterministic scanners plus an AI red/blue/judge analyst

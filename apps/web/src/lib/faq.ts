@@ -6,7 +6,7 @@
  */
 export const FAQ_ITEMS = [
   {
-    q: "What does Secura actually check?",
+    q: "What does Vulnix actually check?",
     a: "Every scan runs deterministic scanners — secrets (gitleaks), static analysis (ESLint security rules, Semgrep), and dependency audit (npm audit) — then an AI red team probes the running app while a blue team tries to refute each finding and a judge merges what survived. Over 220 checks in one pass.",
   },
   {
@@ -15,7 +15,7 @@ export const FAQ_ITEMS = [
   },
   {
     q: "How is this different from a linter or GitHub Advanced Security?",
-    a: "Linters pattern-match source; Secura attacks the app. The red team stages real exploits against your running routes, the blue team kills false positives, and the judge keeps only findings with a working exploit path — so what you get is evidence, not noise.",
+    a: "Linters pattern-match source; Vulnix attacks the app. The red team stages real exploits against your running routes, the blue team kills false positives, and the judge keeps only findings with a working exploit path — so what you get is evidence, not noise.",
   },
   {
     q: "What do I get in the free plan?",

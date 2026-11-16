@@ -114,7 +114,7 @@ export interface ModelListing {
  * accuracy win available here.
  */
 /**
- * The app-guide chatbot ("Ask Secura") is a fifth role. Its pin lives in the
+ * The app-guide chatbot ("Ask Vulnix") is a fifth role. Its pin lives in the
  * same per-role family as the analyst's (`AI_MODEL_GUIDE`), so an operator
  * pinning the guide's model writes one env var and gets exactly that model —
  * the same precedence shape recon/rt/bt/judge all have.

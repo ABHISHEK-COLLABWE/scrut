@@ -37,7 +37,7 @@ export default function WaitlistHero({ next }: { next: number }) {
 
           <Reveal delay={140}>
             <p className="mt-5 max-w-[500px] text-[16px] leading-relaxed text-[#6B7280]">
-              Secura attacks the app you just built and returns the leaked keys,
+              Vulnix attacks the app you just built and returns the leaked keys,
               auth holes and injection bugs an attacker would find first — each
               with a fix.
             </p>

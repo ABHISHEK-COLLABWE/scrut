@@ -10,10 +10,10 @@ export default function SiteFooter({ minimal = false }: { minimal?: boolean }) {
       <div className="mx-auto max-w-[1120px] px-6 py-10">
         <div className="flex flex-wrap items-start justify-between gap-x-10 gap-y-6">
           <div>
-            <Link href="/" className="flex items-center gap-2.5 text-[#0A0A0A]" aria-label="Secura home">
+            <Link href="/" className="flex items-center gap-2.5 text-[#0A0A0A]" aria-label="Vulnix home">
               <BrandMark size={16} />
               <span className="font-display text-[12.5px] font-semibold tracking-[0.18em]">
-                SECURA
+                VULNIX
               </span>
             </Link>
             <p className="mt-2 max-w-[36ch] text-[12.5px] leading-relaxed text-[#7A8290]">
@@ -37,7 +37,7 @@ export default function SiteFooter({ minimal = false }: { minimal?: boolean }) {
         </div>
 
         <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-[#EDF0F6] pt-5 text-[11.5px] text-[#9AA1B0]">
-          <span>© 2026 Secura</span>
+          <span>© 2026 Vulnix</span>
           <span>Payments are processed by Dodo Payments, our merchant of record.</span>
           <Link
             href="/legal"
