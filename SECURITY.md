@@ -1,4 +1,4 @@
-# Vulnix — Pre-Launch Security Audit
+# RepoRadar — Pre-Launch Security Audit
 
 Audited against the standard vibe-coded-app pre-launch checklist (secrets,
 database authorization, rate limits, billing caps, parameterized queries) plus

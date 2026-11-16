@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 
 // Someone's private report: never indexable, whichever owner it belongs to.
 export const metadata: Metadata = {
-  title: "Scan report — Vulnix",
+  title: "Scan report — RepoRadar",
   robots: { index: false, follow: false },
 };
 

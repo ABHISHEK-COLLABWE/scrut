@@ -1,4 +1,4 @@
-// INTENTIONALLY VULNERABLE — Vulnix test fixture. Never deploy.
+// INTENTIONALLY VULNERABLE — RepoRadar test fixture. Never deploy.
 module.exports = {
   DB_HOST: "prod-db.internal.example",
   DB_USER: "admin",

@@ -61,18 +61,18 @@ export default function SiteFooter({ minimal = false }: { minimal?: boolean }) {
             <Link
               href="/"
               className="flex items-center gap-2.5 text-[#0A0A0A]"
-              aria-label="Vulnix home"
+              aria-label="RepoRadar home"
             >
               <BrandMark size={18} />
               <span className="font-display text-[15px] font-bold tracking-[0.14em]">
-                VULNIX
+                REPORADAR
               </span>
             </Link>
             <p className="mt-4 max-w-[32ch] text-[15px] leading-relaxed text-[#6B7280]">
               Your next big idea deserves a secure launch.
             </p>
             <p className="mt-4 max-w-[40ch] text-[11.5px] leading-relaxed text-[#9AA1B0]">
-              © 2026 Vulnix · Payments are processed by Dodo Payments, our
+              © 2026 RepoRadar · Payments are processed by Dodo Payments, our
               merchant of record.
             </p>
           </div>

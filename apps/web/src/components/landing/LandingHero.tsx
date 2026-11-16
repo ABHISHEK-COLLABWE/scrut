@@ -101,9 +101,9 @@ export default function LandingHero() {
         <header ref={headerRef} className={menuOpen ? "header menu-open" : "header"}>
           {/* The shipped navbar's arrangement: mark + wordmark pressing the
               left edge, the links pushed to the right, account controls last. */}
-          <a href="#screen" className="brand" aria-label="Vulnix home">
+          <a href="#screen" className="brand" aria-label="RepoRadar home">
             <BrandMark size={22} />
-            <span className="wordmark">VULNIX</span>
+            <span className="wordmark">REPORADAR</span>
           </a>
 
           <div ref={headerActionsRef} id="tablet-navigation" className="header-actions" inert={narrow && !menuOpen}>
@@ -140,7 +140,7 @@ export default function LandingHero() {
               </span>
             </h1>
             <p className="hero-copy">
-              Point Vulnix at your repo and a panel of AI agents — scanners, a
+              Point RepoRadar at your repo and a panel of AI agents — scanners, a
               red team, a blue team and a judge — returns a prioritized report
               with a fix for every finding. In minutes, not sprints.
             </p>

@@ -80,7 +80,7 @@ export function DashboardSidebar(props: {
         >
           <Icon name="shield-check" size={14} />
         </span>
-        <span className="text-[14.5px] font-semibold tracking-[-0.01em]">Vulnix</span>
+        <span className="text-[14.5px] font-semibold tracking-[-0.01em]">RepoRadar</span>
       </div>
 
       <nav className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-3 pb-4">

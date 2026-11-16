@@ -42,10 +42,10 @@ export default function ReferenceShell({
               the scan keeps, so it is where the exit has to live. */}
           <div className="flex items-center gap-3">
             <BackArrow />
-            <span className="flex items-center gap-2.5 text-fog" aria-label="Vulnix">
+            <span className="flex items-center gap-2.5 text-fog" aria-label="RepoRadar">
               <BrandMark size={18} />
               <span className="font-mono text-[15px] font-semibold uppercase tracking-[0.24em]">
-                vulnix
+                reporadar
               </span>
             </span>
           </div>

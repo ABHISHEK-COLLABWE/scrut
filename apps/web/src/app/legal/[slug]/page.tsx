@@ -25,8 +25,8 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { slug } = await params;
   const doc = getLegalDocument(slug);
-  if (!doc) return { title: "Not found — Vulnix" };
-  const title = `${doc.title} — Vulnix`;
+  if (!doc) return { title: "Not found — RepoRadar" };
+  const title = `${doc.title} — RepoRadar`;
   return pageMetadata({
     path: `/legal/${doc.slug}`,
     title,
@@ -52,7 +52,7 @@ export default async function LegalDocumentPage({
         data={graph(
           webPageNode({
             path: `/legal/${doc.slug}`,
-            name: `${doc.title} — Vulnix`,
+            name: `${doc.title} — RepoRadar`,
             description: doc.short,
             dateModified: modified,
           }),
@@ -195,7 +195,7 @@ export default async function LegalDocumentPage({
             All legal documents
           </Link>
           <Link href="/" className="underline underline-offset-2 hover:text-[#0A0A0A]">
-            Back to Vulnix
+            Back to RepoRadar
           </Link>
         </div>
       </article>

@@ -24,7 +24,7 @@ export const ESSENTIAL_DOCS: Record<
 > = {
   privacy: {
     intro: [
-      `${P.entity} runs Vulnix, a hosted service that reviews the security of application code you upload or a public URL you ask it to scan. This policy explains what personal data we collect, why we collect it, who processes it, and the choices you have.`,
+      `${P.entity} runs RepoRadar, a hosted service that reviews the security of application code you upload or a public URL you ask it to scan. This policy explains what personal data we collect, why we collect it, who processes it, and the choices you have.`,
       `It covers the website, the dashboard, the scanning service and support. It does not cover third-party sites we link to.`,
     ],
     sections: [
@@ -66,7 +66,7 @@ export const ESSENTIAL_DOCS: Record<
       {
         heading: "Who we share it with",
         paragraphs: [
-          "We share data with service providers that help us run Vulnix: hosting, database, authentication, payments, bot protection and AI inference. The current list, with purposes and processing locations, is in the Subprocessor List. Those providers act on our instructions or as independent controllers where their terms say so (for example, a payment processor's own regulatory obligations).",
+          "We share data with service providers that help us run RepoRadar: hosting, database, authentication, payments, bot protection and AI inference. The current list, with purposes and processing locations, is in the Subprocessor List. Those providers act on our instructions or as independent controllers where their terms say so (for example, a payment processor's own regulatory obligations).",
           "We may also disclose data if required by law, to protect rights and safety, or as part of a merger or acquisition, in which case this policy continues to apply until you are notified otherwise.",
         ],
       },
@@ -99,13 +99,13 @@ export const ESSENTIAL_DOCS: Record<
       {
         heading: "Security",
         paragraphs: [
-          "We use encryption in transit, access controls, per-account ownership checks on every report, and least-privilege credentials. No system is perfectly secure; if you believe your account has been compromised, contact us immediately. Our Security Disclosure Policy explains how to report a vulnerability in Vulnix itself.",
+          "We use encryption in transit, access controls, per-account ownership checks on every report, and least-privilege credentials. No system is perfectly secure; if you believe your account has been compromised, contact us immediately. Our Security Disclosure Policy explains how to report a vulnerability in RepoRadar itself.",
         ],
       },
       {
         heading: "Children",
         paragraphs: [
-          "Vulnix is a developer tool and is not directed at children. You must be at least 18, or the age of majority where you live, to create an account.",
+          "RepoRadar is a developer tool and is not directed at children. You must be at least 18, or the age of majority where you live, to create an account.",
         ],
       },
       {
@@ -120,13 +120,13 @@ export const ESSENTIAL_DOCS: Record<
 
   terms: {
     intro: [
-      `These terms are an agreement between you and ${P.entity} for the use of Vulnix. By creating an account, uploading a project or paying for Pro, you accept them. If you are entering into this agreement for an organisation, you confirm you are authorised to bind it.`,
+      `These terms are an agreement between you and ${P.entity} for the use of RepoRadar. By creating an account, uploading a project or paying for Pro, you accept them. If you are entering into this agreement for an organisation, you confirm you are authorised to bind it.`,
     ],
     sections: [
       {
         heading: "The service",
         paragraphs: [
-          "Vulnix analyses application code and, on Pro, a public URL you nominate. It combines deterministic scanners with AI models to produce findings, explanations and suggested fixes. Scan output is informational and is subject to the AI Security Disclaimer; a completed scan is not a guarantee that an application is secure.",
+          "RepoRadar analyses application code and, on Pro, a public URL you nominate. It combines deterministic scanners with AI models to produce findings, explanations and suggested fixes. Scan output is informational and is subject to the AI Security Disclaimer; a completed scan is not a guarantee that an application is secure.",
         ],
       },
       {
@@ -155,25 +155,25 @@ export const ESSENTIAL_DOCS: Record<
       {
         heading: "Acceptable use",
         paragraphs: [
-          "Your use of Vulnix is subject to the Acceptable Use Policy. In particular, you may only scan systems you own or are authorised in writing to test. We may suspend or terminate access, with or without notice, if we reasonably believe you are attacking third parties, distributing malware, attempting to break our limits, or otherwise endangering the service or other people.",
+          "Your use of RepoRadar is subject to the Acceptable Use Policy. In particular, you may only scan systems you own or are authorised in writing to test. We may suspend or terminate access, with or without notice, if we reasonably believe you are attacking third parties, distributing malware, attempting to break our limits, or otherwise endangering the service or other people.",
         ],
       },
       {
         heading: "Third-party services",
         paragraphs: [
-          "Vulnix depends on services such as Clerk for sign-in, Dodo for payments, hosting and database providers, and AI model providers. Their terms also apply to your use of those parts. We are not responsible for third-party services outside our control, but we choose them with care and describe the data flows in the Subprocessor List.",
+          "RepoRadar depends on services such as Clerk for sign-in, Dodo for payments, hosting and database providers, and AI model providers. Their terms also apply to your use of those parts. We are not responsible for third-party services outside our control, but we choose them with care and describe the data flows in the Subprocessor List.",
         ],
       },
       {
         heading: "Intellectual property",
         paragraphs: [
-          `We own the Vulnix platform, its interface, scanners, prompts, documentation and branding. The Copyright & Intellectual Property Policy explains the boundaries, including how to report infringement.`,
+          `We own the RepoRadar platform, its interface, scanners, prompts, documentation and branding. The Copyright & Intellectual Property Policy explains the boundaries, including how to report infringement.`,
         ],
       },
       {
         heading: "Suspension and termination",
         paragraphs: [
-          "You may stop using Vulnix at any time and may cancel Pro from the billing portal. We may suspend or terminate your account for material breach of these terms, non-payment, legal requirements, or conduct that threatens the service or others. Where practical, we will give notice and an opportunity to export your reports first.",
+          "You may stop using RepoRadar at any time and may cancel Pro from the billing portal. We may suspend or terminate your account for material breach of these terms, non-payment, legal requirements, or conduct that threatens the service or others. Where practical, we will give notice and an opportunity to export your reports first.",
           "On termination, your right to use the service ends. Sections that by their nature survive (ownership, disclaimers, liability, disputes) continue to apply.",
         ],
       },
@@ -214,7 +214,7 @@ export const ESSENTIAL_DOCS: Record<
 
   "ai-security-disclaimer": {
     intro: [
-      `Vulnix combines deterministic scanners with large language models. Both can be wrong, and both can miss things. This page explains what a Vulnix report does and does not mean, in plain terms.`,
+      `RepoRadar combines deterministic scanners with large language models. Both can be wrong, and both can miss things. This page explains what a RepoRadar report does and does not mean, in plain terms.`,
     ],
     sections: [
       {
@@ -233,7 +233,7 @@ export const ESSENTIAL_DOCS: Record<
       {
         heading: "You must review the output",
         paragraphs: [
-          "Treat every finding and every suggested fix as a lead. Check it against your code, test the fix, and use a qualified human for security decisions that matter. Do not paste generated fixes into production without reading them. Do not rely on Vulnix as your only security control.",
+          "Treat every finding and every suggested fix as a lead. Check it against your code, test the fix, and use a qualified human for security decisions that matter. Do not paste generated fixes into production without reading them. Do not rely on RepoRadar as your only security control.",
         ],
       },
       {
@@ -313,13 +313,13 @@ export const ESSENTIAL_DOCS: Record<
 
   "acceptable-use": {
     intro: [
-      "Vulnix is an attack tool. Used on your own systems, that is the point. Used on someone else's, it is a problem for them and for you. This policy sets the boundary.",
+      "RepoRadar is an attack tool. Used on your own systems, that is the point. Used on someone else's, it is a problem for them and for you. This policy sets the boundary.",
     ],
     sections: [
       {
         heading: "Authorised targets only",
         paragraphs: [
-          "You may scan code you own or are licensed to review, and you may run a live URL scan only against a system you own or have explicit written permission to test. Permission must cover the specific testing you ask Vulnix to perform. If you are unsure, do not scan.",
+          "You may scan code you own or are licensed to review, and you may run a live URL scan only against a system you own or have explicit written permission to test. Permission must cover the specific testing you ask RepoRadar to perform. If you are unsure, do not scan.",
           "You are responsible for complying with the law where the target is located, including computer-misuse and unauthorised-access laws.",
         ],
       },
@@ -339,11 +339,11 @@ export const ESSENTIAL_DOCS: Record<
       {
         heading: "Live URL scanning rules",
         paragraphs: [
-          "Only public HTTP(S) targets are supported. Do not point the scanner at internal addresses, metadata services, or hosts that resolve to private networks. Do not use it to test infrastructure you do not control, and do not attempt to chain findings from a Vulnix scan into an actual intrusion.",
+          "Only public HTTP(S) targets are supported. Do not point the scanner at internal addresses, metadata services, or hosts that resolve to private networks. Do not use it to test infrastructure you do not control, and do not attempt to chain findings from a RepoRadar scan into an actual intrusion.",
         ],
       },
       {
-        heading: "Security research on Vulnix itself",
+        heading: "Security research on RepoRadar itself",
         paragraphs: [
           "Testing our own platform is welcome within the boundaries of the Security Disclosure Policy. Report findings to us privately; do not access other customers' data, disrupt the service, or publish before we have had a chance to fix the issue.",
         ],
@@ -357,7 +357,7 @@ export const ESSENTIAL_DOCS: Record<
       {
         heading: "Report abuse",
         paragraphs: [
-          `If you believe Vulnix is being used against you or your systems, email ${P.securityEmail} with the details. We investigate promptly.`,
+          `If you believe RepoRadar is being used against you or your systems, email ${P.securityEmail} with the details. We investigate promptly.`,
         ],
       },
     ],
@@ -365,7 +365,7 @@ export const ESSENTIAL_DOCS: Record<
 
   cookies: {
     intro: [
-      "Vulnix uses a small number of cookies. This page lists the categories, what each is for, and the controls available to you.",
+      "RepoRadar uses a small number of cookies. This page lists the categories, what each is for, and the controls available to you.",
     ],
     sections: [
       {
@@ -393,7 +393,7 @@ export const ESSENTIAL_DOCS: Record<
             ],
             [
               "Preferences",
-              "Vulnix",
+              "RepoRadar",
               "Remembers interface choices where the app stores them. Currently none beyond what the framework needs to render the page.",
               "Yes.",
             ],

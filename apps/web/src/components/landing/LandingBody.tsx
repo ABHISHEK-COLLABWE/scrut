@@ -195,8 +195,8 @@ export default function LandingBody({
                     <div className="lf-shot-front">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
-                        src="/dashboard-live.webp?v=light5"
-                        alt="Vulnix dashboard with live scan"
+                        src="/dashboard-live.webp?v=light7"
+                        alt="RepoRadar dashboard with live scan"
                       />
                     </div>
                     <div className="lf-stage-blur" aria-hidden="true" />
@@ -224,8 +224,8 @@ export default function LandingBody({
                 <div className="relative">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
-                    src="/dashboard-live.webp?v=light5"
-                    alt="The Vulnix dashboard: recent scans, their findings and the report for each one"
+                    src="/dashboard-live.webp?v=light7"
+                    alt="The RepoRadar dashboard: recent scans, their findings and the report for each one"
                     className="block aspect-[16/10] w-full object-cover object-top"
                   />
                   <div
@@ -277,7 +277,7 @@ export default function LandingBody({
                       playsInline
                       preload="auto"
                       poster="/scan-demo-poster.jpg?v=4"
-                      aria-label="A Vulnix scan, from the zip drop to the finished report"
+                      aria-label="A RepoRadar scan, from the zip drop to the finished report"
                     >
                       <source src="/scan-demo.mp4?v=4" type="video/mp4" />
                     </video>
