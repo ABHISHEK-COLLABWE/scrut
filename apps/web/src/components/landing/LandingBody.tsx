@@ -4,6 +4,7 @@ import type { IconName } from "@/components/Icon";
 import Reveal from "@/components/landing/Reveal";
 import Faq from "@/components/landing/Faq";
 import ProPlanCard from "@/components/landing/ProPlanCard";
+import SiteFooter from "@/components/SiteFooter";
 import { yearlyPlanAvailable } from "@/lib/billing";
 
 const STACK = [
@@ -47,32 +48,6 @@ const GUARDRAILS = [
   "no debug endpoints in prod",
 ];
 
-const FOOTER_COLS = [
-  {
-    title: "Product",
-    links: [
-      { label: "The report", href: "#product" },
-      { label: "Pricing", href: "#pricing" },
-      { label: "FAQs", href: "#faqs" },
-    ],
-  },
-  {
-    title: "Try it",
-    links: [
-      { label: "Live demo", href: "/scan/demo" },
-      { label: "Dashboard", href: "/dashboard" },
-      { label: "Start a free scan", href: "/dashboard" },
-    ],
-  },
-  {
-    title: "Company",
-    links: [
-      { label: "GitHub", href: "https://github.com/ABHISHEK-COLLABWE/loopguard" },
-      { label: "Report an issue", href: "https://github.com/ABHISHEK-COLLABWE/loopguard/issues" },
-    ],
-  },
-];
-
 const FREE_FEATURES = [
   "1 scan per day, refills at midnight UTC",
   "Full report: secrets, SAST, dependencies",
@@ -103,7 +78,9 @@ function SectionHead({
       <h2 className="mt-3 font-display text-[clamp(30px,3.8vw,44px)] font-medium leading-[1.06] tracking-[-0.035em] text-[#0A0A0A]">
         {title}
       </h2>
-      {sub && <p className="mt-4 text-[16px] leading-relaxed text-[#6B7280]">{sub}</p>}
+      {sub && (
+        <p className="mt-4 text-[16px] leading-relaxed text-[#6B7280]">{sub}</p>
+      )}
     </Reveal>
   );
 }
@@ -203,22 +180,18 @@ export default function LandingBody({
             </h2>
 
             {tiltedConsole ? (
-              /* The hero's own stage, same classes and same geometry: the
-                 capture twice, both on the 4000px perspective, the second
-                 stepped up and right. flush lines the panel's near edge up
-                 with the copy column; console then hands the headline its own
-                 side of the row and pins the panel to the viewport, so it
-                 overruns the right edge at every width instead of stopping
-                 inside the 1152px column. The top margin only has to clear the
-                 raised front panel, which lifts itself 160px out of the box at
-                 this width. */
+              /* The hero's own stage, same classes and same geometry: one
+                 capture on the 4000px perspective, stepped up and right so
+                 the panel clears the headline. flush lines the panel's near
+                 edge up with the copy column; console then hands the
+                 headline its own side of the row and pins the panel to the
+                 viewport, so it overruns the right edge at every width
+                 instead of stopping inside the 1152px column. The top margin
+                 only has to clear the raised panel, which lifts itself 160px
+                 out of the box at this width. */
               <div className="mt-12 mb-8 md:mt-24 lg:mt-28">
                 <div className="lf-stage-wrap lf-stage-wrap--flush lf-stage-wrap--console">
                   <div className="lf-stage">
-                    <div className="lf-shot-back" aria-hidden="true">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src="/dashboard-live.webp?v=light5" alt="" />
-                    </div>
                     <div className="lf-shot-front">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
@@ -310,13 +283,22 @@ export default function LandingBody({
                     </video>
                   </div>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img className="lf-monitor-frame" src="/monitor-flat.webp?v=1" alt="" aria-hidden="true" />
+                  <img
+                    className="lf-monitor-frame"
+                    src="/monitor-flat.webp?v=1"
+                    alt=""
+                    aria-hidden="true"
+                  />
                 </figure>
               </div>
             </Reveal>
 
             {REPORT_POINTS.map((point, index) => (
-              <Reveal key={point.title} delay={60 + index * 70} className="h-full">
+              <Reveal
+                key={point.title}
+                delay={60 + index * 70}
+                className="h-full"
+              >
                 <div className="lf-card flex h-full flex-col gap-4 p-6 text-left">
                   <span className="lf-iconbox">
                     <Icon name={point.icon} size={18} />
@@ -377,12 +359,16 @@ export default function LandingBody({
         <div className="mx-auto mt-12 grid max-w-4xl gap-5 md:grid-cols-2">
           <Reveal className="h-full">
             <div className="flex h-full flex-col rounded-2xl border border-[#E5E5E5] bg-white p-7 text-left">
-              <p className="font-display text-[15px] font-bold text-[#0A0A0A]">Free</p>
+              <p className="font-display text-[15px] font-bold text-[#0A0A0A]">
+                Free
+              </p>
               <p className="mt-4 flex items-baseline gap-1.5">
                 <span className="font-display text-[38px] font-extrabold leading-none tracking-[-0.03em] text-[#0A0A0A]">
                   $0
                 </span>
-                <span className="text-[13px] font-medium text-[#71717A]">forever</span>
+                <span className="text-[13px] font-medium text-[#71717A]">
+                  forever
+                </span>
               </p>
               <p className="mt-2.5 text-[13.5px] leading-relaxed text-[#6B7280]">
                 The whole report, once a day.
@@ -392,7 +378,10 @@ export default function LandingBody({
                   <Feature key={feature}>{feature}</Feature>
                 ))}
               </ul>
-              <Link href="/dashboard" className="lf-btn lf-btn-outline mt-7 w-full">
+              <Link
+                href="/dashboard"
+                className="lf-btn lf-btn-outline mt-7 w-full"
+              >
                 Start scanning free
               </Link>
             </div>
@@ -439,65 +428,10 @@ export default function LandingBody({
       </section>
 
       {/* ---------------------------------------------------------- */}
-      {/* Landing footer — its own chrome, grid lines radiating up.    */}
+      {/* Footer — shared with the app pages, so one lockup, one set   */}
+      {/* of columns and every legal document listed by name.          */}
       {/* ---------------------------------------------------------- */}
-      <footer className="lf-footer px-6 pb-10 pt-16">
-        <div className="lf-footer-lines" aria-hidden="true" />
-        <div className="relative mx-auto grid max-w-6xl gap-12 md:grid-cols-[1.5fr_1fr_1fr_1fr]">
-          <div>
-            <Link href="/" className="flex items-center gap-2.5 text-[#0A0A0A]" aria-label="Vulnix home">
-              <svg viewBox="0 0 44 44" width={20} height={20} aria-hidden="true">
-                <path
-                  d="M37.84 19.77A16 16 0 1 1 36.73 28.25"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="6.5"
-                  strokeLinecap="round"
-                />
-                <path d="M22 10v24" stroke="currentColor" strokeWidth="6.5" strokeLinecap="round" />
-              </svg>
-              <span className="font-display text-[15px] font-bold tracking-[0.14em]">VULNIX</span>
-            </Link>
-            <p className="mt-4 max-w-[32ch] text-[14px] leading-relaxed text-[#6B7280]">
-              Security review for apps built by AI — scanners, red team, blue
-              team, judge, one report.
-            </p>
-          </div>
-          {FOOTER_COLS.map((col) => (
-            <div key={col.title}>
-              <p className="text-[13px] font-semibold uppercase tracking-[0.12em] text-[#0A0A0A]">
-                {col.title}
-              </p>
-              <ul className="mt-4 flex flex-col gap-2.5 text-[14px] text-[#6B7280]">
-                {col.links.map((l) => (
-                  <li key={l.label}>
-                    {l.href.startsWith("#") ? (
-                      <Link href={l.href} className="transition-colors hover:text-[#0A0A0A]">
-                        {l.label}
-                      </Link>
-                    ) : (
-                      <a
-                        href={l.href}
-                        className="transition-colors hover:text-[#0A0A0A]"
-                        {...(l.href.startsWith("http") ? { target: "_blank", rel: "noreferrer" } : {})}
-                      >
-                        {l.label}
-                      </a>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
-        </div>
-
-        <div className="relative mx-auto mt-12 flex max-w-6xl flex-wrap items-center justify-between gap-4 border-t border-[#E5E5E5] pt-6">
-          <span className="text-[13px] text-[#71717A]">© 2026 Vulnix. Built for the vibe-coding era.</span>
-          <Link href="/legal" className="text-[13px] text-[#71717A] underline underline-offset-2 transition-colors hover:text-[#0A0A0A]">
-            All legal documents
-          </Link>
-        </div>
-      </footer>
+      <SiteFooter />
     </>
   );
 }

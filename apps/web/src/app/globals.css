@@ -758,12 +758,11 @@ body {
   background: #F5F5F5;
 }
 
-/* The hero stage, copied from the reference: the same dashboard twice, both
-   on a 4000px perspective with the same rotateY/rotateX/rotateZ, the second
-   stepped up and to the right of the first. Both panels stay fully opaque —
-   the dashboard is the proof — so each keeps its own card edge and only the
-   stage floor fades them into the page. The outer wrapper carries the
-   reference's 1200px perspective. */
+/* The hero stage, copied from the reference: the dashboard on a 4000px
+   perspective with its rotateY/rotateX/rotateZ, stepped up and to the
+   right. The panel stays fully opaque — the dashboard is the proof — so it
+   keeps its own card edge and only the stage floor fades it into the page.
+   The outer wrapper carries the reference's 1200px perspective. */
 .lf-stage-wrap {
   /* The copy column: 1152px centred, with the section's own 24px mobile
      gutter. The stage starts on that gutter and never on the page edge. */
@@ -833,14 +832,14 @@ body {
     margin-right: calc(var(--gutter-start) + 100% + var(--lf-bleed) - 100vw - 40px);
   }
 }
-.lf-shot-back,
+/* The single tilted panel: one capture on the 4000px perspective. The
+   wrapper above carries the 1200px stage perspective, the panel its own. */
 .lf-shot-front {
   position: absolute;
   inset: 0;
   perspective: 4000px;
   pointer-events: none;
 }
-.lf-shot-back img,
 .lf-shot-front img {
   position: absolute;
   inset: 0;
@@ -1169,25 +1168,6 @@ body {
 .lf-tag:hover {
   border-color: #C9C9C9;
   color: var(--lf-fg);
-}
-
-/* Landing footer — the shared chrome stays untouched; this footer's
-   grid lines radiate from the bottom edge and dissolve upward. */
-.lf-footer {
-  position: relative;
-  overflow: hidden;
-  border-top: 1px solid var(--lf-line);
-}
-.lf-footer-lines {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background-image:
-    linear-gradient(to right, rgba(10, 10, 10, 0.05) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(10, 10, 10, 0.05) 1px, transparent 1px);
-  background-size: 48px 48px;
-  -webkit-mask-image: radial-gradient(ellipse 100% 130% at 50% 118%, black 30%, transparent 72%);
-  mask-image: radial-gradient(ellipse 100% 130% at 50% 118%, black 30%, transparent 72%);
 }
 
 /* Reduced motion: kill ambient loops and long transitions, keep state

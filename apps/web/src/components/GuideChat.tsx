@@ -39,18 +39,10 @@ const BOT_REST = "/bot/secura-rest.webp";
 const BOT_THINKING = "/bot/secura-thinking.webp";
 
 /**
- * The launcher's ambient speech bubble. The rotation always starts on the
- * greeting (index 0 — "the first message always starts with…"), walks the
- * list one step at a time, and wraps back around forever. Hovering the bot
- * or the bubble pauses it so the words stop mid-read.
+ * The launcher's ambient speech bubble. One line, typed once when the
+ * launcher mounts — it never rotates.
  */
-const LAUNCHER_MESSAGES = [
-  "Hey! Good to see you.",
-  "Stuck on something? Ask away.",
-  "Move me to change the position — I'll stay put.",
-  "I'm here if you need me.",
-];
-const BUBBLE_ROTATE_MS = 4200;
+const LAUNCHER_MESSAGE = "Feeling stuck, ask away.";
 
 /** Where the reader parked the launcher, so it stays there next visit. */
 const GUIDE_POS_KEY = "securo-guide-pos";
@@ -194,7 +186,6 @@ export default function GuideChat() {
   const [speakPref, setSpeakPref] = useState(false);
   const [recording, setRecording] = useState(false);
   const [audioPlaying, setAudioPlaying] = useState(false);
-  const [bubbleMsg, setBubbleMsg] = useState(0);
   const [bubbleText, setBubbleText] = useState("");
   /* The launcher is draggable: `pos` is viewport coordinates once the reader
      has moved it (or a previous visit saved one), null while it sits in its
@@ -207,7 +198,6 @@ export default function GuideChat() {
   const launcherRef = useRef<HTMLDivElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const turnIdRef = useRef(0);
-  const bubbleHoverRef = useRef(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
@@ -234,23 +224,10 @@ export default function GuideChat() {
       /* private mode or a corrupt entry — the default corner still works */
     }
   }, []);
-  // The launcher's ambient bubble: a slow, endless rotation that always
-  // begins on the greeting. Paused whenever the pointer rests on the bot,
-  // so it never swaps away mid-read.
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      if (bubbleHoverRef.current) return;
-      setBubbleMsg((m) => (m + 1) % LAUNCHER_MESSAGES.length);
-    }, BUBBLE_ROTATE_MS);
-    return () => window.clearInterval(timer);
-  }, []);
-  // Every rotating message arrives the way the report replies do: word by
-  // word, at the shared cadence. Reduced-motion users get the line at once.
-  // The message index can rotate mid-type — the cleanup cancels the older
-  // run, so two typos never interleave into one line.
+  // The launcher's ambient bubble types its one line out once, then stays.
   useEffect(() => {
     let cancelled = false;
-    const tokens = splitTokens(LAUNCHER_MESSAGES[bubbleMsg] ?? "");
+    const tokens = splitTokens(LAUNCHER_MESSAGE);
     let shown = tokens[0] ?? "";
     setBubbleText(shown);
     (async () => {
@@ -269,7 +246,7 @@ export default function GuideChat() {
     return () => {
       cancelled = true;
     };
-  }, [bubbleMsg]);
+  }, []);
   useEffect(() => {
     if (open) inputRef.current?.focus();
   }, [open]);
@@ -527,17 +504,11 @@ export default function GuideChat() {
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
         onDragStart={(e) => e.preventDefault()}
-        onMouseEnter={() => {
-          bubbleHoverRef.current = true;
-        }}
-        onMouseLeave={() => {
-          bubbleHoverRef.current = false;
-        }}
       >
-        {/* Ambient greeting bubble, parked beside the bot and moving with it.
-            Decorative (aria-hidden) — the button's own label already names the
-            widget. Hidden mid-drag so the reader can see where it lands; the
-            tail flips to whichever side faces the bot. */}
+        {/* Ambient bubble, parked beside the bot and moving with it. Decorative
+            (aria-hidden) — the button's own label already names the widget.
+            Hidden mid-drag so the reader can see where it lands; the tail
+            flips to whichever side faces the bot. */}
         {!dragging && (
           <div
             className={`absolute bottom-8 ${bubbleOnRight ? "left-full ml-3" : "right-full mr-3"}`}

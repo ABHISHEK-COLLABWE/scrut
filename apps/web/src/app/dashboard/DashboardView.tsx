@@ -4,6 +4,7 @@ import type { BillingSummary } from "@/lib/billing";
 import { FREE_SCANS_PER_DAY, PAYWALL_ENABLED, startOfUtcDay } from "@/lib/trials";
 import FindingsExplorer from "@/components/FindingsExplorer";
 import LiveScanGraph from "@/components/LiveScanGraph";
+import ScanDisclaimer from "@/components/ScanDisclaimer";
 import { DashboardSidebar, GREEN_SOFT } from "@/components/DashboardSidebar";
 import { attackLabel, countByAttack, countBySeverity } from "@/components/chart-theme";
 import DashboardUploader from "@/components/DashboardUploader";
@@ -217,14 +218,21 @@ export default function DashboardView(props: {
               map subscribes to pipeline events that do not exist yet, and a
               graph idling at zero read as the scan vanishing. */}
           {active && active.status !== "uploading" && (
-            <section
-              className="mb-4 overflow-hidden rounded-xl border border-[#E7E7E3] bg-white shadow-[0_1px_2px_rgba(20,20,15,0.04)]"
-              aria-label="Live scan"
-            >
-              <div className="h-[560px]">
-                <LiveScanGraph scanId={active.id} status={active.status} />
-              </div>
-            </section>
+            <>
+              <section
+                className="mb-2 overflow-hidden rounded-xl border border-[#E7E7E3] bg-white shadow-[0_1px_2px_rgba(20,20,15,0.04)]"
+                aria-label="Live scan"
+              >
+                <div className="h-[560px]">
+                  <LiveScanGraph scanId={active.id} status={active.status} />
+                </div>
+              </section>
+              {/* The live board and the caveat travel together: a running run
+                  has not earned the right to be read as a verdict. */}
+              {active.status !== "done" && active.status !== "failed" && (
+                <ScanDisclaimer className="mb-4 px-1" />
+              )}
+            </>
           )}
           {active?.status === "uploading" && (
             <section
