@@ -389,6 +389,7 @@ export default function LandingBody({
               </ul>
               <Link
                 href="/dashboard"
+                prefetch={false}
                 className="lf-btn lf-btn-outline mt-7 w-full"
               >
                 Start scanning free
@@ -429,7 +430,7 @@ export default function LandingBody({
           <h2 className="mx-auto max-w-3xl font-display text-[clamp(34px,4.6vw,54px)] font-medium leading-[1.06] tracking-[-0.035em] text-[#0A0A0A]">
             Find what your vibe-coded app leaks.
           </h2>
-          <Link href="/dashboard" className="lf-btn lf-btn-dark mt-8">
+          <Link href="/dashboard" prefetch={false} className="lf-btn lf-btn-dark mt-8">
             Run your first scan
             <Icon name="arrow-right" size={16} />
           </Link>

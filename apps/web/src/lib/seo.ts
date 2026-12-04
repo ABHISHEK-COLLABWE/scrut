@@ -17,7 +17,18 @@ import {
  * at the same Organization / WebSite / SoftwareApplication nodes.
  */
 
-export const SITE_URL = "https://scrutapp.vercel.app";
+/**
+ * The one origin every canonical, sitemap entry and JSON-LD `@id` is built
+ * from. It is env-overridable so pointing the product at a real domain is a
+ * deploy setting, not a code change — but the fallback must be a host that
+ * actually resolves, because a canonical pointing at a dead deployment takes
+ * the whole page out of the index.
+ */
+const FALLBACK_SITE_URL = "https://securoapp.vercel.app";
+
+export const SITE_URL = (
+  process.env.NEXT_PUBLIC_SITE_URL || FALLBACK_SITE_URL
+).replace(/\/+$/, "");
 export const SITE_NAME = "Scrut";
 export const SITE_TITLE = "Scrut — security review for vibe-coded apps";
 export const SITE_DESCRIPTION =

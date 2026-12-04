@@ -12,7 +12,7 @@ Scrut deployment.
 ```
 browser -> DNS: scrut.example.com
         -> SafeLine (TLS + WAF + rate limits)
-        -> https://scrutapp.vercel.app
+        -> https://securoapp.vercel.app
 ```
 
 Use a custom domain. Do not point a production WAF at `*.vercel.app` and expect
@@ -34,7 +34,7 @@ create a site:
 | Field | Value |
 |---|---|
 | Domain | `scrut.example.com` |
-| Upstream | `https://scrutapp.vercel.app` (HTTPS, port 443) |
+| Upstream | `https://securoapp.vercel.app` (HTTPS, port 443) |
 | TLS | certificate for the custom domain |
 | Protection | enable the OWASP-style rule set / CRS, bot and rate-limit rules |
 

@@ -6,14 +6,14 @@ not do the same job:
 | Thing | What it is | Can this app install it? |
 |---|---|---|
 | [cloudflare/security-audit-skill](https://github.com/cloudflare/security-audit-skill) | An agent workflow that audits source code for vulnerabilities. It does not sit in the request path. | It audits the repo; it protects nothing at runtime. |
-| [Cloudflare WAF](https://developers.cloudflare.com/waf/) | Managed/custom rules at Cloudflare's edge. | Only for a **custom domain in a Cloudflare zone** you own. It cannot front `scrutapp.vercel.app`. |
+| [Cloudflare WAF](https://developers.cloudflare.com/waf/) | Managed/custom rules at Cloudflare's edge. | Only for a **custom domain in a Cloudflare zone** you own. It cannot front `securoapp.vercel.app`. |
 | [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/) | A bot-verification widget plus server-side Siteverify. | **Yes.** It is wired into the public waitlist in this repo. |
 
 ## What this app is
 
 - Next.js 15 App Router on Vercel, with Convex as the datastore and Clerk for
   authentication.
-- The public hostname in code is `https://scrutapp.vercel.app`.
+- The public hostname in code is `https://securoapp.vercel.app`.
 - `*.vercel.app` is Vercel-owned. Cloudflare cannot create a zone for it, so a
   Cloudflare WAF cannot be put in front of the current hostname. A custom domain
   is a prerequisite, not a code change.
@@ -50,13 +50,13 @@ Files:
 ### Enable it
 
 Create a widget in **Cloudflare dashboard → Turnstile → Add widget**. Add every
-hostname the form is served from (for example `scrutapp.vercel.app`; add
+hostname the form is served from (for example `securoapp.vercel.app`; add
 `localhost` only for local development). Then set:
 
 ```bash
 NEXT_PUBLIC_TURNSTILE_SITE_KEY=0x4AAAA...
 TURNSTILE_SECRET_KEY=0x4AAAA...
-TURNSTILE_HOSTNAMES=scrutapp.vercel.app
+TURNSTILE_HOSTNAMES=securoapp.vercel.app
 ```
 
 The site key is public and is inlined at build time. The secret is server-only;
@@ -120,7 +120,7 @@ origin server or firewall for this repo to configure.
 ## What is deliberately not claimed
 
 - No Cloudflare WAF rule has been applied. There is no Cloudflare zone or API
-  token in this workspace, and the app is still on `scrutapp.vercel.app`.
+  token in this workspace, and the app is still on `securoapp.vercel.app`.
 - Turnstile is wired and unit-tested, but it is inactive until the two keys and
   the hostname allowlist are set in the deployment environment.
 - The Cloudflare `security-audit-skill` is an audit workflow, not a runtime

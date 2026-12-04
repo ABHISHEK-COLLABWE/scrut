@@ -71,7 +71,7 @@ export default function SiteFooter({ minimal = false }: { minimal?: boolean }) {
               deterministic scanners and an AI red team, with evidence and a fix
               for every finding.
             </p>
-            <Link href="/dashboard" className="scrut-footer-cta">
+            <Link href="/dashboard" prefetch={false} className="scrut-footer-cta">
               <span className="scrut-footer-roll">
                 <span className="scrut-footer-roll-text">
                   Run your first scan

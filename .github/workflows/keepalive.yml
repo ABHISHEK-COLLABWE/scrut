@@ -49,7 +49,7 @@ jobs:
       - name: Health + warm the instance set
         env:
           # Override with a repository variable if the domain changes.
-          APP_BASE: ${{ vars.APP_URL || 'https://scrutapp.vercel.app' }}
+          APP_BASE: ${{ vars.APP_URL || 'https://securoapp.vercel.app' }}
         run: |
           set -u
           code=$(curl -sS -o /tmp/health.json -w '%{http_code}' \

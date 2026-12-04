@@ -49,7 +49,7 @@ the app's ZIP validation still runs. If WAF body inspection is mandatory, set
 ### Cloudflare WAF and Turnstile (optional)
 
 Cloudflare WAF is edge infrastructure like SafeLine: it needs a custom domain in
-a Cloudflare zone. The current `scrutapp.vercel.app` hostname belongs to Vercel
+a Cloudflare zone. The current `securoapp.vercel.app` hostname belongs to Vercel
 and cannot be proxied by a Cloudflare zone.
 
 Turnstile is the Cloudflare control that *can* be installed in the app. It is

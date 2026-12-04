@@ -64,7 +64,7 @@ describe("per-page metadata", () => {
       "src/app/llms.txt/route.ts",
     ];
     for (const file of files) {
-      expect(await src(file)).not.toContain("https://scrutapp.vercel.app");
+      expect(await src(file)).not.toContain("https://securoapp.vercel.app");
     }
   });
 

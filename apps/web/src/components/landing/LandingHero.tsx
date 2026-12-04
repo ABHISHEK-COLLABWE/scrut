@@ -286,11 +286,7 @@ export default function LandingHero() {
             <div ref={ctasRef} className="hero-ctas">
               {/* Auth-gated: an in-viewport prefetch only earns a redirect to
                   sign-in, so let the click do the work. */}
-              <HoverPrefetchLink
-                href="/dashboard"
-                prefetch={false}
-                className="primary-cta"
-              >
+              <HoverPrefetchLink href="/dashboard" prefetch={false} className="primary-cta">
                 <span className="label">
                   <RollingLabel text="Get started" />
                 </span>

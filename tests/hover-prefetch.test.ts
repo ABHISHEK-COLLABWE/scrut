@@ -111,7 +111,12 @@ describe("hover-prefetch wiring", () => {
     // CTA opens a full demo report. Both are read-only, so both are safe to
     // speculate.
     expect(hero).toContain(`import HoverPrefetchLink from "@/components/HoverPrefetchLink"`);
-    expect(hero).toContain(`<HoverPrefetchLink href="/dashboard" className="primary-cta">`);
+    // /dashboard is auth-gated: an in-viewport prefetch only buys a redirect
+    // to Clerk for signed-out visitors. The hero opts out of Next's viewport
+    // prefetch and keeps HoverPrefetchLink's hover-intent speculation.
+    expect(hero).toContain(
+      `<HoverPrefetchLink href="/dashboard" prefetch={false} className="primary-cta">`,
+    );
     expect(hero).toContain(`<HoverPrefetchLink href="/scan/demo" className="secondary-cta">`);
   });
 

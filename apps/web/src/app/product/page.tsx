@@ -104,6 +104,7 @@ export default function ProductPage() {
           <div className="mt-8 flex flex-wrap items-center gap-3">
             <Link
               href="/dashboard"
+              prefetch={false}
               className={`${CTA} bg-[var(--hero-blue)] text-white hover:bg-[var(--hero-blue-hi)]`}
             >
               Scan your project
@@ -164,6 +165,7 @@ export default function ProductPage() {
           <div className="mt-10 flex flex-wrap items-center gap-3">
             <Link
               href="/dashboard"
+              prefetch={false}
               className={`${CTA} bg-[var(--hero-blue)] text-white hover:bg-[var(--hero-blue-hi)]`}
             >
               Start a scan

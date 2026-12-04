@@ -16,7 +16,7 @@ import {
 const SITEVERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 
 function request() {
-  return new Request("https://scrutapp.vercel.app/api/waitlist", {
+  return new Request("https://securoapp.vercel.app/api/waitlist", {
     method: "POST",
     headers: { "cf-connecting-ip": "203.0.113.7" },
   });
@@ -32,7 +32,7 @@ function siteverify(body: unknown, status = 200) {
 beforeEach(() => {
   vi.stubEnv("NEXT_PUBLIC_TURNSTILE_SITE_KEY", "site-key");
   vi.stubEnv("TURNSTILE_SECRET_KEY", "server-secret");
-  vi.stubEnv("TURNSTILE_HOSTNAMES", "scrutapp.vercel.app");
+  vi.stubEnv("TURNSTILE_HOSTNAMES", "securoapp.vercel.app");
   vi.stubGlobal("fetch", vi.fn());
 });
 
@@ -60,8 +60,8 @@ describe("Turnstile configuration", () => {
   });
 
   it("normalizes the hostname allowlist", () => {
-    vi.stubEnv("TURNSTILE_HOSTNAMES", " ScrutApp.Vercel.App , localhost , ");
-    expect(turnstileHostnames()).toEqual(new Set(["scrutapp.vercel.app", "localhost"]));
+    vi.stubEnv("TURNSTILE_HOSTNAMES", " SecuroApp.Vercel.App , localhost , ");
+    expect(turnstileHostnames()).toEqual(new Set(["securoapp.vercel.app", "localhost"]));
   });
 
   it("allows the write when disabled, without calling Siteverify", async () => {
@@ -95,7 +95,7 @@ describe("verifyTurnstile", () => {
 
   it("accepts a token only after success, action and hostname all match", async () => {
     const fetchMock = vi.fn(async () =>
-      siteverify({ success: true, action: "waitlist", hostname: "scrutapp.vercel.app" })
+      siteverify({ success: true, action: "waitlist", hostname: "securoapp.vercel.app" })
     );
     vi.stubGlobal("fetch", fetchMock);
 
@@ -115,7 +115,7 @@ describe("verifyTurnstile", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () =>
-        siteverify({ success: true, action: "scan", hostname: "scrutapp.vercel.app" })
+        siteverify({ success: true, action: "scan", hostname: "securoapp.vercel.app" })
       )
     );
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -172,11 +172,11 @@ describe("verifyTurnstile", () => {
 
   it("does not send remoteip when the request has no client address", async () => {
     const fetchMock = vi.fn(async () =>
-      siteverify({ success: true, action: "waitlist", hostname: "scrutapp.vercel.app" })
+      siteverify({ success: true, action: "waitlist", hostname: "securoapp.vercel.app" })
     );
     vi.stubGlobal("fetch", fetchMock);
 
-    const req = new Request("https://scrutapp.vercel.app/api/waitlist", { method: "POST" });
+    const req = new Request("https://securoapp.vercel.app/api/waitlist", { method: "POST" });
     const verdict = await verifyTurnstile(req, "token", "waitlist");
 
     expect(verdict).toEqual({ ok: true, skipped: false });
