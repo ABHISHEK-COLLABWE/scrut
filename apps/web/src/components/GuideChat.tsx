@@ -197,6 +197,10 @@ export default function GuideChat() {
   const [pos, setPos] = useState<GuidePos | null>(null);
   const [dragging, setDragging] = useState(false);
   const [animateBot, setAnimateBot] = useState(false);
+  /* The launcher is fixed to the bottom-right corner — the same corner the
+     footer's social row lives in. Lift it while that row is on screen so the
+     widget never sits on top of the links it is meant to sit beside. */
+  const [footerRowVisible, setFooterRowVisible] = useState(false);
   const posRef = useRef<GuidePos | null>(null);
   const dragRef = useRef<{ px: number; py: number; x: number; y: number; w: number; h: number } | null>(null);
   const movedRef = useRef(false);
@@ -208,6 +212,16 @@ export default function GuideChat() {
 
   useEffect(() => {
     setSpeakPref(speakReplyEnabled());
+  }, []);
+
+  useEffect(() => {
+    const row = document.querySelector(".scrut-footer-bottom");
+    if (!row || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver((entries) => {
+      setFooterRowVisible(entries[0]?.isIntersecting ?? false);
+    });
+    io.observe(row);
+    return () => io.disconnect();
   }, []);
   /* The 700 KB APNG is ambient decoration; it has no business competing with
      the hero copy on first paint. Show the 5.8 KB still, and swap the native
@@ -517,9 +531,9 @@ export default function GuideChat() {
       <div
         ref={launcherRef}
         style={posStyle}
-        className={`fixed right-4 bottom-4 z-50 touch-none select-none sm:right-6 sm:bottom-6 ${
-          dragging ? "cursor-grabbing" : "cursor-grab"
-        }`}
+        className={`fixed right-4 z-50 touch-none select-none transition-[bottom] duration-300 ease-out motion-reduce:transition-none sm:right-6 ${
+          footerRowVisible ? "bottom-40" : "bottom-4 sm:bottom-6"
+        } ${dragging ? "cursor-grabbing" : "cursor-grab"}`}
         data-role="guide-chat"
         onPointerDown={startDrag}
         onPointerUp={endDrag}
