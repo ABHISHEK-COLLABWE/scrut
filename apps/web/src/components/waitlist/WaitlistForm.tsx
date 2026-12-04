@@ -2,6 +2,11 @@
 
 import { useId, useState, type FormEvent } from "react";
 import Icon from "@/components/Icon";
+import TurnstileWidget from "./TurnstileWidget";
+
+// Inlined at build time. Empty in local/dev until a widget exists; the server
+// independently checks TURNSTILE_SECRET_KEY, so the client cannot enable it.
+const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() ?? "";
 
 /**
  * The only action on the page: an email in, a place in line out.
@@ -30,6 +35,8 @@ export default function WaitlistForm({
   const [status, setStatus] = useState<"idle" | "busy" | "done">("idle");
   const [position, setPosition] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileReset, setTurnstileReset] = useState(0);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -39,13 +46,21 @@ export default function WaitlistForm({
       setError("Enter a valid email address.");
       return;
     }
+    if (TURNSTILE_SITE_KEY && !turnstileToken) {
+      setError("Verification is still loading — try again in a second.");
+      return;
+    }
     setStatus("busy");
     setError(null);
     try {
       const res = await fetch("/api/waitlist", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ email: value, source }),
+        body: JSON.stringify({
+          email: value,
+          source,
+          ...(TURNSTILE_SITE_KEY ? { turnstileToken } : {}),
+        }),
       });
       const data = (await res.json().catch(() => null)) as
         | { ok?: boolean; position?: number; error?: string }
@@ -53,6 +68,10 @@ export default function WaitlistForm({
       if (!res.ok || !data?.ok) {
         setStatus("idle");
         setError(data?.error ?? "Could not save that right now. Try again.");
+        if (TURNSTILE_SITE_KEY) {
+          setTurnstileToken("");
+          setTurnstileReset((n) => n + 1);
+        }
         return;
       }
       const place = typeof data.position === "number" ? data.position : null;
@@ -62,6 +81,10 @@ export default function WaitlistForm({
     } catch {
       setStatus("idle");
       setError("Network hiccup. Try again.");
+      if (TURNSTILE_SITE_KEY) {
+        setTurnstileToken("");
+        setTurnstileReset((n) => n + 1);
+      }
     }
   }
 
@@ -130,6 +153,14 @@ export default function WaitlistForm({
           )}
         </button>
       </div>
+
+      <TurnstileWidget
+        siteKey={TURNSTILE_SITE_KEY}
+        action="waitlist"
+        onToken={setTurnstileToken}
+        resetKey={turnstileReset}
+        className="mt-2"
+      />
 
       <p className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[10.5px] uppercase tracking-[0.14em] text-[#A1A1AA]">
         <span>Pro free for the beta</span>

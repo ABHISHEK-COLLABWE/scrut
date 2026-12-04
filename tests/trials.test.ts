@@ -67,7 +67,7 @@ describe("daily admission is atomic", () => {
   it("both intake paths ride the gate, not a separate count", () => {
     // createScan hands the gate to the insert and reports the refusal.
     expect(scanLib).toContain("data.scans.createGated(");
-    expect(scanLib).toContain('return { ok: false, reason: "free_limit" };');
+    expect(scanLib).toContain('reason: gated.reason === "active" ? "active_limit" : "free_limit"');
     // The adapter converts the window to epoch ms for the mutation.
     expect(dbAdapter).toContain("since: gate.since.getTime()");
     expect(dbAdapter).toContain("dailyLimit: gate.dailyLimit");

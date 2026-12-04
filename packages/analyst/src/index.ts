@@ -14,6 +14,7 @@ import { panelSize } from "./models.js";
 
 export type { Analyst, AnalystContext, AnalystResult, AnalystEvent } from "./interface.js";
 export { PipelineAnalyst, HeuristicAnalyst } from "./pipeline.js";
+export { isSecretBearingPath } from "./digest-scope.js";
 export { BuddyAgentAnalyst } from "./buddy-agent.js";
 export {
   extractJson,

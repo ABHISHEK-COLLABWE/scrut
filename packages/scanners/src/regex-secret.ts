@@ -1,6 +1,6 @@
 import { readFile, readdir, stat } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
-import type { RawFinding } from "@vibesec/core";
+import type { RawFinding } from "@scrut/core";
 
 /**
  * Offline fallback secret scanner. Used when the gitleaks binary is not
@@ -17,6 +17,27 @@ const TEXT_EXTS = new Set([
   ".txt", ".html", ".css", ".xml", ".toml", ".ini", ".cfg", "",
 ]);
 
+/**
+ * Files whose whole purpose is to hold a credential, matched on the file NAME.
+ *
+ * `extOf` cannot see these: `.env.local` and `.env.production` report
+ * `.local` / `.production`, and a private key has no extension at all. They
+ * used to be skipped for that reason — which mattered little while the analyst
+ * shipped their contents to the model anyway. The analyst now withholds them
+ * (see `isSecretBearingPath` in the analyst package), so this scanner is the
+ * only thing left that reports a committed `.env.local`, and the two lists
+ * have to agree or the finding silently disappears.
+ */
+const SECRET_FILE_NAME =
+  /^(?:\.env(?:rc|\..+)?|.+\.env|id_(?:rsa|dsa|ecdsa|ed25519)|.+\.(?:pem|key|p12|pfx|jks|keystore|ppk)|\.netrc|\.npmrc|\.pgpass|\.htpasswd|credentials(?:\.json)?|secrets\.(?:json|ya?ml))$/i;
+
+function isSecretFile(rel: string): boolean {
+  const base = rel.split("/").pop() ?? "";
+  // A template shows the shape of the config without carrying a value.
+  if (/\.(example|sample|template)$/i.test(base)) return false;
+  return SECRET_FILE_NAME.test(base);
+}
+
 const PATTERNS: Array<{ re: RegExp; rule: string; label: string; cwe: string }> = [
   { re: /(?:sk|pk)_(?:test|live)_[A-Za-z0-9]{20,}/, rule: "stripe-key", label: "Stripe secret key", cwe: "CWE-798" },
   { re: /AKIA[0-9A-Z]{16}/, rule: "aws-access-key", label: "AWS access key ID", cwe: "CWE-798" },
@@ -31,7 +52,17 @@ const PATTERNS: Array<{ re: RegExp; rule: string; label: string; cwe: string }> 
   { re: /sk-[A-Za-z0-9]{20,}T3BlbkFJ[A-Za-z0-9]{20,}/, rule: "openai-key", label: "OpenAI API key", cwe: "CWE-798" },
 ];
 
-const ENV_ASSIGN = /(?:^|[\s"'`])((?:[A-Z0-9_]{2,32})\s*=\s*['"`][^'"`\n]{8,}['"`])/;
+/**
+ * `KEY=value` on its own line.
+ *
+ * Quotes are optional. The previous pattern required them, which meant the one
+ * rule whose job is "this file should not be in the repo" was blind to the
+ * unquoted form that real `.env` files actually use — including this repo's own
+ * `fixtures/vuln-app/.env`. Values are still length-bounded and `#`-delimited
+ * so a comment or a path fragment cannot pass for a credential.
+ */
+const ENV_ASSIGN =
+  /^(?:export\s+)?((?:[A-Za-z0-9_]{2,64})\s*=\s*(?:['"`][^'"`\n]{8,}['"`]|[^\s#'"`][^\s#]{7,}))$/;
 
 export async function regexSecretScan(
   repoPath: string,
@@ -41,7 +72,8 @@ export async function regexSecretScan(
   await walk(repoPath, repoPath, async (file, rel) => {
     if (signal?.aborted) return;
     const ext = extOf(rel);
-    if (!TEXT_EXTS.has(ext)) return;
+    const secretFile = isSecretFile(rel);
+    if (!TEXT_EXTS.has(ext) && !secretFile) return;
     if (rel.includes(".env.example") || rel.includes("example")) return;
     let content: string;
     try {
@@ -56,8 +88,10 @@ export async function regexSecretScan(
       for (let i = 0; i < lines.length; i++) {
         const m = re.exec(lines[i]!);
         if (!m) continue;
-        // Extra: flag generic KEY=SECRET assignments only in .env-ish files
-        if (rule === "hex-64-secret" && !looksLikeSecretLine(lines[i]!)) continue;
+        // Extra: flag generic KEY=SECRET assignments only in .env-ish files.
+        // Inside a credential file the context is the file itself, so the
+        // line need not also spell out "secret" to qualify.
+        if (rule === "hex-64-secret" && !secretFile && !looksLikeSecretLine(lines[i]!)) continue;
         findings.push({
           tool: "regex-secret",
           ruleId: rule,
@@ -77,9 +111,9 @@ export async function regexSecretScan(
       for (let i = 0; i < lines.length; i++) {
         const line = lines[i]!;
         if (line.trim().startsWith("#")) continue;
-        const m = ENV_ASSIGN.exec(line);
+        const m = ENV_ASSIGN.exec(line.trim());
         if (!m) continue;
-        const key = line.split("=")[0]?.trim() ?? "";
+        const key = line.trim().replace(/^export\s+/i, "").split("=")[0]?.trim() ?? "";
         if (isCommonNonSecret(key)) continue;
         findings.push({
           tool: "regex-secret",

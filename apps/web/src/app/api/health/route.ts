@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
-import { data } from "@vibesec/db";
-import { describeAnalystConfig } from "@vibesec/analyst";
+import { data } from "@scrut/db";
+import { describeAnalystConfig } from "@scrut/analyst";
 import { describeBillingConfig } from "@/lib/billing";
+import { queueDepthLimit } from "@/lib/queue";
 
 export const dynamic = "force-dynamic";
 
@@ -33,6 +34,18 @@ export async function GET() {
     .catch(() => false);
   const dbMs = Math.round(performance.now() - started);
   const analyst = describeAnalystConfig();
+  // Queue depth is the early warning for "uploads succeed but nothing
+  // scans." It is reported, not folded into `ok`: a saturated queue should
+  // wake an operator, not evict healthy web instances from the load balancer.
+  const queueLimit = queueDepthLimit();
+  const queueDepth = await Promise.resolve()
+    .then(() => data.jobs.depth(queueLimit + 1))
+    .catch(() => null);
+  // Age is the part depth cannot show: ten jobs behind a dead worker and ten
+  // jobs behind a busy one read identically until you look at the wait.
+  const queueStats = await Promise.resolve()
+    .then(() => data.jobs.stats(queueLimit + 1))
+    .catch(() => null);
   return NextResponse.json(
     {
       ok: dbOk,
@@ -54,6 +67,18 @@ export async function GET() {
       // Names, never secrets: whether money may be taken and whether the
       // events that grant the plan can be verified at all.
       billing: describeBillingConfig(),
+      queue:
+        queueDepth === null
+          ? null
+          : {
+              queued: queueDepth,
+              limit: queueLimit,
+              saturated: queueDepth >= queueLimit,
+              running: queueStats?.running ?? null,
+              oldestQueuedAgeSec: queueStats?.oldestQueuedAt
+                ? Math.max(0, Math.floor((Date.now() - queueStats.oldestQueuedAt) / 1000))
+                : null,
+            },
     },
     { status: dbOk ? 200 : 503 }
   );

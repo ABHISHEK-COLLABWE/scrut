@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from "vitest";
  * — a boolean, a mode name, and public model ids — is exactly what survives.
  */
 
-vi.mock("@vibesec/db", () => ({
+vi.mock("@scrut/db", () => ({
   data: { health: { ping: vi.fn(async () => undefined) } },
 }));
 
@@ -16,7 +16,7 @@ vi.mock("@/lib/billing", () => ({
   describeBillingConfig: () => ({ configured: false, webhookKey: "n/a" }),
 }));
 
-vi.mock("@vibesec/analyst", () => ({
+vi.mock("@scrut/analyst", () => ({
   describeAnalystConfig: () => ({
     mode: "buddy",
     configured: true,
@@ -52,10 +52,10 @@ describe("the public health view of the AI layer", () => {
     // projection must likewise omit, not throw.
     const vi2 = await import("vitest");
     vi2.vi.resetModules();
-    await vi2.vi.doMock("@vibesec/analyst", () => ({
+    await vi2.vi.doMock("@scrut/analyst", () => ({
       describeAnalystConfig: () => ({ mode: "test" }),
     }));
-    await vi2.vi.doMock("@vibesec/db", () => ({
+    await vi2.vi.doMock("@scrut/db", () => ({
       data: { health: { ping: vi2.vi.fn(async () => undefined) } },
     }));
     await vi2.vi.doMock("@/lib/billing", () => ({

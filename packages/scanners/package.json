@@ -1,5 +1,5 @@
 {
-  "name": "@vibesec/scanners",
+  "name": "@scrut/scanners",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -11,7 +11,7 @@
   },
   "dependencies": {
     "@typescript-eslint/parser": "^8.70.0",
-    "@vibesec/core": "*",
+    "@scrut/core": "*",
     "eslint": "^9.39.5",
     "eslint-plugin-no-unsanitized": "^4.1.5",
     "eslint-plugin-security": "^4.0.1"

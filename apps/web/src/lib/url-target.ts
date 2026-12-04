@@ -1,6 +1,6 @@
 import type { IncomingMessage } from "node:http";
 import { lookup } from "node:dns/promises";
-import { isBlockedHostname, isPrivateIp } from "@vibesec/core";
+import { isBlockedHostname, isPrivateIp } from "@scrut/core";
 import { UserSafeError } from "./failure.js";
 
 /**
@@ -119,7 +119,7 @@ export async function probePublicTarget(
         method: "GET",
         redirect: "manual",
         signal: deadline,
-        headers: { "user-agent": "secura-recon/0.1", accept: "*/*" },
+        headers: { "user-agent": "scrut-recon/0.1", accept: "*/*" },
       });
     } catch {
       return false;

@@ -1,7 +1,10 @@
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { createWriteStream } from "node:fs";
+import { mkdir, open, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { Readable } from "node:stream";
+import { pipeline as streamPipeline } from "node:stream/promises";
 import {
   consolidateFindings,
   enrichFinding,
@@ -9,39 +12,40 @@ import {
   normalizeRaw,
   riskScore,
   type Finding,
-} from "@vibesec/core";
-import { runDeterministicScanners, runLiveDast } from "@vibesec/scanners";
+} from "@scrut/core";
+import { runDeterministicScanners, runLiveDast, runZapScan } from "@scrut/scanners";
 import {
   createAnalystFromEnv,
   type AnalystContext,
   type AnalystEvent,
   type AnalystResult,
-} from "@vibesec/analyst";
-import { data } from "@vibesec/db";
+} from "@scrut/analyst";
+import { data } from "@scrut/db";
 import { UserSafeError, userSafeFailureLine } from "../failure.js";
 import { deleteArchive, getArchive } from "../archive-store.js";
 import { runPresenceAudit } from "../presence-node.js";
 import { probePublicTarget, validateTargetUrl } from "../url-target.js";
 import { purgeSupersededRuns } from "../scans.js";
 import type { PresenceRecommendation } from "../presence.js";
-import { extractZip } from "./extract.js";
+import { extractZip, preflightZipFile, UnsafeArchiveError } from "./extract.js";
+import { configuredUploadMb } from "../upload-limit.js";
 import { formatMb } from "../zip-limits.js";
 import { buildRepoMap } from "./repomap.js";
 
 /**
  * The scan pipeline.
  *
- * This runs *inside the request* that accepted the upload (kicked off with
- * `after()` once the response has gone out), not in a separate worker process.
- * That is a deliberate consequence of the deploy target: Vercel is serverless,
- * so there is no long-lived process to host a queue consumer, and no way to
- * install the gitleaks/nuclei/semgrep binaries. The pipeline therefore relies on
- * the pure-JavaScript scanners (entropy/regex secrets and lockfile advisories),
- * and each unavailable tool is reported in the transcript as skipped rather than
- * silently counted as a clean result.
+ * This runs in the standalone scan worker, not in the request that accepted
+ * the upload. The request only stores the bytes and enqueues a `scan_jobs`
+ * row; `scripts/scan-worker.ts` claims the row, renews its lease, and calls
+ * this pipeline. Production never takes the local-only inline fallback.
+ *
+ * The pure-JavaScript scanners still run in-process; tools that need a binary
+ * (gitleaks, nuclei, semgrep) are reported as skipped when the worker host
+ * has not installed them. Nothing is silently counted as a clean result.
  *
  * Everything durable goes to Convex, which is also what the UI reads, so a
- * scan survives the function being frozen or recycled mid-run: the report is
+ * scan survives the worker being frozen or recycled mid-run: the report is
  * rebuilt from stored rows, and the status poll in the event stream terminates
  * clients when a scan can no longer progress.
  */
@@ -49,9 +53,9 @@ import { buildRepoMap } from "./repomap.js";
 /**
  * Scratch space for extraction.
  *
- * Defaults to the OS temp directory rather than a project-relative folder: the
- * deployed filesystem is read-only apart from /tmp, so anything else fails at
- * the first mkdir.
+ * Defaults to the OS temp directory rather than a project-relative folder:
+ * serverless filesystems are read-only apart from /tmp, and the worker image
+ * points this at its writable scratch volume (UPLOAD_DIR).
  */
 const UPLOAD_DIR = process.env.UPLOAD_DIR?.trim()
   ? // A relative UPLOAD_DIR (e.g. `./data/uploads`, authored for a volume
@@ -59,8 +63,10 @@ const UPLOAD_DIR = process.env.UPLOAD_DIR?.trim()
     // ESLint's `cwd` rejects one with "'cwd' must be an absolute path". Resolve
     // against the process cwd so the value stays portable.
     resolve(process.env.UPLOAD_DIR.trim())
-  : join(tmpdir(), "loopguard");
+  : join(tmpdir(), "scrut");
 const WORK_DIR = join(UPLOAD_DIR, "work");
+const MAX_ARCHIVE_BYTES =
+  configuredUploadMb(process.env.MAX_UPLOAD_MB) * 1024 * 1024;
 
 /**
  * A scratch path for one assembled archive. Unique per call: two finalize
@@ -95,9 +101,32 @@ type EmitFn = (
   meta?: Record<string, unknown>
 ) => void;
 
+export interface ScanJobOptions {
+  /** 1-based attempt number from the durable queue. */
+  attempt?: number;
+  /** Total attempts this job is allowed. */
+  maxAttempts?: number;
+}
+
+/**
+ * Errors that represent bad input, not a temporary infrastructure failure.
+ * Retrying a corrupt zip or a private target just burns a worker slot.
+ */
+class TransientScanError extends Error {}
+
+function isRetryableScanError(err: unknown): boolean {
+  if (err instanceof UnsafeArchiveError) return false;
+  if (err instanceof UserSafeError) return false;
+  if (err && typeof err === "object" && (err as { name?: string }).name === "AbortError") {
+    return true;
+  }
+  return true;
+}
+
 export async function processScanJob(
   jobData: ScanJobData,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  options: ScanJobOptions = {}
 ): Promise<void> {
   const { scanId, archive: preloadedArchive, archivePath: preloadedPath } = jobData;
   const workdir = join(WORK_DIR, scanId);
@@ -105,6 +134,9 @@ export async function processScanJob(
   // Set once the row is read; the object outlives the try block, so its key has
   // to as well or `finally` cannot remove it.
   let storedArchiveKey: string | null = null;
+  // Set before throwing a retryable failure. `finally` must NOT delete the
+  // archive or slices in that case: the next attempt is supposed to read them.
+  let preserveForRetry = false;
 
   // Every event goes straight to Convex — that single write is both the live
   // feed (the client polls for new rows) and the permanent transcript. There is
@@ -160,12 +192,15 @@ export async function processScanJob(
     if (!scan) throw new UserSafeError("scan row not found");
     storedArchiveKey = scan.archiveKey;
     // A chunked upload has no row copy and no single blob: its slices ARE the
-    // storage of record. Finalize already downloaded and validated them in
-    // this same invocation and handed the bytes over, so they are not fetched
-    // again; a pipeline started without them (a future worker) falls back to
-    // the slice rows. Anything with none of the three shapes has nothing to
-    // scan.
+    // storage of record. The finalize request never reads them; this process
+    // assembles and validates them below. Anything with none of the three
+    // shapes has nothing to scan.
     let sliceArchive: Uint8Array | null = preloadedArchive ?? null;
+    // Chunked uploads are assembled HERE, not in the request that finalized
+    // them. The request only commits the queued row; a worker then streams
+    // slices to disk one at a time. A 500 MB archive never has to fit in the
+    // web function's memory or its 300-second invocation window.
+    let sliceNative = false;
     if (
       !preloadedPath &&
       !sliceArchive &&
@@ -175,22 +210,19 @@ export async function processScanJob(
     ) {
       const sliceRows = await data.chunks.listWithUrls(scanId);
       if (!sliceRows.length) throw new UserSafeError("scan has no uploaded archive to scan");
-      // Defensive re-check of finalize's contiguity verdict: gaps read as an
-      // interrupted upload, not a corrupt zip.
       if (sliceRows.some((c, i) => c.seq !== i)) {
         throw new UserSafeError("uploaded pieces are missing — start the scan again");
       }
       if (sliceRows.some((c) => !c.url)) {
         throw new UserSafeError("uploaded pieces expired — start the scan again");
       }
-      const parts = await Promise.all(
-        sliceRows.map(async (c) => {
-          const res = await fetch(c.url as string);
-          if (!res.ok) throw new UserSafeError(`slice ${c.seq} could not be read (${res.status})`);
-          return new Uint8Array(await res.arrayBuffer());
-        })
-      );
-      sliceArchive = concatBytes(parts);
+      await mkdir(WORK_DIR, { recursive: true });
+      const assembled = join(WORK_DIR, `${scanId}-${randomUUID()}.zip`);
+      // Register the path before assembly: `finally` must remove even a
+      // partial file when assembly fails before returning.
+      zipPath = assembled;
+      await assembleSlices(scanId, sliceRows, assembled, signal);
+      sliceNative = true;
     }
 
     await data.scans.updateStatus(scanId, { status: "running", startedAt: new Date() });
@@ -227,7 +259,7 @@ export async function processScanJob(
       // there; scanning reads it from that path, so the upload never has to
       // exist in memory whole.
       zipPath = preloadedPath;
-    } else {
+    } else if (!sliceNative) {
       let storedArchive: Uint8Array | null = null;
       if (!sliceArchive && scan.archiveStorageId) {
         const url = await data.scans.archiveUrl(scanId);
@@ -250,6 +282,7 @@ export async function processScanJob(
     if (scan.sourceKind === "url") {
       emit("SCANNER", "info", "Remote target scan — skipping archive extraction and static scanners");
     } else {
+      if (!zipPath) throw new UserSafeError("the uploaded archive is missing — start the scan again");
       const { files, skippedFiles, skippedBytes } = await extractZip(zipPath, workdir, signal);
       emit(
         "SCANNER",
@@ -388,6 +421,31 @@ export async function processScanJob(
       }
     );
 
+    // 4.4 OWASP ZAP against a public target. Unlike the archive path, a URL
+    // scan has a target ZAP can reach directly, so this is real DAST rather
+    // than an in-process approximation. Opt-in by setting ZAP_BASE_URL; the
+    // adapter handles an unreachable daemon as a named warning, never a clean
+    // result. Active scanning is separately gated by ZAP_ACTIVE_SCAN=1.
+    if (remoteTarget && process.env.ZAP_BASE_URL?.trim()) {
+      emit("RT-01", "info", "OWASP ZAP: probing the live target");
+      try {
+        const zap = await runZapScan(remoteTarget, signal);
+        if (zap) {
+          for (const warning of zap.warnings) emit("RT-01", "warn", warning);
+          if (zap.raw.length > 0) {
+            emit("RT-01", "error", `OWASP ZAP found ${zap.raw.length} live issue(s)`);
+            scanRes.raw.push(...zap.raw);
+            scanRes.toolsUsed.push("zap");
+          } else {
+            emit("RT-01", "success", "OWASP ZAP done: no alerts on the live target");
+          }
+        }
+      } catch (err) {
+        console.warn(`[scan ${scanId}] OWASP ZAP failed (non-fatal)`, err);
+        emit("RT-01", "warn", "OWASP ZAP could not run — continuing with the other checks");
+      }
+    }
+
     // 4.5 Live DAST pass (opt-in): boot the app, attack it with Nuclei.
     // With DAST_SANDBOX_URL set, the pass runs on the disposable sandbox worker
     // (sandbox/README.md) and the original archive is what gets booted there;
@@ -397,6 +455,7 @@ export async function processScanJob(
       try {
         // DAST is opt-in and sandbox-hosted, so reading the archive back for
         // it is an edge case; the normal path keeps it on disk.
+        if (!zipPath) throw new UserSafeError("the uploaded archive is missing — start the scan again");
         const dastArchive = bufferArchive ?? new Uint8Array(await readFile(zipPath));
         const dast = await runLiveDast(
           workdir,
@@ -651,12 +710,48 @@ export async function processScanJob(
 
     emit("JUDGE", "success", `Verdict ready — risk score ${score}/100, ${finalFindings.length} finding(s)`);
   } catch (err) {
+    // A mutation can commit and still reject on a lost response. If the
+    // report is already done, do not overwrite it with a retry/failure: the
+    // findings are committed and `finally` will reclaim the input bytes.
+    const settled = await data.scans.get(scanId).catch(() => null);
+    if (settled?.status === "done") return;
+
     // The transcript and the scan's error field are user surfaces: they get
     // the authored, user-safe line (or the canned one), and never raw
     // err.message text, which can carry server paths, signed storage URLs and
     // stack fragments from the dependencies underneath this run. The full
     // diagnosis stays in the operator console.
     const detail = err instanceof Error ? err.message : String(err);
+    const attempt = options.attempt ?? 1;
+    const maxAttempts = Math.max(1, options.maxAttempts ?? 1);
+    const aborted = signal?.aborted === true;
+    const retryable = attempt < maxAttempts && isRetryableScanError(err);
+
+    // A retryable failure (or a worker shutdown/lease loss) must leave the
+    // archive and slice rows alive. The queue owns the next attempt; deleting
+    // the bytes here is what made retries impossible in the old after() path.
+    if (aborted || retryable) {
+      preserveForRetry = true;
+      console.error(
+        `[scan ${scanId}] ${aborted ? "aborted" : "temporary failure"} (attempt ${attempt}/${maxAttempts}):`,
+        detail
+      );
+      if (!aborted) {
+        const safe = userSafeFailureLine(err);
+        emit("SYSTEM", "warn", `Temporary failure: ${safe} — retrying automatically`);
+        await flushEvents();
+        await data.scans
+          .updateStatus(scanId, {
+            status: "queued",
+            error: "Scan hit a temporary problem — retrying automatically.",
+            startedAt: null,
+            finishedAt: null,
+          })
+          .catch((dbErr) => console.error("[scan] failed to requeue", dbErr));
+      }
+      throw err;
+    }
+
     console.error(`[scan ${scanId}] failed:`, detail);
     const safe = userSafeFailureLine(err);
     emit("SYSTEM", "error", `Scan failed: ${safe}`);
@@ -678,34 +773,42 @@ export async function processScanJob(
     // of someone's source (and its secrets) past that point is a liability.
     if (zipPath) await rm(zipPath, { force: true }).catch(() => {});
     await rm(workdir, { recursive: true, force: true }).catch(() => {});
-    // Same for the stored copy: object first, then the pointer to it, so a
-    // failed delete never leaves the row claiming an object that is gone.
-    if (storedArchiveKey) {
-      await deleteArchive(storedArchiveKey).catch((err) =>
-        console.error(`[scan ${scanId}] could not delete archive`, err)
-      );
-    }
-    await data.scans.clearArchive(scanId).catch(() => {});
-    // Slice-native scans: their slice rows are this run's disposable
-    // footprint as well — collected here with the rest, on success and on
-    // failure. Free no-ops for single-body and remote scans (no slice rows).
-    await data.chunks.removeByScan(scanId).catch(() => {});
-    // This run has reached a terminal state (the write above already ran
-    // inside try/catch). Any earlier *terminated* run of the same project is a
-    // stacked duplicate of it — replaced, so the rail lists the project once.
-    // A sibling run still in flight is not terminal, so the sweep cannot
-    // delete a live map mid-write; and only runs older than this one die,
-    // never the newer run.
-    const finished = await data.scans.get(scanId).catch(() => null);
-    if (finished) {
-      await purgeSupersededRuns({
-        id: scanId,
-        ownerId: finished.ownerId,
-        sourceName: finished.sourceName,
-        createdAt: finished.createdAt,
-      }).catch((err) =>
-        console.error(`[scan ${scanId}] supersede sweep failed:`, err)
-      );
+    if (!preserveForRetry) {
+      // Same for the stored copy: object first, then the pointer to it, so a
+      // failed delete never leaves the row claiming an object that is gone.
+      let objectGone = true;
+      if (storedArchiveKey) {
+        objectGone = await deleteArchive(storedArchiveKey)
+          .then(() => true)
+          .catch((err) => {
+            console.error(`[scan ${scanId}] could not delete archive`, err);
+            return false;
+          });
+      }
+      // Keep the pointer when the object delete failed; the archive sweep
+      // can retry from it. Clearing it here would orphan paid storage.
+      if (objectGone) await data.scans.clearArchive(scanId).catch(() => {});
+      // Slice-native scans: their slice rows are this run's disposable
+      // footprint as well — collected here with the rest, on success and on
+      // failure. Free no-ops for single-body and remote scans (no slice rows).
+      await data.chunks.removeByScan(scanId).catch(() => {});
+      // This run has reached a terminal state (the write above already ran
+      // inside try/catch). Any earlier *terminated* run of the same project is a
+      // stacked duplicate of it — replaced, so the rail lists the project once.
+      // A sibling run still in flight is not terminal, so the sweep cannot
+      // delete a live map mid-write; and only runs older than this one die,
+      // never the newer run.
+      const finished = await data.scans.get(scanId).catch(() => null);
+      if (finished) {
+        await purgeSupersededRuns({
+          id: scanId,
+          ownerId: finished.ownerId,
+          sourceName: finished.sourceName,
+          createdAt: finished.createdAt,
+        }).catch((err) =>
+          console.error(`[scan ${scanId}] supersede sweep failed:`, err)
+        );
+      }
     }
   }
 }
@@ -771,16 +874,111 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/** Join the downloaded upload slices back into the original archive. */
-function concatBytes(parts: Uint8Array[]): Uint8Array {
-  const total = parts.reduce((n, p) => n + p.byteLength, 0);
-  const out = new Uint8Array(total);
-  let at = 0;
-  for (const p of parts) {
-    out.set(p, at);
-    at += p.byteLength;
+type SliceRef = { seq: number; size: number; url: string | null };
+
+/**
+ * Assemble a chunked upload on disk with bounded memory and full validation.
+ *
+ * The web request no longer downloads 500 MB only to hand the bytes to a
+ * pipeline that may be killed at 300 seconds. This runs in the worker, six
+ * slices in flight (about 21 MB peak), and applies the same checks the
+ * single-archive POST applies before extraction: contiguity, exact sizes,
+ * overall ceiling, magic bytes, and central-directory preflight.
+ */
+async function assembleSlices(
+  scanId: string,
+  rows: SliceRef[],
+  destination: string,
+  signal?: AbortSignal
+): Promise<void> {
+  const out = createWriteStream(destination);
+  let finishErr: Error | null = null;
+  const finished = new Promise<void>((resolve) => {
+    out.once("finish", resolve);
+    out.once("error", (err) => {
+      finishErr = err;
+      resolve();
+    });
+  });
+  let received = 0;
+  try {
+    const WINDOW = 6;
+    for (let start = 0; start < rows.length; start += WINDOW) {
+      if (signal?.aborted) {
+        throw Object.assign(new TransientScanError("scan aborted"), { name: "AbortError" });
+      }
+      const group = rows.slice(start, start + WINDOW);
+      const parts = await Promise.all(
+        group.map(async (c) => {
+          if (!c.url) throw new UserSafeError("uploaded pieces expired — start the scan again");
+          const res = await fetch(c.url, { signal });
+          if (!res.ok) {
+            // 4xx means the storage grant is gone; a retry cannot bring it
+            // back. 5xx is transient and should use the queue's retry budget.
+            if (res.status >= 400 && res.status < 500) {
+              throw new UserSafeError("uploaded pieces expired — start the scan again");
+            }
+            throw new TransientScanError(`slice ${c.seq} could not be read (${res.status})`);
+          }
+          const part = Buffer.from(await res.arrayBuffer());
+          if (part.byteLength !== c.size) {
+            throw new TransientScanError(`slice ${c.seq} size mismatch`);
+          }
+          return part;
+        })
+      );
+      for (const part of parts) {
+        received += part.byteLength;
+        if (received > MAX_ARCHIVE_BYTES) {
+          throw new UnsafeArchiveError(`Archive too large (max ${formatMb(MAX_ARCHIVE_BYTES)}).`);
+        }
+        await streamPipeline(Readable.from(part), out, { end: false });
+      }
+    }
+    out.end();
+    await finished;
+    if (finishErr) throw finishErr;
+  } catch (err) {
+    out.destroy();
+    await rm(destination, { force: true }).catch(() => {});
+    throw err;
   }
-  return out;
+
+  const info = await stat(destination);
+  if (info.size > MAX_ARCHIVE_BYTES) {
+    await rm(destination, { force: true }).catch(() => {});
+    throw new UnsafeArchiveError(`Archive too large (max ${formatMb(MAX_ARCHIVE_BYTES)}).`);
+  }
+  if (info.size < 22) {
+    await rm(destination, { force: true }).catch(() => {});
+    throw new UnsafeArchiveError("That archive looks empty.");
+  }
+
+  const head = Buffer.alloc(4);
+  const fh = await open(destination, "r");
+  try {
+    await fh.read(head, 0, 4, 0);
+  } finally {
+    await fh.close();
+  }
+  if (head[0] !== 0x50 || head[1] !== 0x4b) {
+    await rm(destination, { force: true }).catch(() => {});
+    throw new UnsafeArchiveError("That file is not a valid .zip archive.");
+  }
+  try {
+    const preflight = await preflightZipFile(destination);
+    if (preflight.entries === 0) {
+      await rm(destination, { force: true }).catch(() => {});
+      throw new UnsafeArchiveError(
+        "No scannable source files found — that archive is all assets, dependencies or build output."
+      );
+    }
+  } catch (err) {
+    await rm(destination, { force: true }).catch(() => {});
+    if (err instanceof UnsafeArchiveError) throw err;
+    throw new UnsafeArchiveError("That file is not a valid .zip archive.");
+  }
+  console.info(`[scan ${scanId}] assembled ${rows.length} slice(s), ${formatMb(info.size)}`);
 }
 
 function dedupeFindings(fs: Finding[]): Finding[] {

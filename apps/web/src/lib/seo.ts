@@ -12,19 +12,16 @@ import {
  *
  * Search engines and answer engines both need absolute URLs, one stable
  * description of the product, and pages that reference the same entities
- * instead of re-declaring them. The graph describes RepoRadar once here; every
+ * instead of re-declaring them. The graph describes Scrut once here; every
  * crawlable page contributes its own WebPage and Breadcrumb and points back
  * at the same Organization / WebSite / SoftwareApplication nodes.
  */
 
-export const SITE_URL = "https://getreporadar.vercel.app";
-export const SITE_NAME = "RepoRadar";
-export const SITE_TITLE = "RepoRadar — security review for vibe-coded apps";
+export const SITE_URL = "https://scrutapp.vercel.app";
+export const SITE_NAME = "Scrut";
+export const SITE_TITLE = "Scrut — security review for vibe-coded apps";
 export const SITE_DESCRIPTION =
   "Upload your AI-built project. Deterministic scanners and an AI red team find what the code generator left open — evidence and a fix for every finding.";
-export const GITHUB_URL =
-  "https://github.com/ABHISHEK-COLLABWE/loopguard";
-
 export const SUPPORT_EMAIL = LEGAL_PROFILE.supportEmail;
 export const SECURITY_EMAIL = LEGAL_PROFILE.securityEmail;
 export const PRIVACY_EMAIL = LEGAL_PROFILE.privacyEmail;
@@ -44,7 +41,7 @@ export const OG_IMAGE = {
   type: "image/jpeg",
   width: 1200,
   height: 630,
-  alt: "RepoRadar — security review built for the way you vibe-code",
+  alt: "Scrut — security review built for the way you vibe-code",
 };
 
 /**
@@ -109,7 +106,8 @@ export function organizationNode(): Node {
       url: absoluteUrl("/favicon-monochrome.svg"),
     },
     description: SITE_DESCRIPTION,
-    sameAs: [GITHUB_URL],
+    // `sameAs` stays empty until there is a public profile to point at: a
+    // 404 in the entity graph is a worse signal than no profile at all.
     contactPoint: [
       {
         "@type": "ContactPoint",

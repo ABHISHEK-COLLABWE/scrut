@@ -15,13 +15,13 @@ export const ENTERPRISE_DOCS: Record<
   dpa: {
     intro: [
       "This Data Processing Agreement (DPA) is a template for business customers. It becomes binding only when both parties sign it or reference it in an order form. Until then, the Privacy Policy and the rest of the public legal documents govern.",
-      "When executed, this DPA supplements the Terms of Service and applies to personal data that RepoRadar processes on the customer's behalf.",
+      "When executed, this DPA supplements the Terms of Service and applies to personal data that Scrut processes on the customer's behalf.",
     ],
     sections: [
       {
         heading: "Roles",
         paragraphs: [
-          "The customer is the data controller (or a processor acting for another controller) and decides why and how personal data is processed. RepoRadar is the processor. Where RepoRadar determines the purpose and means of processing — for example, account data of the person who signs up — RepoRadar acts as an independent controller under the Privacy Policy.",
+          "The customer is the data controller (or a processor acting for another controller) and decides why and how personal data is processed. Scrut is the processor. Where Scrut determines the purpose and means of processing — for example, account data of the person who signs up — Scrut acts as an independent controller under the Privacy Policy.",
         ],
       },
       {
@@ -41,7 +41,7 @@ export const ENTERPRISE_DOCS: Record<
       {
         heading: "Customer instructions",
         paragraphs: [
-          "RepoRadar processes personal data only on documented instructions from the customer, including those in the Terms of Service and product documentation, unless required to do otherwise by law. If a legal requirement compels processing against the customer's instructions, RepoRadar will inform the customer unless the law forbids it.",
+          "Scrut processes personal data only on documented instructions from the customer, including those in the Terms of Service and product documentation, unless required to do otherwise by law. If a legal requirement compels processing against the customer's instructions, Scrut will inform the customer unless the law forbids it.",
         ],
       },
       {
@@ -57,38 +57,38 @@ export const ENTERPRISE_DOCS: Record<
       {
         heading: "Subprocessors",
         paragraphs: [
-          "The customer authorises the subprocessors in the Subprocessor List. RepoRadar will give at least 30 days' notice of a new subprocessor by email to the customer's billing contact and will allow the customer to object on reasonable data-protection grounds. If an objection cannot be resolved, the customer may terminate the affected service and receive a pro-rata refund of prepaid fees.",
-          "RepoRadar remains responsible to the customer for its subprocessors' performance of their data-protection obligations.",
+          "The customer authorises the subprocessors in the Subprocessor List. Scrut will give at least 30 days' notice of a new subprocessor by email to the customer's billing contact and will allow the customer to object on reasonable data-protection grounds. If an objection cannot be resolved, the customer may terminate the affected service and receive a pro-rata refund of prepaid fees.",
+          "Scrut remains responsible to the customer for its subprocessors' performance of their data-protection obligations.",
         ],
       },
       {
         heading: "International transfers",
         paragraphs: [
-          "Where personal data is transferred outside the customer's jurisdiction, the parties will rely on appropriate safeguards — standard contractual clauses or an equivalent mechanism — and the subprocessor list identifies processing locations. RepoRadar will provide the relevant clauses on request.",
+          "Where personal data is transferred outside the customer's jurisdiction, the parties will rely on appropriate safeguards — standard contractual clauses or an equivalent mechanism — and the subprocessor list identifies processing locations. Scrut will provide the relevant clauses on request.",
         ],
       },
       {
         heading: "Assistance and data subject requests",
         paragraphs: [
-          "Taking into account the nature of the processing, RepoRadar will assist the customer in responding to data subject requests and in meeting obligations relating to security, breach notification, impact assessments and prior consultation. If a data subject contacts RepoRadar directly about data the customer controls, RepoRadar will redirect the request to the customer unless legally required to act.",
+          "Taking into account the nature of the processing, Scrut will assist the customer in responding to data subject requests and in meeting obligations relating to security, breach notification, impact assessments and prior consultation. If a data subject contacts Scrut directly about data the customer controls, Scrut will redirect the request to the customer unless legally required to act.",
         ],
       },
       {
         heading: "Personal data breaches",
         paragraphs: [
-          "RepoRadar will notify the customer without undue delay after becoming aware of a personal data breach affecting the customer's data, and where feasible within 72 hours, with information the customer reasonably needs to meet its own obligations. RepoRadar will take reasonable steps to contain and remediate the breach.",
+          "Scrut will notify the customer without undue delay after becoming aware of a personal data breach affecting the customer's data, and where feasible within 72 hours, with information the customer reasonably needs to meet its own obligations. Scrut will take reasonable steps to contain and remediate the breach.",
         ],
       },
       {
         heading: "Deletion and return",
         paragraphs: [
-          "On termination, RepoRadar will delete or return the customer's personal data at the customer's choice, except where retention is required by law. Deletion follows the Data Retention & Deletion Policy: primary systems within 30 days and backups within 90 days.",
+          "On termination, Scrut will delete or return the customer's personal data at the customer's choice, except where retention is required by law. Deletion follows the Data Retention & Deletion Policy: primary systems within 30 days and backups within 90 days.",
         ],
       },
       {
         heading: "Audit",
         paragraphs: [
-          "RepoRadar will make available information reasonably necessary to demonstrate compliance, including responses to security questionnaires and the public subprocessor and security documentation. On-site audits are available only under a separately agreed scope and confidentiality terms.",
+          "Scrut will make available information reasonably necessary to demonstrate compliance, including responses to security questionnaires and the public subprocessor and security documentation. On-site audits are available only under a separately agreed scope and confidentiality terms.",
         ],
       },
       {
@@ -108,7 +108,7 @@ export const ENTERPRISE_DOCS: Record<
 
   subprocessors: {
     intro: [
-      "RepoRadar uses the vendors below to run the service. This list is current as of the date above and applies to every customer. Enterprise customers receive 30 days' notice before a new subprocessor starts processing their data.",
+      "Scrut uses the vendors below to run the service. This list is current as of the date above and applies to every customer. Enterprise customers receive 30 days' notice before a new subprocessor starts processing their data.",
     ],
     sections: [
       {
@@ -190,13 +190,13 @@ export const ENTERPRISE_DOCS: Record<
 
   sla: {
     intro: [
-      "This Service Level Agreement is a template. It applies only when an enterprise customer and RepoRadar sign an order form that incorporates it. Free and Pro subscriptions are not covered and carry no uptime commitment or service credits.",
+      "This Service Level Agreement is a template. It applies only when an enterprise customer and Scrut sign an order form that incorporates it. Free and Pro subscriptions are not covered and carry no uptime commitment or service credits.",
     ],
     sections: [
       {
         heading: "Availability commitment",
         paragraphs: [
-          "For a covered subscription, RepoRadar will use commercially reasonable efforts to make the scanning service available at least 99.9% of the time in each calendar month, measured as the percentage of total minutes in the month during which the production API and scanning endpoints are able to accept and complete requests.",
+          "For a covered subscription, Scrut will use commercially reasonable efforts to make the scanning service available at least 99.9% of the time in each calendar month, measured as the percentage of total minutes in the month during which the production API and scanning endpoints are able to accept and complete requests.",
           "Availability is measured at our monitoring points and excludes scheduled maintenance and the exclusions below.",
         ],
       },

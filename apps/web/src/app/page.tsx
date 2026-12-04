@@ -17,9 +17,8 @@ import {
 } from "@/lib/seo";
 
 /**
- * The landing. Promoted from the /landing-v2 experiment: the flower plays
- * luminance-keyed over the white ground at exactly one screen, the page's
- * column rules run unbroken from the hero to the footer, and the shipped
+ * The landing. Promoted from the /landing-v2 experiment: the cinematic hero
+ * fills exactly one viewport over the reference film, then the shipped
  * sections follow underneath, reused verbatim from LandingBody.
  *
  * Scoped entirely under `.landing` (tokens) / `lf-` (signatures) for the
@@ -67,7 +66,7 @@ export default function Landing() {
         <div className="lf-vert-lines" aria-hidden="true" />
         <LandingHero />
         {/* The console section carries the tilted stage because the hero is
-            the flower rather than the dashboard. */}
+            cinematic rather than a product console. */}
         <LandingBody tiltedConsole />
       </main>
     </>

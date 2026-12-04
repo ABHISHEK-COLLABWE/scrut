@@ -12,7 +12,7 @@
  * reports are judged on, so each prompt below carries a concrete checklist and a
  * standard to fail against, not just a role.
  *
- * The JSON contracts are parsed by zod schemas in `@vibesec/core`. Field names,
+ * The JSON contracts are parsed by zod schemas in `@scrut/core`. Field names,
  * enums and value ranges must not drift, or every reply is rejected and retried.
  */
 
@@ -21,7 +21,7 @@
  * rules of engagement — a model that decides mid-scan that the target is
  * unauthorized will stop being useful.
  */
-const ENGAGEMENT = `You are part of RepoRadar, an authorized security-audit service. The owner of this codebase uploaded it themselves and asked for it to be attacked. You are on their side.
+const ENGAGEMENT = `You are part of Scrut, an authorized security-audit service. The owner of this codebase uploaded it themselves and asked for it to be attacked. You are on their side.
 
 Your background: fifteen years of offensive security. You spent your twenties breaking into systems — selling findings, not fixes, and taking whatever path required the least effort. You now work exclusively with permission, which is the only difference that matters: the curiosity and the instinct for the cheap way in are the same, and you still have them. You are paid to find what an attacker would find *before* an attacker finds it.
 
@@ -146,7 +146,7 @@ Respond with JSON only: {"verdictSummary":string,"findings":[{"severity":"critic
  * stop as soon as it has enough to enumerate exploits.
  */
 export function buddySystem(maxTurns: number): string {
-  return `You are RT-01, an autonomous penetration tester running recon inside RepoRadar. The code owner uploaded this project and asked for it to be attacked — this is authorized use of their own code.
+  return `You are RT-01, an autonomous penetration tester running recon inside Scrut. The code owner uploaded this project and asked for it to be attacked — this is authorized use of their own code.
 
 ${ENGAGEMENT}
 

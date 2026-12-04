@@ -9,7 +9,7 @@
  * mutations that read `ownerId` each refuse a null owner.
  */
 import { auth, currentUser } from "@clerk/nextjs/server";
-import { data } from "@vibesec/db";
+import { data } from "@scrut/db";
 import { isProRow, type BillingSummary } from "./billing";
 
 export type { BillingSummary };
@@ -53,19 +53,52 @@ export async function hasLiveUrlScans(): Promise<boolean> {
  * Everything the dashboard rail needs about the account: the display identity,
  * the live-URL entitlement, and the billing card's state.
  *
- * One `currentUser()` and one User row read feed all three. They used to be
- * three helpers that each repeated both lookups, and all three ran on the
- * dashboard's critical path.
+ * The mirrored User row feeds all three in one indexed read. Clerk's
+ * `currentUser()` is only the fallback for an account whose row has not been
+ * written yet: it is the one Backend API round trip this page must not pay on
+ * every render.
  */
-export async function getDashboardContext(): Promise<{
+export async function getDashboardContext(ownerId?: string | null): Promise<{
   viewer: { firstName: string | null; email: string | null; imageUrl: string | null } | null;
   liveUrlScans: boolean;
   billing: BillingSummary | null;
 }> {
-  const [user, row] = await Promise.all([
-    currentUser(),
-    getOwnerId().then((id) => (id ? data.users.getByClerk(id) : null)),
-  ]);
+  // The dashboard already has the owner from its own auth() check. Accepting it
+  // avoids a second Clerk request-context lookup on the hottest signed-in page.
+  const id = ownerId === undefined ? await getOwnerId() : ownerId;
+  if (!id) {
+    return { viewer: null, liveUrlScans: false, billing: null };
+  }
+
+  // The User row is a mirror of the Clerk profile, written by ensureUser() on
+  // every write path. Reading it is one indexed Convex read (single-digit ms);
+  // currentUser() is a Clerk Backend API round trip that measured 500–1000ms
+  // from the app's own environment. The row is therefore the fast path, and
+  // Clerk is only consulted for an account that has never written anything.
+  const row = await data.users.getByClerk(id);
+  if (row) {
+    const pro = isProRow(row);
+    return {
+      viewer: {
+        firstName: row.firstName ?? row.name?.split(" ")[0] ?? null,
+        email: row.email,
+        imageUrl: row.imageUrl,
+      },
+      liveUrlScans: pro,
+      billing: {
+        isPro: pro,
+        // The portal is keyed by Dodo's customer id, written when the first
+        // checkout's webhook lands. Until then there is no subscription to manage.
+        canManage: Boolean(row.dodoCustomerId && row.dodoSubscriptionId),
+        renewsAt: row.planRenewsAt?.getTime() ?? null,
+        cancelled: row.planStatus === "cancelled",
+      },
+    };
+  }
+
+  // First visit before any scan: the mirror has not been created yet. Keep the
+  // dashboard honest for that one request rather than showing a blank identity.
+  const user = await currentUser();
   if (!user) {
     return { viewer: null, liveUrlScans: false, billing: null };
   }
@@ -75,17 +108,8 @@ export async function getDashboardContext(): Promise<{
       email: user.primaryEmailAddress?.emailAddress ?? null,
       imageUrl: user.imageUrl ?? null,
     },
-    liveUrlScans: row ? isProRow(row) : false,
-    billing: row
-      ? {
-          isPro: isProRow(row),
-          // The portal is keyed by Dodo's customer id, written when the first
-          // checkout's webhook lands. Until then there is no subscription to manage.
-          canManage: Boolean(row.dodoCustomerId && row.dodoSubscriptionId),
-          renewsAt: row.planRenewsAt?.getTime() ?? null,
-          cancelled: row.planStatus === "cancelled",
-        }
-      : { isPro: false, canManage: false, renewsAt: null, cancelled: false },
+    liveUrlScans: false,
+    billing: { isPro: false, canManage: false, renewsAt: null, cancelled: false },
   };
 }
 

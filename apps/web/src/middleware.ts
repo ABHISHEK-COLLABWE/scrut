@@ -66,7 +66,9 @@ function csp(): string {
     "style-src 'self' 'unsafe-inline'",
     imgSrc,
     "font-src 'self' data:",
-    `connect-src 'self' ${CLERK_SRC} ${CLERK_TELEMETRY} https://*.protect.clerk.com:*`,
+    // Turnstile's explicit widget fetches its challenge configuration over
+    // connect-src; the script and iframe origins are already in CLERK_PROTECT.
+    `connect-src 'self' ${CLERK_SRC} ${CLERK_TELEMETRY} https://*.protect.clerk.com:* https://challenges.cloudflare.com`,
     `frame-src 'self' ${CLERK_SRC} ${CLERK_PROTECT}`,
     "worker-src 'self' blob:",
     // The landing hero experiment streams its full-bleed backdrop from a

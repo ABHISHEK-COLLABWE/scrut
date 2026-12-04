@@ -1,4 +1,4 @@
-import type { RawFinding } from "@vibesec/core";
+import type { RawFinding } from "@scrut/core";
 import { GitleaksScanner, regexSecretScanAvailable } from "./fallbacks.js";
 import { SemgrepScanner } from "./semgrep.js";
 import { EslintSastScanner } from "./eslint-sast.js";
@@ -10,6 +10,7 @@ import { runSandboxDast } from "./sandbox-client.js";
 import type { Scanner } from "./types.js";
 
 export { NucleiScanner } from "./nuclei.js";
+export { ZapScanner, mapZapAlert, runZapScan, type ZapAlert, type ZapOptions, type ZapRunResult } from "./zap.js";
 export { EslintSastScanner } from "./eslint-sast.js";
 export { MalwareLensScanner } from "./malware.js";
 export { bootLiveTarget, killLiveTarget } from "./live-target.js";

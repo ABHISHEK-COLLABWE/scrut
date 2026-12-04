@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import type { MutationCtx } from "../_generated/server";
 import { internalMutation } from "../_generated/server";
+import { enqueueJob, recoverExpiredJobs } from "./jobs";
 
 /**
  * Scheduled maintenance for the Convex backend.
@@ -21,7 +22,6 @@ const STALE_MS = 10 * 60 * 1000; // above the 300s platform cap, so quiet ≠ de
 const SWEEP_LIMIT = 20; // per status per run; the next run continues
 const PRUNE_BATCH = 500;
 const PRUNE_BATCHES = 4; // ≤2k events per daily run
-const CANNED_FAILURE = "scan interrupted — the worker died mid-run; start it again.";
 const CANNED_UPLOAD =
   "the upload never finished — the archive stopped arriving. Start the scan again.";
 
@@ -50,23 +50,33 @@ export const reap = internalMutation({
   handler: async (ctx) => {
     const now = Date.now();
     const cutoff = now - STALE_MS;
-    let flipped = 0;
     let abandoned = 0;
 
-    // In-flight rows: the worker is gone. Fail the run, free its archive and
-    // slices, and clear the storage pointer so nothing references a deleted id.
+    // Lease expiry is the real worker-death signal. A job with a live lease is
+    // left alone no matter how long its scan has been running; a job whose
+    // lease expired is requeued with its archive intact, or dead-lettered once
+    // its retry budget is gone. The old fixed ten-minute status sweep is
+    // deliberately gone: it killed healthy long scans and could not retry.
+    const recovered = await recoverExpiredJobs(ctx, 50);
+
+    // Upgrade path for scans created before the queue existed (or a scan whose
+    // job insert somehow never committed): backfill the missing queue row
+    // instead of failing a run that may still be perfectly valid. Bounded per
+    // sweep, so a large backlog drains over several five-minute ticks.
+    let backfilled = 0;
     for (const status of ["queued", "running"] as const) {
-      for (const doc of await staleBatch(ctx, status, cutoff)) {
-        if (doc.archiveStorageId) await ctx.storage.delete(doc.archiveStorageId).catch(() => {});
-        await collectChunks(ctx, doc.id);
-        await ctx.db.patch(doc._id, {
-          status: "failed",
-          error: CANNED_FAILURE,
-          finishedAt: now,
-          updatedAt: now,
-          archiveStorageId: undefined,
-        });
-        flipped += 1;
+      const rows = await ctx.db
+        .query("scans")
+        .withIndex("by_status", (q) => q.eq("status", status))
+        .take(25);
+      for (const row of rows) {
+        const existing = await ctx.db
+          .query("scan_jobs")
+          .withIndex("by_scan", (q) => q.eq("scanId", row.id))
+          .unique();
+        if (existing) continue;
+        await enqueueJob(ctx, { scanId: row.id, ownerId: row.ownerId, runAfter: now });
+        backfilled += 1;
       }
     }
 
@@ -89,7 +99,12 @@ export const reap = internalMutation({
       abandoned += 1;
     }
 
-    return { flipped, abandoned };
+    return {
+      abandoned,
+      requeued: recovered.requeued,
+      failed: recovered.failed,
+      backfilled,
+    };
   },
 });
 

@@ -4,11 +4,11 @@ import Image from "next/image";
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 
 /**
- * The RepoRadar widget: the app-guide bot aboard every page ("Ask RepoRadar").
+ * The Scrut widget: the app-guide bot aboard every page ("Ask Scrut").
  *
  * The bot has two still poses, swapped by state:
  *   rest     — resting/smiling pose: sit at the lower corner as the launcher,
- *              and greet inside the panel ("Hi! I'm RepoRadar…")
+ *              and greet inside the panel ("Hi! I'm Scrut…")
  *   thinking — chin-on-hand pose while an answer is being prepared
  * (voice capture and speak-back are unchanged; see notes below.)
  *
@@ -32,11 +32,15 @@ interface GuideTurn {
 }
 
 const MAX_HISTORY = 8;
-const SPEAK_PREF_KEY = "securo-guide-speak";
+const SPEAK_PREF_KEY = "scrut-guide-speak";
 
-/** RepoRadar's two poses (see comment at the top of this file) — 2.7 KB each in WebP. */
-const BOT_REST = "/bot/secura-rest.webp";
-const BOT_THINKING = "/bot/secura-thinking.webp";
+/** Scrut's guide character: the Metalforge ghost, used for both poses. */
+const BOT_REST = "/bot/ghost.png";
+const BOT_THINKING = "/bot/ghost.png";
+/** The launcher uses the ghost's native glide/turn loop from Metalforge. */
+const BOT_ANIM = "/bot/ghost-anim.png";
+/** 5.8 KB first-paint pose; the 700 KB APNG swaps in on hover/focus. */
+const BOT_STILL = "/bot/ghost-still.png";
 
 /**
  * The launcher's ambient speech bubble. One line, typed once when the
@@ -45,7 +49,7 @@ const BOT_THINKING = "/bot/secura-thinking.webp";
 const LAUNCHER_MESSAGE = "Feeling stuck, ask away.";
 
 /** Where the reader parked the launcher, so it stays there next visit. */
-const GUIDE_POS_KEY = "securo-guide-pos";
+const GUIDE_POS_KEY = "scrut-guide-pos";
 type GuidePos = { x: number; y: number };
 
 /** Keep the whole launcher on screen, with an 8px breathing margin. */
@@ -192,6 +196,7 @@ export default function GuideChat() {
      default corner. */
   const [pos, setPos] = useState<GuidePos | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [animateBot, setAnimateBot] = useState(false);
   const posRef = useRef<GuidePos | null>(null);
   const dragRef = useRef<{ px: number; py: number; x: number; y: number; w: number; h: number } | null>(null);
   const movedRef = useRef(false);
@@ -203,6 +208,22 @@ export default function GuideChat() {
 
   useEffect(() => {
     setSpeakPref(speakReplyEnabled());
+  }, []);
+  /* The 700 KB APNG is ambient decoration; it has no business competing with
+     the hero copy on first paint. Show the 5.8 KB still, and swap the native
+     loop in only when a pointer or keyboard focus reaches the launcher.
+     Reduced-motion users and phones keep the still: on a tall screen the loop
+     is pure weight with nowhere to glide. */
+  const showAnimatedBot = useCallback(() => {
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    if (
+      window.matchMedia?.(
+        "(max-width: 790px), (max-width: 1100px) and (orientation: portrait)"
+      ).matches
+    ) {
+      return;
+    }
+    setAnimateBot(true);
   }, []);
   // Restore where the bot was dropped last visit — clamped, since the window
   // may have been a different size then.
@@ -272,7 +293,7 @@ export default function GuideChat() {
 
   /**
    * ChatGPT-feel: the full answer arrives in one body, and the widget plays
-   * it back token by token so RepoRadar reads as composing out loud. The link
+   * it back token by token so Scrut reads as composing out loud. The link
    * chips land only once the words are all out. Reduced-motion users get
    * the whole reply at once — the thinking pose and dots already did the
    * "waiting" work.
@@ -367,7 +388,7 @@ export default function GuideChat() {
       if (clip) {
         setError("");
         const form = new FormData();
-        form.append("audio", clip, "securo-guide.wav");
+        form.append("audio", clip, "scrut-guide.wav");
         if (speakPref) form.append("speak", "1");
         setBusy(true);
         try {
@@ -515,7 +536,7 @@ export default function GuideChat() {
             aria-hidden="true"
           >
             {bubbleText && (
-              <div className="secura-bubble-in relative w-max max-w-72 rounded-xl border border-neutral-300 bg-white px-3.5 py-2.5 text-sm font-medium text-neutral-700 shadow-sm">
+              <div className="scrut-bubble-in relative w-max max-w-72 rounded-xl border border-neutral-300 bg-white px-3.5 py-2.5 text-sm font-medium text-neutral-700 shadow-sm">
                 {bubbleText}
                 <span
                   className={`absolute top-1/2 h-2.5 w-2.5 -translate-y-1/2 rotate-45 rounded-[2px] border-neutral-300 bg-white ${
@@ -537,20 +558,23 @@ export default function GuideChat() {
             }
             setOpen(true);
           }}
-          aria-label="Ask RepoRadar — open the guide chat"
-          title="Ask RepoRadar — drag me anywhere"
+          aria-label="Ask Scrut — open the guide chat"
+          title="Ask Scrut — drag me anywhere"
+          onPointerEnter={showAnimatedBot}
+          onFocus={showAnimatedBot}
           className="block rounded-full transition duration-200 hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900 focus-visible:ring-offset-2"
         >
           <Image
-            src={BOT_REST}
+            src={animateBot ? BOT_ANIM : BOT_STILL}
             alt=""
             width={88}
             height={88}
             unoptimized
+            priority
             draggable={false}
-            className="bot-float h-[88px] w-[88px] drop-shadow-[0_10px_22px_rgba(0,0,0,0.16)]"
+            className="h-[88px] w-[88px] drop-shadow-[0_10px_20px_rgba(0,0,0,0.24)]"
           />
-          <span className="sr-only">Ask RepoRadar</span>
+          <span className="sr-only">Ask Scrut</span>
         </button>
       </div>
     );
@@ -560,7 +584,7 @@ export default function GuideChat() {
     <div
       className="fixed right-4 bottom-4 z-50 flex w-[min(92vw,24rem)] flex-col overflow-hidden rounded-2xl border border-neutral-200 bg-white/95 shadow-2xl backdrop-blur sm:right-6 sm:bottom-6"
       role="dialog"
-      aria-label="Ask RepoRadar guide chat"
+      aria-label="Ask Scrut guide chat"
       data-role="guide-chat-open"
     >
       <div className="flex items-center justify-between border-b border-neutral-200 bg-neutral-900 px-4 py-3 text-white">
@@ -573,7 +597,7 @@ export default function GuideChat() {
             unoptimized
             className="h-6 w-6"
           />
-          Ask RepoRadar
+          Ask Scrut
         </div>
         <div className="flex items-center gap-1.5">
           <button
@@ -607,14 +631,14 @@ export default function GuideChat() {
           <div className="flex items-start gap-3 py-1">
             <Image
               src={BOT_REST}
-              alt="RepoRadar, the guide bot, smiling at rest"
+              alt="Scrut, the guide bot, smiling at rest"
               width={96}
               height={96}
               unoptimized
               className="h-24 w-24 shrink-0"
             />
             <div className="rounded-2xl rounded-tl-sm border border-neutral-200 bg-white px-3 py-2 text-sm leading-relaxed text-neutral-700 shadow-sm">
-              <p className="font-medium text-neutral-900">Hey, I&apos;m RepoRadar. What&apos;s up?</p>
+              <p className="font-medium text-neutral-900">Hey, I&apos;m Scrut. What&apos;s up?</p>
               <p className="mt-1">
                 Ask me what this app does, where the demo lives, how a scan works, or what a plan
                 gets you. Hold <span aria-hidden="true">🎙</span> and just talk if typing&apos;s a hassle.
@@ -653,7 +677,7 @@ export default function GuideChat() {
           <div className="flex items-center gap-2">
             <Image
               src={BOT_THINKING}
-              alt="RepoRadar thinking"
+              alt="Scrut thinking"
               width={44}
               height={44}
               unoptimized
@@ -671,9 +695,9 @@ export default function GuideChat() {
               >
                 Thinking
                 <span className="flex items-baseline gap-[3px]" aria-hidden="true">
-                  <span className="secura-think-dot" />
-                  <span className="secura-think-dot" style={{ animationDelay: "150ms" }} />
-                  <span className="secura-think-dot" style={{ animationDelay: "300ms" }} />
+                  <span className="scrut-think-dot" />
+                  <span className="scrut-think-dot" style={{ animationDelay: "150ms" }} />
+                  <span className="scrut-think-dot" style={{ animationDelay: "300ms" }} />
                 </span>
               </span>
             )}

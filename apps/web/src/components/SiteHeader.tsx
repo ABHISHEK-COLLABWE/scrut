@@ -45,12 +45,12 @@ export default function SiteHeader({
       <div
         className={`flex h-16 items-center gap-4 px-6 sm:gap-8 ${items.length === 0 ? "justify-between" : ""}`}
       >
-        <Link href="/" className="flex items-center gap-2.5 text-[#0A0A0A]" aria-label="RepoRadar home">
+        <Link href="/" className="flex items-center gap-2.5 text-[#0A0A0A]" aria-label="Scrut home">
           <BrandMark size={20} />
           {/* Below ~360px the wordmark and the two account buttons cannot
               share the row; the mark alone still identifies the site. */}
           <span className="hidden font-display text-[15px] font-semibold tracking-[0.18em] min-[360px]:inline">
-            REPORADAR
+            SCRUT
           </span>
         </Link>
 

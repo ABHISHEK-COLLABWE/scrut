@@ -20,7 +20,7 @@
  * If every member fails, the caller falls back to the ordinary chain so that a
  * bad day at the provider degrades analysis rather than failing the scan.
  */
-import { RedTeamOutputSchema, type AttackPath } from "@vibesec/core";
+import { RedTeamOutputSchema, type AttackPath } from "@scrut/core";
 import type { AnalystEvent } from "./interface.js";
 import { chatJson } from "./provider.js";
 import { diversifyByFamily, panelSize, resolveModelPool, runPanel } from "./models.js";

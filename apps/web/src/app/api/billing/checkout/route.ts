@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { data } from "@vibesec/db";
+import { data } from "@scrut/db";
 import { ensureUser, getOwnerId } from "@/lib/auth";
 import { appUrl, billingClient, checkoutIdempotencyKey, customerIdempotencyKey, isProRow, proProductId, recentPaymentGate } from "@/lib/billing";
 import type { BillingInterval } from "@/lib/pricing";

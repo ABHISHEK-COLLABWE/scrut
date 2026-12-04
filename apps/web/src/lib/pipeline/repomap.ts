@@ -1,6 +1,6 @@
 import { readFile, readdir, stat } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
-import type { RepoMap } from "@vibesec/core";
+import type { RepoMap } from "@scrut/core";
 
 const SKIP_DIRS = new Set([
   "node_modules", ".git", "dist", "build", ".next", "out", "coverage",

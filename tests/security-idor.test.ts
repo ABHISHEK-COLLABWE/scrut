@@ -28,7 +28,7 @@ vi.mock("@clerk/nextjs/server", () => ({
   currentUser: vi.fn(async () => null),
 }));
 
-vi.mock("@vibesec/db", () => ({ data: h.data }));
+vi.mock("@scrut/db", () => ({ data: h.data }));
 vi.mock("@/lib/scans", () => ({ getScan: h.scansLib.getScan }));
 
 const eventsRoute = await import("../apps/web/src/app/api/scans/[id]/events/route");

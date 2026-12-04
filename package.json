@@ -1,8 +1,8 @@
 {
-  "name": "vibesec",
+  "name": "scrut",
   "version": "0.1.0",
   "private": true,
-  "description": "RepoRadar — AI security review for vibe-coded apps",
+  "description": "Scrut — AI security review for vibe-coded apps",
   "workspaces": [
     "apps/*",
     "packages/*"
@@ -12,17 +12,20 @@
   },
   "scripts": {
     "dev:web": "npm run dev -w apps/web",
+    "dev:convex": "convex dev",
+    "worker": "jiti scripts/scan-worker.ts",
+    "dev:worker": "jiti scripts/scan-worker.ts",
     "build": "npm run build --workspaces --if-present",
-    "typecheck": "npm run typecheck --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present && tsc -p tsconfig.scripts.json",
     "test": "vitest run",
     "models:doctor": "jiti scripts/models-doctor.ts",
     "smoke:prod": "node scripts/smoke-prod.mjs",
+    "check:worker": "node scripts/check-worker-health.mjs",
     "deploy:prod": "node scripts/deploy-prod.mjs",
     "verify:ai": "AI_LIVE=1 node --env-file-if-exists=.env --env-file-if-exists=apps/web/.env.local node_modules/vitest/vitest.mjs run tests/ai-live.test.ts"
   },
   "devDependencies": {
     "@types/node": "^22.20.4",
-    "jiti": "^2.7.0",
     "typescript": "^5.7.0",
     "vite": "^8.3.0",
     "vitest": "^5.0.1"
@@ -33,6 +36,7 @@
   },
   "dependencies": {
     "convex": "^1.50.0",
-    "dotenv": "^18.0.3"
+    "dotenv": "^18.0.3",
+    "jiti": "^2.7.0"
   }
 }

@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import type { MutationCtx } from "../_generated/server";
 import { internalMutation, internalQuery } from "../_generated/server";
+import { enqueueJob } from "./jobs";
 
 /**
  * Upload slices live in `_storage`, not in documents.
@@ -91,6 +92,55 @@ export const add = internalMutation({
   },
 });
 
+/**
+ * Attach bytes the browser uploaded directly to storage.
+ *
+ * The upload URL is a bearer grant: possession is authorization to PUT one
+ * object. That means the metadata cannot be trusted either. Verify the stored
+ * object's actual size against the claimed slice size before inserting it, so
+ * a client cannot attach a 3.5 MB blob to a 1-byte row and make finalize read
+ * an archive that is not the one the scanner validated. A mismatch deletes the
+ * object and rejects the claim.
+ */
+export const claim = internalMutation({
+  args: {
+    scanId: v.string(),
+    seq: v.number(),
+    storageId: v.id("_storage"),
+    size: v.number(),
+  },
+  handler: async (ctx, a) => {
+    const now = Date.now();
+    const meta = await ctx.storage.getMetadata(a.storageId).catch(() => null);
+    if (!meta || meta.size !== a.size || a.size <= 0) {
+      await ctx.storage.delete(a.storageId).catch(() => {});
+      return { status: "rejected" as const };
+    }
+    const scan = await touchUploading(ctx, a.scanId, now);
+    if (!scan || scan.status !== "uploading") {
+      await ctx.storage.delete(a.storageId).catch(() => {});
+      return { status: "rejected" as const };
+    }
+    const existing = await ctx.db
+      .query("scan_chunks")
+      .withIndex("by_scan_seq", (q) => q.eq("scanId", a.scanId).eq("seq", a.seq))
+      .unique();
+    if (existing) {
+      await ctx.storage.delete(a.storageId).catch(() => {});
+      return { status: "duplicate" as const };
+    }
+    await ctx.db.insert("scan_chunks", {
+      id: crypto.randomUUID(),
+      scanId: a.scanId,
+      seq: a.seq,
+      storageId: a.storageId,
+      size: a.size,
+      createdAt: now,
+    });
+    return { status: "landed" as const };
+  },
+});
+
 export const list = internalQuery({
   args: { scanId: v.string() },
   handler: async (ctx, { scanId }) => {
@@ -139,11 +189,16 @@ export const finalize = internalMutation({
     // finish deletes the tree the second is still reading. Exactly one caller
     // may see `uploading` here, because mutations are serializable.
     if (scan.status !== "uploading") return { ok: false, reason: "not-uploading" as const };
+    const now = Date.now();
     await ctx.db.patch(scan._id, {
       status: "queued",
       archiveBytes,
-      updatedAt: Date.now(),
+      updatedAt: now,
     });
+    // The uploading -> queued transition and the job insert are one
+    // transaction: a finalize response can be lost, but it can never commit a
+    // queued scan with no worker able to see it.
+    await enqueueJob(ctx, { scanId, ownerId: scan.ownerId, runAfter: now });
     return { ok: true, reason: "queued" as const };
   },
 });

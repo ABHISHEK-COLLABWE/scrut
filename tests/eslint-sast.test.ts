@@ -87,7 +87,7 @@ describe("EslintSastScanner", () => {
     await writeFile(
       join(dir, "eslint.config.js"),
       [
-        "globalThis.__VIBESEC_ESCAPED__ = true;",
+        "globalThis.__SCRUT_ESCAPED__ = true;",
         "throw new Error('archive-supplied eslint config was executed');",
       ].join("\n")
     );
@@ -96,7 +96,7 @@ describe("EslintSastScanner", () => {
     const { raw } = await scanner.run(dir);
     await rm(dir, { recursive: true, force: true });
 
-    expect((globalThis as Record<string, unknown>).__VIBESEC_ESCAPED__).toBeUndefined();
+    expect((globalThis as Record<string, unknown>).__SCRUT_ESCAPED__).toBeUndefined();
     expect(raw.some((f) => f.cwe === "CWE-95")).toBe(true);
   });
 

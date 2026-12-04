@@ -1,0 +1,69 @@
+# syntax=docker/dockerfile:1.7
+#
+# Long-lived scan worker image.
+#
+# The web app only enqueues jobs. This image runs the durable consumer that
+# claims them, assembles uploads, extracts untrusted archives, and writes the
+# report back to Convex. It is deliberately separate from the Vercel deploy.
+#
+# Build:  docker build -f Dockerfile.worker -t scrut-worker .
+# Run:    docker compose -f docker-compose.worker.yml up -d --build
+#
+# Production dependencies only: the worker runs TypeScript through jiti, so no
+# build step is needed. Do not add the web dev dependencies here.
+
+FROM node:24-bookworm-slim AS deps
+
+WORKDIR /app
+ENV NODE_ENV=production
+
+# Copy only manifests first so a source-only change does not invalidate the
+# dependency layer. Every workspace must be present for npm's workspace graph.
+COPY package.json package-lock.json ./
+COPY apps/web/package.json apps/web/package.json
+COPY packages/analyst/package.json packages/analyst/package.json
+COPY packages/core/package.json packages/core/package.json
+COPY packages/db/package.json packages/db/package.json
+COPY packages/scanners/package.json packages/scanners/package.json
+
+RUN npm ci --omit=dev && npm cache clean --force
+
+
+FROM node:24-bookworm-slim AS runtime
+
+WORKDIR /app
+
+# Writable scratch is a volume; the rest of the root filesystem can stay
+# read-only. JITI_FS_CACHE is disabled because the image has no writable
+# node_modules cache and the default tmp cache buys little for long scans.
+ENV NODE_ENV=production \
+    UPLOAD_DIR=/var/lib/scrut \
+    SCAN_WORKER_HEALTH_PORT=8787 \
+    JITI_FS_CACHE=false
+
+RUN mkdir -p /var/lib/scrut && chown node:node /var/lib/scrut
+
+COPY --from=deps --chown=node:node /app/node_modules ./node_modules
+COPY --chown=node:node package.json package-lock.json ./
+COPY --chown=node:node apps ./apps
+COPY --chown=node:node packages ./packages
+
+# @scrut/db imports the generated Convex API at runtime, so this directory is
+# part of the application, not a build-only artefact.
+COPY --chown=node:node convex/_generated ./convex/_generated
+COPY --chown=node:node scripts/scan-worker.ts ./scripts/scan-worker.ts
+
+USER node
+
+EXPOSE 8787
+
+# Liveness only: the worker answers when its event loop is responsive. Queue
+# age is checked separately by scripts/check-worker-health.mjs.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+  CMD ["node", "-e", "fetch('http://127.0.0.1:'+(process.env.SCAN_WORKER_HEALTH_PORT||'8787')+'/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+
+STOPSIGNAL SIGTERM
+
+# Run jiti directly rather than through npm so PID 1 receives SIGTERM and the
+# worker's 25s drain path runs before the container is killed.
+CMD ["node", "node_modules/jiti/lib/jiti-cli.mjs", "scripts/scan-worker.ts"]

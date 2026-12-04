@@ -19,7 +19,7 @@
  * Pure functions, no network, no model calls — so the matching rules can be
  * tested exhaustively.
  */
-import type { AttackPath, Finding, Severity } from "@vibesec/core";
+import type { AttackPath, Finding, Severity } from "@scrut/core";
 
 export interface CorroboratedPath extends AttackPath {
   /** Ids of the models that independently reported this, best-first order preserved. */

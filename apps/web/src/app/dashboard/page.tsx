@@ -5,7 +5,7 @@ import { getDashboardContext, getOwnerId } from "@/lib/auth";
 import DashboardView from "./DashboardView";
 
 export const metadata: Metadata = {
-  title: "Dashboard — RepoRadar",
+  title: "Dashboard — Scrut",
   robots: { index: false, follow: false },
 };
 
@@ -21,7 +21,7 @@ export default async function Dashboard() {
   const ownerId = await getOwnerId();
   const [scans, account] = await Promise.all([
     ownerId ? cachedListScans(ownerId) : Promise.resolve([]),
-    getDashboardContext(),
+    getDashboardContext(ownerId),
   ]);
 
   // The server owns "now": the wave's window cutoff and hydration must read

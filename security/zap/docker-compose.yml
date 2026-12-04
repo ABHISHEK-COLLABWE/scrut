@@ -1,0 +1,16 @@
+# Local OWASP ZAP daemon for Scrut.
+#   cd security/zap
+#   ZAP_API_KEY="$(openssl rand -hex 24)" docker compose up -d
+# The API is bound to loopback only. The app talks to it over ZAP_BASE_URL.
+services:
+  zap:
+    image: ghcr.io/zaproxy/zaproxy:stable
+    container_name: scrut-zap
+    command: >
+      zap.sh -daemon -host 0.0.0.0 -port 8080
+      -config api.key=${ZAP_API_KEY:?set ZAP_API_KEY}
+      -config api.addrs.addr.name=.*
+      -config api.addrs.addr.regex=true
+    ports:
+      - "127.0.0.1:8080:8080"
+    restart: unless-stopped

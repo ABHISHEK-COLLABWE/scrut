@@ -31,7 +31,7 @@
  */
 import { readdir, stat } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
-import type { RawFinding, Severity } from "@vibesec/core";
+import type { RawFinding, Severity } from "@scrut/core";
 import type { Scanner } from "./types.js";
 
 /** Directories that are never the developer's own code. */

@@ -1,9 +1,9 @@
 import { statfs } from "node:fs/promises";
-import { NextResponse, after } from "next/server";
+import { NextResponse } from "next/server";
 import { revalidateTag } from "next/cache";
 import { createScan, countCompletedScans, scanListTag } from "@/lib/scans";
 import { ArchiveStoreError } from "@/lib/archive-store";
-import { processScanJob } from "@/lib/pipeline";
+import { dispatchInlineScan } from "@/lib/scan-dispatch";
 import {
   FREE_SCANS_PER_DAY,
   PAYWALL_ENABLED,
@@ -20,6 +20,7 @@ import {
 import { buildZip, shouldSkipPath, safeEntryPath, topFolderName, ZipError } from "@/lib/zip";
 import { preflightZip, UnsafeArchiveError } from "@/lib/pipeline/extract";
 import { clientIp, rateLimit, tooMany } from "@/lib/rate-limit";
+import { queueBusyResponse, queueIsFull } from "@/lib/queue";
 import {
   arcjetContentGuard,
   arcjetGuard,
@@ -31,11 +32,9 @@ import { effectiveUploadMb } from "@/lib/upload-limit";
 import { assertPublicHost, validateTargetUrl } from "@/lib/url-target";
 
 export const runtime = "nodejs";
-// The scan itself runs after the response, inside this invocation's lifetime.
-// Fluid compute is enabled for the project (vercel.json), so this ceiling is
-// 300s and the AI deadlines must sit inside it — keep maxDuration above the AI
-// deadline (AI_BUDGET_URL_MS) or the platform kills the invocation before the
-// deadline fires and the scan dies mid-attack.
+// The route only accepts and enqueues; the standalone worker owns the scan.
+// 300s is the upload ceiling, not a scan budget. Keeping the function short is
+// the point: a deploy or a platform recycle must not kill a running scan.
 export const maxDuration = 300;
 
 // Serverless request bodies are capped well below what a generous upload would
@@ -131,6 +130,8 @@ export async function POST(req: Request) {
   if (!rl.ok) {
     return tooMany(rl.retryAfterSec, "Too many scans started from this network. Try again later.");
   }
+  // Refuse before reading a body when the worker is already behind.
+  if (await queueIsFull()) return queueBusyResponse();
 
   // Free accounts get one completed scan per UTC day; a Pro subscription
   // (Dodo, mirrored onto the User row by the webhook) skips the window
@@ -221,21 +222,17 @@ export async function POST(req: Request) {
       archive: new Uint8Array(0),
       gate,
     });
-    if (!created.ok) return NextResponse.json(freeLimitBody(), { status: 402 });
-    const scan = created.scan;
-    after(async () => {
-      // Cosmetic profile drift re-syncs here, where its latency is off the
-      // upload path. The scan does not wait on it.
-      void refreshUserProfile().catch(() => {});
-      try {
-        await processScanJob({ scanId: scan.id });
-      } catch (err) {
-        console.error(`[scan ${scan.id}] pipeline threw`, err);
-      } finally {
-        // The row the dashboard reads changed status and gained findings.
-        revalidateTag(scanListTag(ownerId));
+    if (!created.ok) {
+      if (created.reason === "active_limit") {
+        return tooMany(60, "A scan is already running for this account. Wait for it to finish.");
       }
-    });
+      return NextResponse.json(freeLimitBody(), { status: 402 });
+    }
+    const scan = created.scan;
+    // Local development may run the claimed job inline; production leaves it
+    // for the worker. The profile refresh is cosmetic and never gates a scan.
+    dispatchInlineScan(scan.id, () => revalidateTag(scanListTag(ownerId)));
+    void refreshUserProfile().catch(() => {});
     return NextResponse.json({
       ok: true,
       scanId: scan.id,
@@ -346,28 +343,19 @@ export async function POST(req: Request) {
     console.error("[scans] could not store the uploaded archive", err);
     return badRequest(NO_ROOM, 507);
   }
-  if (!created.ok) return NextResponse.json(freeLimitBody(), { status: 402 });
-  const scan = created.scan;
-
-  // Kick the pipeline off after the response is flushed. `after()` keeps this
-  // invocation alive until the work settles, which is what makes a real scan
-  // possible without a separate worker process to host it.
-  after(async () => {
-    void refreshUserProfile().catch(() => {});
-    try {
-      // Hand over the bytes already in memory: without this the pipeline
-      // fetches the archive back out of storage before extraction, paying a
-      // full extra archive transfer to read what this request just wrote.
-      await processScanJob({ scanId: scan.id, archive });
-    } catch (err) {
-      // processScanJob records its own failures on the row; this is only for the
-      // case where it could not even do that.
-      console.error(`[scan ${scan.id}] pipeline threw`, err);
-    } finally {
-      // The row the dashboard reads changed status and gained findings.
-      revalidateTag(scanListTag(ownerId));
+  if (!created.ok) {
+    if (created.reason === "active_limit") {
+      return tooMany(60, "A scan is already running for this account. Wait for it to finish.");
     }
-  });
+    return NextResponse.json(freeLimitBody(), { status: 402 });
+  }
+  const scan = created.scan;
+  // The scan row and its queue row were committed by createScan. This returns
+  // immediately; the worker claims the job and reads the archive back from
+  // storage. That extra read is the price of not pinning a user scan to a
+  // 300-second HTTP invocation.
+  dispatchInlineScan(scan.id, () => revalidateTag(scanListTag(ownerId)));
+  void refreshUserProfile().catch(() => {});
 
   return NextResponse.json({
     ok: true,

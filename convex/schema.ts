@@ -73,6 +73,38 @@ export default defineSchema({
     .index("by_status_archive", ["status", "archiveKey"])
     .index("by_legacy_id", ["id"]),
 
+  /**
+   * Durable work queue for scans.
+   *
+   * A scan row is the user-visible state; this row is the worker's state. They
+   * are deliberately separate: retries, lease expiry and dead-lettering must
+   * not erase what the report page already knows. `scanId` is the public string
+   * id, so every worker path can use the same `by_legacy_id` lookup as the app.
+   *
+   * `status` is queued | running | done | failed. `attempts` increments at
+   * claim time, not at completion, so a worker that dies during a scan still
+   * spends an attempt. `runAfter` is the backoff clock; `leaseUntil` is the
+   * crash detector. Both are indexed because the reaper and claim loop must
+   * never table-scan while the queue is hot.
+   */
+  scan_jobs: defineTable({
+    scanId: v.string(),
+    ownerId: v.string(),
+    status: v.string(), // queued | running | done | failed
+    attempts: v.number(),
+    maxAttempts: v.number(),
+    runAfter: v.number(),
+    leaseUntil: v.optional(v.number()),
+    workerId: v.optional(v.string()),
+    lastError: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+    finishedAt: v.optional(v.number()),
+  })
+    .index("by_scan", ["scanId"])
+    .index("by_status_runAfter", ["status", "runAfter"])
+    .index("by_status_lease", ["status", "leaseUntil"]),
+
   scan_chunks: defineTable({
     id: v.string(), // legacy cuid PK — NOT the slice key (see scanId+seq pin)
     scanId: v.string(), // Scan.id

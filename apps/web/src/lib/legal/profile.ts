@@ -6,18 +6,18 @@
  * changing them here changes the whole legal section in one edit.
  */
 export const LEGAL_PROFILE = {
-  product: "RepoRadar",
-  entity: "RepoRadar",
+  product: "Scrut",
+  entity: "Scrut",
   /** Short descriptor used in the first sentence of most documents. */
-  entityKind: "the operator of RepoRadar",
+  entityKind: "the operator of Scrut",
   address: "the address we provide on request through the contact below",
   jurisdiction: "India",
   governingLaw: "the laws of India",
   courts: "the courts of India",
-  privacyEmail: "privacy@getreporadar.app",
-  supportEmail: "support@getreporadar.app",
-  securityEmail: "security@getreporadar.app",
-  legalEmail: "legal@getreporadar.app",
+  privacyEmail: "privacy@scrut.app",
+  supportEmail: "support@scrut.app",
+  securityEmail: "security@scrut.app",
+  legalEmail: "legal@scrut.app",
   updated: "28 October 2026",
 } as const;
 

@@ -1,16 +1,17 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import type { Finding, RawFinding, RepoMap } from "@vibesec/core";
+import type { Finding, RawFinding, RepoMap } from "@scrut/core";
 import {
   BlueTeamAssessmentSchema,
   JudgeReportSchema,
   SEVERITY_ORDER,
   normalizeRaw,
   riskScore,
-} from "@vibesec/core";
+} from "@scrut/core";
 import type { Analyst, AnalystContext, AnalystResult } from "./interface.js";
 import { BT_SYSTEM, JUDGE_SYSTEM, untrusted } from "./prompts.js";
+import { isSecretBearingPath } from "./digest-scope.js";
 import { chatJson, resolveChain, usageNote, type Role } from "./provider.js";
 import { resolveModelPool } from "./models.js";
 import { attachCorroboration } from "./consensus.js";
@@ -256,10 +257,20 @@ export class HeuristicAnalyst implements Analyst {
 // Shared helpers
 // ---------------------------------------------------------------------------
 
-function selectFilesForReview(map: RepoMap): string[] {
-  const priority = /\.(env|key|pem|sql|ya?ml|toml|json|env\.local)$/i;
+/**
+ * The 25 files worth putting in front of a model, best first.
+ *
+ * Secret-bearing files are removed before scoring, not after: `.env` and
+ * `*.pem` sit at the top of the priority list precisely because they matter,
+ * so filtering post-sort would spend a slot on a file whose contents are then
+ * withheld. Their findings still reach the review through the deterministic
+ * scanners, which read them locally.
+ */
+export function selectFilesForReview(map: RepoMap): string[] {
+  const priority = /\.(sql|ya?ml|toml|json)$/i;
   const code = /\.(ts|tsx|js|jsx|mjs|cjs|py|rb|go|php)$/i;
   const scored = map.files
+    .filter((f) => !isSecretBearingPath(f.path))
     .map((f) => {
       let score = 0;
       if (priority.test(f.path)) score += 5;
@@ -275,11 +286,20 @@ function selectFilesForReview(map: RepoMap): string[] {
   return picked;
 }
 
-async function buildDigest(repoPath: string, files: string[]): Promise<string> {
+/**
+ * Concatenates the selected files into the model's `FILES` block.
+ *
+ * The secret check is repeated here even though `selectFilesForReview` already
+ * applied it. This function is the place bytes are actually read, so it is the
+ * only gate that holds when a future caller passes its own file list — and the
+ * cost of the redundant check is one string comparison per file.
+ */
+export async function buildDigest(repoPath: string, files: string[]): Promise<string> {
   const chunks: string[] = [];
   let budget = 60_000; // ~60KB of code context
   for (const rel of files) {
     if (budget <= 0) break;
+    if (isSecretBearingPath(rel)) continue;
     let content: string;
     try {
       content = await readFile(join(repoPath, rel), "utf8");

@@ -1,4 +1,4 @@
-# RepoRadar Sandbox Worker
+# Scrut Sandbox Worker
 
 A disposable, isolated runtime that boots an **uploaded, untrusted app** and
 lets the live-DAST pass attack it — so the web app never has to run attacker
@@ -58,7 +58,7 @@ Rules baked into the worker:
 
 ```bash
 cd sandbox
-fly launch --no-deploy --name loopguard-sandbox --org <your-org>   # answers: no DB, no Redis
+fly launch --no-deploy --name scrut-sandbox --org <your-org>   # answers: no DB, no Redis
 fly status          # note the app name; the web app needs it as DAST_SANDBOX_APP
 fly deploy          # builds the Dockerfile in this directory
 ```
@@ -68,7 +68,7 @@ one-shot machines:
 
 ```bash
 # what the web app does on each DAST scan (flyctl shown for clarity):
-fly machine run <image> --app loopguard-sandbox \
+fly machine run <image> --app scrut-sandbox \
   --vm-size shared-cpu-1x --memory 256 \
   --autostop=stop --schedule=5m \
   --network fly-process-group-private
@@ -78,7 +78,7 @@ In the web app (Vercel env):
 
 ```
 ENABLE_LIVE_DAST=1
-DAST_SANDBOX_URL=https://loopguard-sandbox.fly.dev   # or the .internal address
+DAST_SANDBOX_URL=https://scrut-sandbox.fly.dev   # or the .internal address
 FLY_API_TOKEN=<a token scoped to the sandbox app only>
 ```
 
@@ -91,7 +91,7 @@ code runs beside your platform secrets.
 ## Local testing
 
 ```bash
-cd sandbox && docker build -t loopguard-sandbox . && docker run -p 8080:8080 loopguard-sandbox
+cd sandbox && docker build -t scrut-sandbox . && docker run -p 8080:8080 scrut-sandbox
 # then: DAST_SANDBOX_URL=http://localhost:8080 ENABLE_LIVE_DAST=1 npm run dev:web
 ```
 

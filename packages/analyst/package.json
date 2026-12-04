@@ -1,5 +1,5 @@
 {
-  "name": "@vibesec/analyst",
+  "name": "@scrut/analyst",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -10,7 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@vibesec/core": "*",
+    "@scrut/core": "*",
     "zod": "^4.6.7"
   }
 }

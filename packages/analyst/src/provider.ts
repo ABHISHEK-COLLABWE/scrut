@@ -20,14 +20,40 @@ import type { AnalystEvent } from "./interface.js";
 const DEFAULT_BASE_URL = "https://api.groq.com/openai/v1";
 
 /**
+ * Providers whose API root is not `<origin>/v1`.
+ *
+ * Appending `/v1` to a bare origin is right for Groq and every other
+ * OpenAI-compatible host, but OpenRouter mounts its API under `/api`, so the
+ * origin form would normalise to `https://openrouter.ai/v1` — a 404 that reads
+ * like a dead key. Pasting the origin is the common case, so it has to work.
+ */
+const API_ROOT_BY_HOST: Record<string, string> = {
+  "openrouter.ai": "/api/v1",
+};
+
+/**
  * Normalise a configured base to `<origin>/v1`, accepting either form, so an
  * operator pasting the origin does not get `/v1/v1/chat/completions`. Empty
  * input stays empty, so callers can chain `gnani || legacy || default`.
+ *
+ * The host map above covers providers whose root is not `/v1`; it applies only
+ * to an origin-only value, so `https://openrouter.ai/api` still lands on
+ * `…/api/v1` rather than `…/api/api/v1`.
  */
 function normalizeBaseUrl(raw: string): string {
   const trimmed = raw.replace(/\/+$/, "");
   if (!trimmed) return "";
-  return /\/v\d+$/i.test(trimmed) ? trimmed : `${trimmed}/v1`;
+  if (/\/v\d+$/i.test(trimmed)) return trimmed;
+  try {
+    const url = new URL(trimmed);
+    const root = API_ROOT_BY_HOST[url.hostname.toLowerCase()];
+    if (root && (url.pathname === "" || url.pathname === "/")) {
+      return `${url.origin}${root}`;
+    }
+  } catch {
+    // Not an absolute URL — fall through to the generic suffix.
+  }
+  return `${trimmed}/v1`;
 }
 
 /** The primary gateway's normalized base — empty when no Gnani env is set. */
@@ -114,7 +140,7 @@ export interface ModelListing {
  * accuracy win available here.
  */
 /**
- * The app-guide chatbot ("Ask RepoRadar") is a fifth role. Its pin lives in the
+ * The app-guide chatbot ("Ask Scrut") is a fifth role. Its pin lives in the
  * same per-role family as the analyst's (`AI_MODEL_GUIDE`), so an operator
  * pinning the guide's model writes one env var and gets exactly that model —
  * the same precedence shape recon/rt/bt/judge all have.
@@ -248,6 +274,15 @@ const COOLDOWN_AUTH = 10 * 60 * 1000;
  * that works. Cleared with the cooldown map by the test hook below.
  */
 const REASONING_LADDER = ["off", "none", "low"] as const;
+
+/**
+ * Every thinking level this project can send. A provider's 400 names the values
+ * it accepts; this set is what lets the parser tell a real rung from any other
+ * quoted word in the error.
+ */
+const REASONING_RUNGS = new Set([
+  "off", "none", "minimal", "low", "medium", "high", "xhigh", "max",
+]);
 const reasoningRungs = new Map<string, readonly string[]>();
 
 /**
@@ -263,10 +298,31 @@ function reasoningEffortFor(stateId: string): string | undefined {
   return reasoningRungs.get(stateId)![0];
 }
 
-/** Rung names quoted in a 400 body, e.g. "must be one of `low`, `medium`". */
-function offeredEfforts(body: string): Set<string> {
+/**
+ * Rung names quoted in a 400 body, e.g. "must be one of `low`, `medium`".
+ *
+ * Only a known rung counts, and that filter is load-bearing rather than tidy.
+ * Gateways that answer with JSON (OpenRouter does) escape their quotes:
+ *
+ *   {"error":{"message":"reasoning_effort: Invalid option: expected one of
+ *    \"max\"|\"xhigh\"|\"high\"|\"medium\"|\"low\"|\"minimal\"|\"none\""}}
+ *
+ * A naive quoted-word scan matches the object's own keys first — `"error"`,
+ * `"message"`, `"code"` — producing a non-empty set that contains no rung. The
+ * caller then filters the ladder down to nothing, concludes the model cannot be
+ * salvaged, and fails the call on its first attempt instead of advancing to the
+ * level the provider just named. That is why every model answered 400 on a
+ * gateway whose error envelope is JSON.
+ *
+ * An unrecognised wording leaves the set empty, which the caller treats as "no
+ * advice" and walks the ladder blind.
+ */
+export function offeredEfforts(body: string): Set<string> {
   const out = new Set<string>();
-  for (const m of body.matchAll(/[`'"]([a-z]+)[`'"]/gi)) out.add(m[1]!.toLowerCase());
+  for (const m of body.matchAll(/[`'"\\]([a-z]+)[`'"\\]/gi)) {
+    const rung = m[1]!.toLowerCase();
+    if (REASONING_RUNGS.has(rung)) out.add(rung);
+  }
   return out;
 }
 

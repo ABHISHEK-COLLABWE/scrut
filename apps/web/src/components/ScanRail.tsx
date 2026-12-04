@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import DashboardCta from "./DashboardCta";
 import Icon from "./Icon";
-import ScanDisclaimer from "./ScanDisclaimer";
+import ScanBarFx from "./ScanBarFx";
+import ScanOrb from "./ScanOrb";
 import type { ScanGraphState } from "@/lib/scan-graph";
 
 /**
@@ -95,13 +96,10 @@ export default function ScanRail({
   events,
   status,
   graph,
-  sourceName,
 }: {
   events: FeedEvent[];
   status: string;
   graph: ScanGraphState;
-  /** The project under the lens — the rail's heading names it. */
-  sourceName: string;
 }) {
   const done = status === "done";
   const failed = status === "failed";
@@ -121,16 +119,6 @@ export default function ScanRail({
     });
     return Math.min(99, Math.round(p));
   }, [phase, fraction, done]);
-
-  const liveIdx = phase.indexOf("live");
-  const liveLabel = liveIdx >= 0 ? PHASES[liveIdx]?.label.toLowerCase() : null;
-  const progressCap = done
-    ? "all done"
-    : failed
-      ? "stopped early"
-      : liveLabel
-        ? `now: ${liveLabel}`
-        : "warming up";
 
   /* Auto-follow: the feed sticks to the newest line until the reader scrolls
      up to read something — then it stays put and offers the way back. */
@@ -157,65 +145,39 @@ export default function ScanRail({
 
   return (
     <aside className="scan-rail" aria-label="Live scan feed">
-      <header className="scan-rail-head">
-        <h2 className="scan-rail-heading" title={sourceName}>
-          <span className="scan-rail-project">{sourceName}</span>
-          <span className="scan-rail-task">
-            {done ? "scan completed" : "scans onboarding"}
-            <span
-              className={`scan-dots${done ? " scan-dots-done" : ""}`}
-              aria-hidden="true"
-            >
-              <span />
-              <span />
-              <span />
-            </span>
-          </span>
-        </h2>
-        <span
-          className={`scan-chip ${
-            failed ? "scan-chip-failed" : done ? "scan-chip-done" : "scan-chip-live"
-          }`}
-          role="status"
-        >
-          <span className="scan-chip-dot" aria-hidden="true" />
-          {failed ? "failed" : done ? "all done" : "live"}
-        </span>
-      </header>
-
-      {/* The caveat rides with the run: live, it explains what the map is
-          drawing; after, it stands next to the findings it applies to. */}
-      <ScanDisclaimer />
-
       <div className={`scan-bento${done ? " scan-bento-done" : ""}`}>
         <section className="scan-card scan-progress" aria-label="Scan progress">
           <div className="scan-progress-top">
-            <span className="scan-progress-v">
-              {progress}
-              <small>%</small>
-            </span>
-            <span
-              className={`scan-progress-cap${
-                failed ? " scan-progress-cap-failed" : ""
-              }`}
-            >
-              {progressCap}
-            </span>
-          </div>
-          <div
-            className="scan-progress-track"
-            role="progressbar"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={progress}
-            aria-label="Scan completion"
-          >
-            <span
-              className={`scan-progress-fill${done ? " is-done" : ""}${
-                failed ? " is-failed" : ""
-              }`}
-              style={{ width: `${progress}%` }}
+            <ScanOrb
+              size={41}
+              active={live}
+              label={failed ? "stopped" : done ? "complete" : "scanning"}
             />
+            {/* The bar is the run's loading tell; once the scan lands there is
+                nothing left to load, so it leaves the strip. */}
+            {!done && (
+              <div
+                className={`scan-progress-track${failed ? " is-failed" : ""}`}
+                role="progressbar"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={progress}
+                aria-label="Scan completion"
+              >
+                <span
+                  className={`scan-progress-fill${failed ? " is-failed" : ""}`}
+                  style={{ width: `calc((100% - 36px) * ${progress / 100})` }}
+                />
+                <ScanBarFx progress={progress} active={live} failed={failed} />
+                {/* The number rides in the bar's own gutter, over the dark
+                    ground rather than the plume. aria-hidden: the progressbar
+                    above already exposes it. */}
+                <span className="scan-progress-v" aria-hidden="true">
+                  {progress}
+                  <small>%</small>
+                </span>
+              </div>
+            )}
           </div>
         </section>
 
@@ -239,13 +201,16 @@ export default function ScanRail({
                 Hang tight — the first line is on its way…
               </p>
             ) : (
-              events.map((e, i) => (
-                <p key={i} className={`scan-line scan-lv-${e.level}`}>
-                  <span className="scan-line-ts">{e.ts.length >= 19 ? e.ts.slice(11, 19) : e.ts}</span>
-                  <span className="scan-line-agent">{e.agent}</span>
-                  <span className="scan-line-msg">{e.message}</span>
-                </p>
-              ))
+              <div className={`scan-trail${live ? " is-live" : ""}`}>
+                {events.map((e, i) => (
+                  <p key={i} className={`scan-line scan-lv-${e.level}`}>
+                    <span className="scan-line-node" aria-hidden="true" />
+                    <span className="scan-line-ts">{e.ts.length >= 19 ? e.ts.slice(11, 19) : e.ts}</span>
+                    <span className="scan-line-agent">{e.agent}</span>
+                    <span className="scan-line-msg">{e.message}</span>
+                  </p>
+                ))}
+              </div>
             )}
           </div>
 

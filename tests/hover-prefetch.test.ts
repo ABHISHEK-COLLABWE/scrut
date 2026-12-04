@@ -107,8 +107,9 @@ describe("hover-prefetch wiring", () => {
     // The landing renders the hero component; the CTAs themselves live in
     // the hero since the merge.
     expect(landing).toContain(`import LandingHero from "@/components/landing/LandingHero"`);
-    // The filled CTA lands on the dynamic dashboard render; the ghost opens a
-    // full demo report. Both are read-only, so both are safe to speculate.
+    // The filled CTA lands on the dynamic dashboard render; the secondary
+    // CTA opens a full demo report. Both are read-only, so both are safe to
+    // speculate.
     expect(hero).toContain(`import HoverPrefetchLink from "@/components/HoverPrefetchLink"`);
     expect(hero).toContain(`<HoverPrefetchLink href="/dashboard" className="primary-cta">`);
     expect(hero).toContain(`<HoverPrefetchLink href="/scan/demo" className="secondary-cta">`);

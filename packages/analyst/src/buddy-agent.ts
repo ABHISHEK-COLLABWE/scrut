@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { createHash, randomBytes } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { z } from "zod";
-import type { Finding, RepoMap } from "@vibesec/core";
+import type { Finding, RepoMap } from "@scrut/core";
 import {
   BlueTeamAssessmentSchema,
   JudgeReportSchema,
@@ -12,9 +12,10 @@ import {
   isPrivateIp,
   normalizeRaw,
   riskScore,
-} from "@vibesec/core";
+} from "@scrut/core";
 import type { Analyst, AnalystContext, AnalystResult } from "./interface.js";
 import { BT_SYSTEM, JUDGE_SYSTEM, buddySystem, untrusted } from "./prompts.js";
+import { isSecretBearingPath } from "./digest-scope.js";
 import { chatJson, resolveChain, type Role } from "./provider.js";
 import { resolveModelPool } from "./models.js";
 import { attachCorroboration } from "./consensus.js";
@@ -87,7 +88,7 @@ export class BuddyAgentAnalyst implements Analyst {
       emit({ agent: "RT-01", level: "info", message: `remote target accepted — probing ${targetUrl}` });
     } else if (process.env.ENABLE_LIVE_DAST === "1") {
       try {
-        const { bootLiveTarget, killLiveTarget } = await import("@vibesec/scanners");
+        const { bootLiveTarget, killLiveTarget } = await import("@scrut/scanners");
         const t = await bootLiveTarget(repoPath);
         if (t) {
           targetUrl = t.url;
@@ -301,14 +302,14 @@ export class BuddyAgentAnalyst implements Analyst {
 // Real tools the agent can call
 // ---------------------------------------------------------------------------
 
-interface ToolCtx {
+export interface ToolCtx {
   repoPath: string;
   repoMap: RepoMap;
   targetUrl: string | null;
   filesSeen: Set<string>;
 }
 
-async function runTool(
+export async function runTool(
   tool: AgentStep["tool"],
   args: Record<string, string>,
   ctx: ToolCtx
@@ -329,6 +330,16 @@ async function runTool(
           log.push(`read_file: blocked or unknown path ${rel}`);
           break;
         }
+        // A credential file's contents never enter the conversation. The
+        // offline secret scanner has already read it locally and reported
+        // `path:line` in DETERMINISTIC FINDINGS, so the agent can still name
+        // the exposure — it just never holds the value it is reporting.
+        if (isSecretBearingPath(rel)) {
+          log.push(
+            `read_file: ${rel} is a credential file — contents withheld. Report it from the secret-scanner findings instead.`
+          );
+          break;
+        }
         const size = ctx.repoMap.files.find((f) => f.path === rel)?.bytes ?? 0;
         if (size > MAX_READ_BYTES) {
           log.push(`read_file: ${rel} is ${Math.round(size / 1024)} KB — too large to read`);
@@ -345,6 +356,11 @@ async function runTool(
         const re = new RegExp(escapeRegex(needle), "i");
         let hits = 0;
         for (const f of ctx.repoMap.files.slice(0, 300)) {
+          // grep returns whole matching lines, so a credential file would come
+          // back verbatim — `grep API_KEY` on a `.env` was the shortest path
+          // from the repo to the provider. The extension list below used to
+          // admit `.env` for exactly this reason.
+          if (isSecretBearingPath(f.path)) continue;
           if (!/\.(ts|tsx|js|jsx|mjs|cjs|py|rb|go|php|env|ya?ml|json|toml)$/i.test(f.path)) continue;
           if (f.bytes > MAX_READ_BYTES) continue;
           let content: string;
@@ -362,6 +378,11 @@ async function runTool(
       }
       case "entropy_secrets": {
         // Shannon-entropy scan — flags high-entropy strings (likely keys/tokens)
+        //
+        // The one tool that still reads credential files, deliberately: its
+        // output is an 8-character prefix plus a length and an entropy score,
+        // which identifies a secret without being usable as one. Withholding
+        // them here would remove the only detection for a key no pattern knows.
         let found = 0;
         for (const f of ctx.repoMap.files.slice(0, 300)) {
           if (!/\.(ts|tsx|js|jsx|mjs|cjs|py|rb|go|php|env|ya?ml|json)$/i.test(f.path)) continue;
@@ -425,7 +446,7 @@ async function runTool(
             method,
             redirect: "manual",
             signal: AbortSignal.timeout(4000),
-            headers: { "user-agent": "vibesec-buddy-agent/0.1" },
+            headers: { "user-agent": "scrut-buddy-agent/0.1" },
           });
           if (res.status < 300 || res.status >= 400) break;
           const location = res.headers.get("location");

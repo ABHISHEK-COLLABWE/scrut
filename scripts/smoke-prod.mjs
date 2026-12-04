@@ -14,13 +14,13 @@
  * pin it), and a URL leaking here means that contract broke in a place the
  * unit tests cannot see — after a real deploy, against the real wiring.
  */
-const base = (process.argv[2] || process.env.SMOKE_BASE_URL || "https://getreporadar.vercel.app").replace(/\/$/, "");
+const base = (process.argv[2] || process.env.SMOKE_BASE_URL || "https://scrutapp.vercel.app").replace(/\/$/, "");
 const TIMEOUT_MS = 15_000;
 
 const CHECKS = [
-  { name: "landing", path: "/", titleIncludes: "RepoRadar" },
+  { name: "landing", path: "/", titleIncludes: "Scrut" },
   { name: "demo report", path: "/scan/demo", titleIncludes: "Live scan report" },
-  { name: "waitlist", path: "/waitlist", titleIncludes: "RepoRadar founding beta" },
+  { name: "waitlist", path: "/waitlist", titleIncludes: "Scrut founding beta" },
 ];
 
 function findUrlStrings(value, found = []) {

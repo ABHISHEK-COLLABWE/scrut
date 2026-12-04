@@ -61,11 +61,11 @@ const nextConfig = {
   // The workspace packages ship TypeScript source (`main: ./src/index.ts`) and
   // use NodeNext-style `./foo.js` specifiers that point at `./foo.ts` files.
   // tsx resolves that natively in the worker, and tsc resolves it for
-  // typechecking, but webpack does not — so a runtime import of @vibesec/core
+  // typechecking, but webpack does not — so a runtime import of @scrut/core
   // failed to build until these two settings were added. (Type-only imports
   // are erased at build time, which is why this only surfaced once the app
   // imported a function rather than a type.)
-  transpilePackages: ["@vibesec/core", "@vibesec/db", "@vibesec/analyst", "@vibesec/scanners"],
+  transpilePackages: ["@scrut/core", "@scrut/db", "@scrut/analyst", "@scrut/scanners"],
 
   // The SAST scanner drives ESLint programmatically, and ESLint discovers its
   // own internals with dynamic requires that a bundler cannot follow. Keeping
@@ -100,8 +100,13 @@ const nextConfig = {
     return [
       { source: "/:all*(mp4|webm)", headers: immutable },
       { source: "/scan-demo-poster.jpg", headers: immutable },
+      { source: "/hero-poster.webp", headers: immutable },
+      { source: "/hero-poster-portrait.webp", headers: immutable },
+      { source: "/hero-flower-poster.webp", headers: immutable },
+      { source: "/footer-alpine-poster.webp", headers: immutable },
       { source: "/monitor-flat.webp", headers: immutable },
       { source: "/dashboard-live.webp", headers: immutable },
+      { source: "/dashboard-live-1600.webp", headers: immutable },
       { source: "/dashboard-live.png", headers: immutable },
     ];
   },

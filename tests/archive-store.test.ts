@@ -79,7 +79,7 @@ describe("archive wiring", () => {
     const lib = await src("../apps/web/src/lib/scans.ts");
     const body = lib.slice(lib.indexOf("export async function createScan"));
     expect(body.indexOf("putArchive(")).toBeGreaterThan(-1);
-    expect(body.indexOf("putArchive(")).toBeLessThan(body.indexOf("data.scans.create("));
+    expect(body.indexOf("putArchive(")).toBeLessThan(body.indexOf("data.scans.createGated("));
     expect(body).toContain("archiveKey: key");
     // Without S3 the bytes go to Convex storage, never inline on the row.
     expect(body).toContain("archiveStorageId: storageId");

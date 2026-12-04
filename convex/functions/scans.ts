@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { internalMutation, internalQuery } from "../_generated/server";
+import { enqueueJob } from "./jobs";
 
 /**
  * Scan rows and everything that must move with them.
@@ -59,6 +60,12 @@ async function insertScan(ctx: MutationCtx, a: CreateArgs) {
     createdAt: now,
     updatedAt: now,
   });
+  // The queue row is created in the same transaction as the scan. A committed
+  // queued scan therefore cannot be orphaned by a request that dies between
+  // insert and dispatch; any worker can find it immediately.
+  if (a.status === "queued") {
+    await enqueueJob(ctx, { scanId: id, ownerId: a.ownerId, runAfter: now });
+  }
   return { docId, id };
 }
 
@@ -80,8 +87,33 @@ export const create = internalMutation({
  * got, and the paywall message has always counted only successful ones.
  */
 export const createGated = internalMutation({
-  args: { ...createArgs, since: v.number(), dailyLimit: v.number() },
+  args: {
+    ...createArgs,
+    since: v.number(),
+    dailyLimit: v.number(),
+    // Admission backpressure: one live scan per account. Without this, a
+    // script can queue hundreds of uploads and the worker becomes the thing
+    // that falls over, not the HTTP tier.
+    activeLimit: v.optional(v.number()),
+  },
   handler: async (ctx, a) => {
+    // Active is checked by status index, not by scanning the recent 200 rows:
+    // a long-running scan older than 200 newer completed runs must still block
+    // a second start.
+    let active = 0;
+    const activeScan = Math.max(1, a.activeLimit ?? 1);
+    for (const status of ["uploading", "queued", "running"] as const) {
+      const rows = await ctx.db
+        .query("scans")
+        .withIndex("by_owner_status_created", (q) =>
+          q.eq("ownerId", a.ownerId).eq("status", status)
+        )
+        .take(activeScan);
+      active += rows.length;
+    }
+    if (a.activeLimit !== undefined && active >= a.activeLimit) {
+      return { ok: false as const, used: active, reason: "active" as const };
+    }
     const started = await ctx.db
       .query("scans")
       .withIndex("by_owner_created", (q) =>
@@ -90,7 +122,9 @@ export const createGated = internalMutation({
       .order("desc")
       .take(200);
     const used = started.filter((row) => row.status !== "failed").length;
-    if (used >= a.dailyLimit) return { ok: false as const, used };
+    if (used >= a.dailyLimit) {
+      return { ok: false as const, used, reason: "free_limit" as const };
+    }
     const { id } = await insertScan(ctx, a);
     return { ok: true as const, id, used };
   },
@@ -296,7 +330,15 @@ export const clearArchive = internalMutation({
       .withIndex("by_legacy_id", (q) => q.eq("id", id))
       .unique();
     if (!row) return false;
-    if (row.archiveStorageId) await ctx.storage.delete(row.archiveStorageId).catch(() => {});
+    // Clear the pointer only after the blob is gone. Clearing it on a failed
+    // delete orphans the object with nothing left to retry from.
+    if (row.archiveStorageId) {
+      try {
+        await ctx.storage.delete(row.archiveStorageId);
+      } catch {
+        return false;
+      }
+    }
     await ctx.db.patch(row._id, {
       archiveKey: undefined,
       archiveStorageId: undefined,
@@ -320,6 +362,11 @@ async function deleteChildren(ctx: { db: any; storage: any }, scanId: string) {
             .collect();
     for (const row of rows) await ctx.db.delete(row._id);
   }
+  const jobs = await ctx.db
+    .query("scan_jobs")
+    .withIndex("by_scan", (q: any) => q.eq("scanId", scanId))
+    .collect();
+  for (const job of jobs) await ctx.db.delete(job._id);
   const chunks = await ctx.db
     .query("scan_chunks")
     .withIndex("by_scan_seq", (q: any) => q.eq("scanId", scanId))

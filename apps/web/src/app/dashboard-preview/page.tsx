@@ -16,7 +16,7 @@ import { PREVIEW_VIEWER, previewScans } from "./fixture";
  * screenshot http://localhost:3000/dashboard-preview at 1280×1333.
  */
 export const metadata: Metadata = {
-  title: "RepoRadar — dashboard preview",
+  title: "Scrut — dashboard preview",
   robots: { index: false, follow: false },
 };
 

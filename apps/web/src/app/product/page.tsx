@@ -21,14 +21,14 @@ import { advertisedUploadMb } from "@/lib/upload-limit";
  * finding.
  */
 
-const TITLE = "Security scanning for AI-built apps — RepoRadar";
+const TITLE = "Security scanning for AI-built apps — Scrut";
 /**
  * The cap routes enforce is the cap copy quotes: both places read the one
  * value in lib/upload-limit, so the two can never drift again. (The 150 MB
  * literal that used to live here had drifted below the actual 500 MB knob.)
  */
 const UPLOAD_CAP = advertisedUploadMb();
-const DESCRIPTION = `Upload a project up to ${UPLOAD_CAP} MB or scan a live URL. RepoRadar runs secret, static-analysis and dependency scanners plus an AI red team, and returns a ranked report with a fix for every finding.`;
+const DESCRIPTION = `Upload a project up to ${UPLOAD_CAP} MB or scan a live URL. Scrut runs secret, static-analysis and dependency scanners plus an AI red team, and returns a ranked report with a fix for every finding.`;
 
 export const metadata: Metadata = pageMetadata({
   path: "/product",
@@ -67,7 +67,7 @@ const PRODUCT_GRAPH = graph(
   ]),
   {
     "@type": "HowTo",
-    name: "Scan an AI-built app with RepoRadar",
+    name: "Scan an AI-built app with Scrut",
     description:
       "Upload the project, let the deterministic scanners and AI red team probe it, then fix what the report ranks highest.",
     step: STEPS.map((step, index) => ({
@@ -147,7 +147,7 @@ export default function ProductPage() {
               <span className="h-2.5 w-2.5 rounded-full bg-[#E5E5E0]" />
               <span className="h-2.5 w-2.5 rounded-full bg-[#E5E5E0]" />
               <span className="ml-3 rounded-full bg-white px-2.5 py-0.5 font-mono text-[10px] text-[#8A8A83]">
-                reporadar · dashboard
+                scrut · dashboard
               </span>
             </div>
             {/* Bump ?v= whenever public/dashboard-live.png is re-captured —
@@ -155,7 +155,7 @@ export default function ProductPage() {
                 otherwise serve a stale capture. Last: light3. */}
             <Image
               src="/dashboard-live.png?v=light7"
-              alt="The RepoRadar dashboard — a drop-your-project starter, four metric cards, the Threat Anomalies wave, and the findings table"
+              alt="The Scrut dashboard — a drop-your-project starter, four metric cards, the Threat Anomalies wave, and the findings table"
               width={1280}
               height={1333}
               className="h-auto w-full"

@@ -41,11 +41,21 @@ const jetbrains = localFont({
   display: "swap",
 });
 
+// The closing footer's headline is the one editorial serif on the site: the
+// alpine panorama under it wants a high-contrast display face, not the UI sans.
+// Self-hosted like the rest, so the build never reaches for Google.
+const instrumentSerif = localFont({
+  src: "./fonts/instrument-serif.woff2",
+  weight: "400",
+  variable: "--font-serif",
+  display: "swap",
+});
+
 export const metadata: Metadata = {
   // Absolute origin for canonicals and OG images on every route; page-level
   // metadata only supplies the path.
   metadataBase: new URL(SITE_URL),
-  // Pages already carry the "— RepoRadar" suffix, so the template is a pass-through.
+  // Pages already carry the "— Scrut" suffix, so the template is a pass-through.
   title: {
     default: SITE_TITLE,
     template: "%s",
@@ -102,7 +112,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html suppressHydrationWarning
       lang="en"
       data-scroll-behavior="smooth"
-      className={`${refDisplay.variable} ${refSans.variable} ${jetbrains.variable}`}
+      className={`${refDisplay.variable} ${refSans.variable} ${jetbrains.variable} ${instrumentSerif.variable}`}
     >
       <body>
         {/* ClerkProvider sits inside <body>, not around <html>: the current

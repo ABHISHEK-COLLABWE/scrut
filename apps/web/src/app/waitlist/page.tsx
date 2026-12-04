@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { data } from "@vibesec/db";
+import { data } from "@scrut/db";
 import BrandMark from "@/components/BrandMark";
 import JsonLd from "@/components/JsonLd";
 import WaitlistHero from "@/components/waitlist/WaitlistHero";
@@ -20,9 +20,9 @@ import { breadcrumbNode, graph, pageMetadata, webPageNode } from "@/lib/seo";
 // and the POST response still hands back the exact place in line.
 export const revalidate = 60;
 
-const TITLE = "RepoRadar founding beta — Pro free for the whole beta";
+const TITLE = "Scrut founding beta — Pro free for the whole beta";
 const DESCRIPTION =
-  "Join the founding beta: Pro free while it runs. RepoRadar attacks the app you just built and returns the leaked keys, auth holes and injection bugs an attacker would find first — each with a fix.";
+  "Join the founding beta: Pro free while it runs. Scrut attacks the app you just built and returns the leaked keys, auth holes and injection bugs an attacker would find first — each with a fix.";
 
 export const metadata: Metadata = pageMetadata({
   path: "/waitlist",
@@ -63,11 +63,11 @@ export default async function WaitlistPage() {
           <Link
             href="/"
             className="flex items-center gap-2.5 text-[#0A0A0A]"
-            aria-label="RepoRadar home"
+            aria-label="Scrut home"
           >
             <BrandMark size={18} />
             <span className="font-display text-[13.5px] font-semibold tracking-[0.18em]">
-              REPORADAR
+              SCRUT
             </span>
           </Link>
           <Link
@@ -97,8 +97,8 @@ export default async function WaitlistPage() {
 
       <footer className="px-6 py-4">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-2 text-[12px] text-[#6B7280]">
-          <span>© 2026 RepoRadar</span>
-          <nav aria-label="RepoRadar" className="flex flex-wrap gap-x-5 gap-y-1">
+          <span>© 2026 Scrut</span>
+          <nav aria-label="Scrut" className="flex flex-wrap gap-x-5 gap-y-1">
             <Link href="/product" className="transition-colors hover:text-[#0A0A0A]">
               Product
             </Link>

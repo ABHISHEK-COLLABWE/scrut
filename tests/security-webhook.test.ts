@@ -24,7 +24,7 @@ const h = vi.hoisted(() => {
   return { state, db, unwrap };
 });
 
-vi.mock("@vibesec/db", () => ({ data: h.db }));
+vi.mock("@scrut/db", () => ({ data: h.db }));
 vi.mock("@/lib/billing", async () => {
   const actual =
     await vi.importActual<typeof import("../apps/web/src/lib/billing")>("@/lib/billing");

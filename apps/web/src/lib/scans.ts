@@ -5,7 +5,7 @@ import {
   type FindingRow,
   type ScanRow,
   type ScanWithChildren,
-} from "@vibesec/db";
+} from "@scrut/db";
 import { reviveScanDates } from "./scan-dates";
 import {
   archiveKey,
@@ -13,7 +13,7 @@ import {
   deleteArchive,
   putArchive,
 } from "./archive-store";
-import { enrichFinding, type Finding as CoreFinding, type Severity, type Source } from "@vibesec/core";
+import { enrichFinding, type Finding as CoreFinding, type Severity, type Source } from "@scrut/core";
 
 /**
  * Convex-backed scan store — the replacement for the in-memory mock store.
@@ -161,7 +161,7 @@ function toScan(scan: ScanWithChildren): ScanRecord {
 
     "Same project" is the source name, lightly normalized — browsers append
     " (1)" when a file is saved twice and the copy and its original are one
-    project; "secura-live" and "secura-live2" are two projects. Only terminal
+    project; "scrut-live" and "scrut-live2" are two projects. Only terminal
     runs (done / failed) are removable, so a sweep never severs a worker still
     writing into a live run, and only runs older than the keeper die, so an
     interleaved pair of live runs can never delete the newer one. */
@@ -231,7 +231,7 @@ export interface CreateScanInput {
 
 export type CreateScanResult =
   | { ok: true; scan: ScanRecord }
-  | { ok: false; reason: "free_limit" };
+  | { ok: false; reason: "free_limit" | "active_limit" };
 
 export async function createScan(input: CreateScanInput): Promise<CreateScanResult> {
   // Object storage takes the archive out of the database's write path. The key
@@ -261,28 +261,11 @@ export async function createScan(input: CreateScanInput): Promise<CreateScanResu
 
   let scan: ScanRow;
   try {
-    if (input.gate) {
-      // Count-and-insert in one serializable mutation: N parallel starts
-      // cannot all pass the day check the way a separate count could.
-      const gated = await data.scans.createGated(
-        {
-          ownerId: input.ownerId,
-          sourceName: input.sourceName,
-          sourceKind: input.sourceKind,
-          status: "queued",
-          archiveKey: key,
-          archiveStorageId: storageId,
-          archiveBytes: input.archive.byteLength,
-        },
-        input.gate
-      );
-      if (!gated.ok) {
-        await discardBlobs();
-        return { ok: false, reason: "free_limit" };
-      }
-      scan = gated.scan;
-    } else {
-      scan = await data.scans.create({
+    // Every create goes through the gated mutation: the free-plan window and
+    // the one-active-scan rule are both admission checks, so paid users are
+    // not exempt from the backpressure that protects the worker.
+    const gated = await data.scans.createGated(
+      {
         ownerId: input.ownerId,
         sourceName: input.sourceName,
         sourceKind: input.sourceKind,
@@ -290,8 +273,19 @@ export async function createScan(input: CreateScanInput): Promise<CreateScanResu
         archiveKey: key,
         archiveStorageId: storageId,
         archiveBytes: input.archive.byteLength,
-      });
+      },
+      input.gate
+        ? { ...input.gate, activeLimit: 1 }
+        : { since: new Date(0), dailyLimit: Number.MAX_SAFE_INTEGER, activeLimit: 1 }
+    );
+    if (!gated.ok) {
+      await discardBlobs();
+      return {
+        ok: false,
+        reason: gated.reason === "active" ? "active_limit" : "free_limit",
+      };
     }
+    scan = gated.scan;
   } catch (err) {
     await discardBlobs();
     throw err;

@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { RawFinding } from "@vibesec/core";
+import type { RawFinding } from "@scrut/core";
 import { exec, which } from "./fallbacks.js";
 import { resolveBin, type Scanner } from "./types.js";
 

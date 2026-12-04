@@ -1,42 +1,151 @@
 "use client";
 
 /**
- * The landing hero — the interactive half of the composition. One-shot
- * entrance choreography is CSS-only behind the `motion-pending` class that the
- * inline bootstrap script sets; this component clears it on the demo card's
- * animationend, and runs the compact-viewport glass menu (tablet/mobile) with
- * Escape / outside-pointer / link-click close, focus-on-open and `inert`
- * management, matching the spec.
+ * The landing hero: the dark full-bleed cinematic composition. The body voice
+ * is the vendored Instrument Sans; the headline mirrors the reference's local
+ * Archivo lookup and falls through to Arial. The video is the reference asset
+ * itself; the glass demo card and the white CTA are the two anchors the layout
+ * is measured from.
+ *
+ * All entrance choreography is CSS behind the `motion-pending` class the page
+ * bootstrap sets before first paint. The demo card is the last actor, so its
+ * animationend retires the gate early; the page also carries a 3500ms fallback.
  */
 
 import { useEffect, useRef, useState } from "react";
-import AuthControls from "@/components/AuthControls";
+import Link from "next/link";
 import BrandMark from "@/components/BrandMark";
 import HoverPrefetchLink from "@/components/HoverPrefetchLink";
 
-/* Mirrors the CSS collapse rules: any width the header collapses at. */
-const NARROW_MQ = "(max-width: 790px), (max-width: 1100px) and (orientation: portrait)";
+/* Mirrors the CSS collapse rules: tablet, and portrait tablets. Mobile is
+   included by the max-width arm. */
+const NARROW_MQ =
+  "(max-width: 900px), (max-width: 1100px) and (orientation: portrait)";
+
+const TIME_FORMAT = new Intl.DateTimeFormat("en-US", {
+  hour: "numeric",
+  minute: "2-digit",
+  hour12: true,
+});
+const DATE_FORMAT = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+});
+const ZONE_FORMAT = new Intl.DateTimeFormat("en-US", {
+  timeZoneName: "short",
+});
+
+function zoneName(date: Date) {
+  return (
+    ZONE_FORMAT.formatToParts(date).find((part) => part.type === "timeZoneName")
+      ?.value ?? "Local time"
+  );
+}
+
+/* Two stacked copies of the same label: the first rolls out, the second rolls
+   in. The copy is hidden from assistive technology so the link still reads as
+   one label. */
+function RollingLabel({ text }: { text: string }) {
+  return (
+    <span className="roll-label">
+      <span className="roll-text">{text}</span>
+      <span className="roll-text roll-text-ghost" aria-hidden="true">
+        {text}
+      </span>
+    </span>
+  );
+}
 
 export default function LandingHero() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [narrow, setNarrow] = useState(false);
+  const [now, setNow] = useState(() => new Date());
   const headerRef = useRef<HTMLElement>(null);
-  const headerActionsRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const ctasRef = useRef<HTMLDivElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [videoReady, setVideoReady] = useState(false);
+
+  /* The backdrop is a decorative clip. Paint its poster immediately and attach
+     the source only after the page has loaded and the browser is idle, so the
+     headline and CTA never queue behind it. The file is self-hosted and
+     compressed (724 KB, down from the 6.1 MB 1080p original), so the deferred
+     download is cheap even on mobile data. */
+  useEffect(() => {
+    let cancelled = false;
+    let timer = 0;
+    const start = () => {
+      if (cancelled) return;
+      // The clip is decoration: never spend bandwidth on it for visitors who
+      // asked for reduced motion or are on a data-saving / 2G connection. The
+      // poster frame still fills the stage.
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      const conn = (
+        navigator as Navigator & {
+          connection?: { saveData?: boolean; effectiveType?: string };
+        }
+      ).connection;
+      if (conn?.saveData || /(^|-)2g$/.test(conn?.effectiveType ?? "")) return;
+      const w = window as Window & {
+        requestIdleCallback?: (
+          cb: () => void,
+          opts?: { timeout: number }
+        ) => number;
+      };
+      if (typeof w.requestIdleCallback === "function") {
+        w.requestIdleCallback(
+          () => {
+            if (!cancelled) setVideoReady(true);
+          },
+          { timeout: 1200 }
+        );
+      } else {
+        timer = window.setTimeout(() => {
+          if (!cancelled) setVideoReady(true);
+        }, 200);
+      }
+    };
+    if (document.readyState === "complete") start();
+    else window.addEventListener("load", start, { once: true });
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      window.removeEventListener("load", start);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!videoReady) return;
+    const video = videoRef.current;
+    if (!video) return;
+    video.load();
+    void video.play().catch(() => undefined);
+  }, [videoReady]);
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(new Date()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
 
   useEffect(() => {
     const mq = window.matchMedia(NARROW_MQ);
-    const apply = () => setNarrow(mq.matches);
-    apply();
-    mq.addEventListener("change", apply);
-    return () => mq.removeEventListener("change", apply);
+    const sync = () => {
+      setNarrow(mq.matches);
+      if (!mq.matches) setMenuOpen(false);
+    };
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
   }, []);
 
-  /* The secondary CTA is the last actor in the entrance timeline, so its
-     animationend is the cue that everything has landed — that, not a timeout,
-     is what retires the pending state. */
+  /* The secondary CTA is the final actor. Retire the gate on its
+     animationend, not a timeout, and clear the page-level fallback so a slow
+     tab cannot re-hide the composition after it has landed. */
   useEffect(() => {
+    const last = ctasRef.current?.querySelector<HTMLElement>(".secondary-cta");
     const w = window as typeof window & { __veprocMotionFallback?: number };
-    const last = document.querySelector(".veproc2 .secondary-cta");
     if (!last) return;
     const reveal = () => {
       document.documentElement.classList.remove("motion-pending");
@@ -45,101 +154,121 @@ export default function LandingHero() {
         w.__veprocMotionFallback = undefined;
       }
     };
-    last.addEventListener("animationend", reveal);
-    return () => last.removeEventListener("animationend", reveal);
+    const onEnd = (event: AnimationEvent) => {
+      if (event.target === last) reveal();
+    };
+    last.addEventListener("animationend", onEnd);
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) reveal();
+    return () => last.removeEventListener("animationend", onEnd);
   }, []);
 
   useEffect(() => {
     if (!menuOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMenuOpen(false);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setMenuOpen(false);
+        toggleRef.current?.focus();
+      }
     };
-    const onPointer = (e: PointerEvent) => {
+    const onPointer = (event: PointerEvent) => {
       const header = headerRef.current;
-      if (header && e.target instanceof Node && !header.contains(e.target)) {
+      if (header && event.target instanceof Node && !header.contains(event.target)) {
         setMenuOpen(false);
       }
     };
     document.addEventListener("keydown", onKey);
     document.addEventListener("pointerdown", onPointer);
+    const frame = requestAnimationFrame(() => {
+      panelRef.current?.querySelector<HTMLAnchorElement>("a")?.focus();
+    });
     return () => {
+      cancelAnimationFrame(frame);
       document.removeEventListener("keydown", onKey);
       document.removeEventListener("pointerdown", onPointer);
     };
   }, [menuOpen]);
 
-  const toggleMenu = () => {
-    setMenuOpen((open) => {
-      const next = !open;
-      if (next) {
-        setTimeout(() => headerActionsRef.current?.querySelector<HTMLAnchorElement>("a")?.focus(), 0);
-      }
-      return next;
-    });
-  };
-
   return (
     <div className="veproc2 viewport">
       <section className="screen" id="screen" data-veproc2-hero>
-        {/* The key lives in the file, not in the browser: each frame's own
-            luminance was baked into its alpha channel, so the black room is
-            genuinely transparent and the white page shows through it.
-            `filter: url(#…)` on a <video> is dropped by GPU-accelerated
-            Chrome, which is why the SVG-filter version rendered white in a
-            software capture and black on a real machine. */}
-        <video className="background" autoPlay muted loop playsInline disablePictureInPicture aria-hidden="true">
-          <source src="/hero-keyed.webm?v=2" type="video/webm" />
+        <video
+          ref={videoRef}
+          className="background"
+          poster="/hero-flower-poster.webp"
+          autoPlay
+          muted
+          loop
+          playsInline
+          preload="none"
+          disablePictureInPicture
+          aria-hidden="true"
+        >
+          {videoReady && <source src="/hero-flower.mp4?v=1" type="video/mp4" />}
         </video>
 
-        {/* The veil: the hero's ground is flat white, so a white vignette
-            painted over the frame erases the ambient rays that survive the
-            key. It is an ellipse centred on the bloom, transparent inside
-            and solid white outside. */}
-        <div className="rays-veil" aria-hidden="true" />
-
-        {/* The page's column rules continue through the hero. They are the
-            same `.lf-vert-lines` box the sections below use, so the two sets
-            land on one grid, and this copy carries a mask that opens the
-            bloom's own ellipse so no rule crosses the petals. */}
-        <div
-          className="lf-vert-lines lf-vert-lines--hero"
-          aria-hidden="true"
-        />
-
         <header ref={headerRef} className={menuOpen ? "header menu-open" : "header"}>
-          {/* The shipped navbar's arrangement: mark + wordmark pressing the
-              left edge, the links pushed to the right, account controls last. */}
-          <a href="#screen" className="brand" aria-label="RepoRadar home">
-            <BrandMark size={22} />
-            <span className="wordmark">REPORADAR</span>
+          <a className="brand" href="#screen" aria-label="Scrut home">
+            <BrandMark size={25} />
+            <span className="brand-name">Scrut</span>
           </a>
 
-          <div ref={headerActionsRef} id="tablet-navigation" className="header-actions" inert={narrow && !menuOpen}>
-            <nav className="nav" onClick={() => setMenuOpen(false)}>
-              <a href="#product">Product</a>
-              <a href="#pricing">Pricing</a>
-              <a href="#faqs">FAQs</a>
+          <div
+            ref={panelRef}
+            id="tablet-navigation"
+            className="header-actions"
+            inert={narrow && !menuOpen}
+          >
+            <nav className="nav" aria-label="Primary" onClick={() => setMenuOpen(false)}>
+              <a className="nav-link is-active" href="#screen" aria-current="page">
+                <RollingLabel text="Home" />
+              </a>
+              <a className="nav-link" href="#product">
+                <RollingLabel text="Product" />
+              </a>
+              <a className="nav-link" href="#pricing">
+                <RollingLabel text="Pricing" />
+              </a>
+              <a className="nav-link" href="#faqs">
+                <RollingLabel text="FAQs" />
+              </a>
             </nav>
-            <AuthControls />
+
+            <div className="time-panel">
+              <span className="time-label" suppressHydrationWarning>
+                Timezone{" "}
+                <span className="time-zone" suppressHydrationWarning>
+                  {zoneName(now)}
+                </span>
+              </span>
+              <span className="time-value" suppressHydrationWarning>
+                {TIME_FORMAT.format(now)}&nbsp; • &nbsp;{DATE_FORMAT.format(now)}
+              </span>
+            </div>
+
+            <Link className="sign-up" href="/sign-up">
+              <RollingLabel text="Sign Up" />
+            </Link>
           </div>
 
           <button
-            type="button"
+            ref={toggleRef}
             className="menu-toggle"
+            type="button"
+            aria-label={menuOpen ? "Close menu" : "Open menu"}
             aria-expanded={menuOpen}
             aria-controls="tablet-navigation"
-            onClick={toggleMenu}
+            onClick={() => setMenuOpen((open) => !open)}
           >
-            <svg width="18" height="14" viewBox="0 0 18 14" aria-hidden="true" focusable="false">
-              <line className="toggle-line toggle-line-1" x1="1" y1="3.25" x2="17" y2="3.25" stroke="#171717" strokeWidth="1.7" strokeLinecap="round" />
-              <line className="toggle-line toggle-line-2" x1="1" y1="10.75" x2="17" y2="10.75" stroke="#171717" strokeWidth="1.7" strokeLinecap="round" />
+            <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+              <line className="bar bar-top" x1="2" y1="6.5" x2="18" y2="6.5" />
+              <line className="bar bar-bottom" x1="2" y1="13.5" x2="18" y2="13.5" />
             </svg>
           </button>
         </header>
 
-        <section className="hero">
+        <section className="hero" aria-labelledby="hero-title">
           <div className="hero-content">
-            <h1 className="hero-title">
+            <h1 className="hero-title" id="hero-title">
               <span className="line line-one">
                 <span className="line-reveal">Security review built</span>
               </span>
@@ -147,23 +276,47 @@ export default function LandingHero() {
                 <span className="line-reveal">for the way you vibe-code.</span>
               </span>
             </h1>
+
             <p className="hero-copy">
-              Point RepoRadar at your repo and a panel of AI agents — scanners, a
-              red team, a blue team and a judge — returns a prioritized report
-              with a fix for every finding. In minutes, not sprints.
+              Point Scrut at your repo and a panel of AI agents — scanners, a red
+              team, a blue team and a judge — returns a prioritized report with a
+              fix for every finding. In minutes, not sprints.
             </p>
-            <div className="cta-row">
-              <HoverPrefetchLink href="/dashboard" className="primary-cta">
-                <span className="label">Start your free scan</span>
+
+            <div ref={ctasRef} className="hero-ctas">
+              {/* Auth-gated: an in-viewport prefetch only earns a redirect to
+                  sign-in, so let the click do the work. */}
+              <HoverPrefetchLink
+                href="/dashboard"
+                prefetch={false}
+                className="primary-cta"
+              >
+                <span className="label">
+                  <RollingLabel text="Get started" />
+                </span>
                 <span className="arrow-box" aria-hidden="true">
-                  <svg width="14" height="14" viewBox="0 0 14 14" focusable="false">
-                    <path d="M2 7 H11.4 M7.6 3.4 L11.4 7 L7.6 10.6" stroke="#fff" strokeWidth="1.6" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+                  <svg viewBox="0 0 14 14" fill="none" focusable="false">
+                    <path
+                      d="M2.5 11.5 L11.5 2.5"
+                      stroke="#fff"
+                      strokeWidth="1.5"
+                      strokeLinecap="round"
+                    />
+                    <path
+                      d="M4.6 2.5 H11.5 V9.4"
+                      stroke="#fff"
+                      strokeWidth="1.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
                   </svg>
                 </span>
               </HoverPrefetchLink>
               <HoverPrefetchLink href="/scan/demo" className="secondary-cta">
-                <span className="lf-live-dot" aria-hidden="true" />
-                View a demo scan
+                <span className="watch-dot" aria-hidden="true" />
+                <span className="label">
+                  <RollingLabel text="Watch Demo" />
+                </span>
               </HoverPrefetchLink>
             </div>
           </div>

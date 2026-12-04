@@ -7,18 +7,18 @@ import { LEGAL_PROFILE } from "@/lib/legal/profile";
 import { breadcrumbNode, graph, pageMetadata, webPageNode } from "@/lib/seo";
 
 const DESCRIPTION =
-  "Privacy, terms, billing, AI processing, security and enterprise documents for RepoRadar.";
+  "Privacy, terms, billing, AI processing, security and enterprise documents for Scrut.";
 
 export const metadata: Metadata = pageMetadata({
   path: "/legal",
-  title: "Legal — RepoRadar",
+  title: "Legal — Scrut",
   description: DESCRIPTION,
 });
 
 const LEGAL_GRAPH = graph(
   webPageNode({
     path: "/legal",
-    name: "Legal — RepoRadar",
+    name: "Legal — Scrut",
     description: DESCRIPTION,
     type: "CollectionPage",
   }),
@@ -31,7 +31,7 @@ const LEGAL_GRAPH = graph(
 const TIERS = ["Essential", "High", "Medium", "Conditional"] as const;
 
 const TIER_NOTE: Record<(typeof TIERS)[number], string> = {
-  Essential: "The core agreement for everyone who uses RepoRadar.",
+  Essential: "The core agreement for everyone who uses Scrut.",
   High: "Money, data handling and security practices.",
   Medium: "Expectations for availability, support and intellectual property.",
   Conditional: "Applies only when an enterprise agreement is signed, or is a statement of current vendors.",
@@ -46,7 +46,7 @@ export default function LegalIndexPage() {
           Legal
         </p>
         <h1 className="mt-4 max-w-[26ch] font-display text-[clamp(30px,4vw,42px)] font-semibold leading-[1.08] tracking-[-0.02em] text-[#0A0A0A]">
-          How RepoRadar handles your code, your money and your data.
+          How Scrut handles your code, your money and your data.
         </h1>
         <p className="mt-5 max-w-[70ch] text-[16px] leading-relaxed text-[#4B5563]">
           The documents below govern the service. They are written to match what

@@ -1,0 +1,54 @@
+name: Live DAST (OWASP ZAP)
+
+# Baseline spider + passive checks against a deployed URL. This is deliberately
+# separate from the unit/build CI: it needs a URL that is already up, and it
+# sends real HTTP traffic. Set the repository secret STAGING_URL to enable it.
+#
+# Active scanning is NOT run here. Run it manually against a target you own,
+# with written authorization, from security/zap/README.md.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 4 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  zap-baseline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check target
+        id: target
+        env:
+          STAGING_URL: ${{ secrets.STAGING_URL }}
+        run: |
+          if [ -z "$STAGING_URL" ]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "STAGING_URL is not set; skipping ZAP."
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: OWASP ZAP baseline
+        if: steps.target.outputs.enabled == 'true'
+        env:
+          STAGING_URL: ${{ secrets.STAGING_URL }}
+        run: |
+          mkdir -p zap-report
+          docker run --rm \
+            -v "$PWD/zap-report:/zap/wrk:rw" \
+            ghcr.io/zaproxy/zaproxy:stable \
+            zap-baseline.py -t "$STAGING_URL" \
+              -r zap.html -J zap.json
+
+      - name: Upload ZAP report
+        if: always() && steps.target.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: zap-baseline-report
+          path: zap-report/
+          retention-days: 14

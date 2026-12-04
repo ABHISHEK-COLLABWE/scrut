@@ -383,7 +383,7 @@ const SCANS: FixtureScan[] = [
   { id: "pv-01", name: "my-lovable-app", daysAgo: 0.09, files: 214, risk: 87, findings: "demo" },
   {
     id: "pv-02",
-    name: "loopguard-main",
+    name: "scrut-main",
     daysAgo: 2,
     files: 186,
     risk: 71,
@@ -425,7 +425,7 @@ const SCANS: FixtureScan[] = [
   },
   {
     id: "pv-09",
-    name: "secura-vuln",
+    name: "scrut-vuln",
     daysAgo: 13,
     files: 96,
     risk: 79,

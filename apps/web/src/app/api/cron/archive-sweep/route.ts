@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
-import { data } from "@vibesec/db";
+import { data } from "@scrut/db";
 import { archiveStoreConfigured, deleteArchive } from "@/lib/archive-store";
 
 export const runtime = "nodejs";

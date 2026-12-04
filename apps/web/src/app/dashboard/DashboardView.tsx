@@ -201,7 +201,7 @@ export default function DashboardView(props: {
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Mobile-only compact brand bar — the rail is a desktop affordance. */}
         <div className="border-b border-[#E7E7E3] bg-white px-5 py-3 lg:hidden">
-          <span className="text-[14px] font-semibold">RepoRadar</span>
+          <span className="text-[14px] font-semibold">Scrut</span>
         </div>
 
         <div className="mx-auto w-full max-w-[1400px] flex-1 px-6 py-5">

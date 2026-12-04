@@ -8,9 +8,9 @@ import {
   webPageNode,
 } from "@/lib/seo";
 
-const TITLE = "Live scan report — RepoRadar";
+const TITLE = "Live scan report — Scrut";
 const DESCRIPTION =
-  "See exactly what RepoRadar returns: every finding, the evidence behind it, and a fix prompt you can paste into your codebase.";
+  "See exactly what Scrut returns: every finding, the evidence behind it, and a fix prompt you can paste into your codebase.";
 
 export const metadata: Metadata = pageMetadata({
   path: "/scan/demo",
@@ -40,7 +40,7 @@ export default function DemoPage() {
       {/* The replay is visual; this heading gives the page one crawlable,
           screen-reader-visible statement of what it is. */}
       <h1 className="sr-only">
-        Live RepoRadar scan report — findings, evidence and fixes
+        Live Scrut scan report — findings, evidence and fixes
       </h1>
       <DemoScan />
     </main>

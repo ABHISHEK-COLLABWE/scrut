@@ -9,7 +9,7 @@ import {
 } from "../apps/web/src/lib/chat-guide.js";
 
 /**
- * The app-guide chatbot ("Ask RepoRadar") and its three organs:
+ * The app-guide chatbot ("Ask Scrut") and its three organs:
  *
  *   brain — the existing OpenAI-compatible gateway (Groq today, Gnani the day
  *           they ship a text endpoint; the same legs the analyst walks)
@@ -127,7 +127,7 @@ describe("the guide's brain (gateway)", () => {
     // The guide speaks about THIS app: its system prompt rides the wire.
     const sent = JSON.parse(calls[0]!.body) as { messages: Array<{ role: string; content: string }>; model: string };
     expect(sent.messages[0]!.role).toBe("system");
-    expect(sent.messages.some((m) => m.content.includes("RepoRadar"))).toBe(true);
+    expect(sent.messages.some((m) => m.content.includes("Scrut"))).toBe(true);
     expect(calls[0]!.headers["authorization"]).toBe("Bearer test-key");
   });
 

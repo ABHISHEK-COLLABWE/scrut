@@ -21,7 +21,7 @@ const h = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("@vibesec/db", () => ({ data: h.db }));
+vi.mock("@scrut/db", () => ({ data: h.db }));
 vi.mock("@/lib/archive-store", () => h.store);
 
 const route = await import("../apps/web/src/app/api/cron/archive-sweep/route");

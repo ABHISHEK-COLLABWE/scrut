@@ -404,16 +404,6 @@ body {
 .cursor-blink { animation: blink 1.1s steps(1) infinite; }
 @keyframes blink { 50% { opacity: 0; } }
 
-/* RepoRadar's launcher bot hovers: a small idle float, up then settle down. */
-@keyframes bot-float {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-7px); }
-}
-.bot-float { animation: bot-float 3.2s ease-in-out infinite; }
-@media (prefers-reduced-motion: reduce) {
-  .bot-float { animation: none; }
-}
-
 /* ------------------------------------------------------------------ */
 /* Report rail — the signature element.                                */
 /* A sticky instrument column: score dial, severity legend with live    */
@@ -1602,65 +1592,173 @@ body {
   box-shadow: 0 1px 2px rgba(10, 12, 16, 0.04);
 }
 
-/* Completion: the one number the reader opens the rail for. */
+/* Completion: one instrument strip. The orb, the liquid bar and the stage
+   caption share a single line — the number rides inside the bar — so the
+   gauge costs one row of height and the transcript keeps the rest. */
 .scan-progress {
   grid-area: prog;
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-  padding: 11px 13px 12px;
+  padding: 9px 11px;
+  min-width: 0;
 }
 .scan-progress-top {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
+  align-items: center;
+  gap: 9px;
   min-width: 0;
 }
-.scan-progress-v {
+.scan-orb {
+  /* Bare on the card: no pill, no ring — just the dots and the word, so the
+     strip reads as one glassy instrument rather than a row of chips. The dots
+     wear the site's completion green: the scan is a pass/fail instrument, and
+     green is the only accent the app already uses for "this went fine". */
+  --orb-dot: #109862;
+  --orb-label: #18181B;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  padding: 3px 12px 3px 3px;
+  background: transparent;
+  overflow: hidden;
+}
+.scan-orb-canvas {
+  display: block;
+  flex: none;
+  border-radius: 50%;
+}
+.scan-orb-label {
   font-family: var(--font-mono), monospace;
-  font-size: 26px;
+  font-size: 11.5px;
   font-weight: 600;
-  letter-spacing: -0.04em;
+  letter-spacing: 0.07em;
   line-height: 1;
-  color: #17181C;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--orb-label);
+}
+/* Idle is "finished", not "disabled": only the dots go quiet. */
+.scan-orb.is-idle { --orb-dot: #A1A1AA; }
+/* The rail can be as narrow as the split allows; drop the word before the bar
+   or the caption ever has to shrink. 310px is where the strip stops fitting. */
+@container (max-width: 310px) {
+  .scan-orb { padding-right: 2px; }
+  .scan-orb-label { display: none; }
+}
+/* The number sits in the bar's own right gutter. The smoke is clipped before
+   it, and the white scrim keeps the dark digits crisp even at 100%. */
+.scan-progress-v {
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  z-index: 3;
+  width: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  font-family: var(--font-mono), monospace;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  color: #0B3B29;
   font-variant-numeric: tabular-nums;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.92) 55%, #FFFFFF);
 }
 .scan-progress-v small {
-  margin-left: 1px;
-  font-size: 12px;
+  font-size: 8px;
   letter-spacing: 0;
-  color: #9AA3B2;
+  color: #0B7A4B;
 }
-.scan-progress-cap {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: var(--font-mono), monospace;
-  font-size: 9px;
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: #71717A;
-  text-align: right;
+.scan-progress-track.is-failed .scan-progress-v {
+  color: #8A1C1C;
 }
-.scan-progress-cap-failed { color: #C81E1E; }
+.scan-progress-track.is-failed .scan-progress-v small {
+  color: #C63B40;
+}
+/* The stage caption is gone: the orb's own word carries the state and the bar
+   carries the value, so the strip needs no third label. */
 .scan-progress-track {
-  height: 6px;
-  border-radius: 999px;
-  background: #EDEFF3;
+  /* The progress effect's palette, in the site's dark greens. The canvas
+     reads these tokens, so the shader and the CSS fallback cannot drift. */
+  --bar-bg: #FFFFFF;
+  --bar-c1: #03110B;
+  --bar-c2: #073D28;
+  --bar-c3: #0B3B2A;
+  --bar-edge: #A7F3D0;
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  /* Tall enough for a plume to read, short enough to leave the transcript
+     the rest of the rail. The bar shares the cards' 12px radius. */
+  height: 56px;
+  border-radius: 12px;
+  background: var(--bar-bg);
   overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  box-shadow:
+    inset 0 0 0 1px rgba(11, 122, 75, 0.30),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
 }
+.scan-progress-track.is-failed {
+  --bar-bg: #FFFFFF;
+  --bar-c1: #2A0909;
+  --bar-c2: #8A1C1C;
+  --bar-c3: #B91C1C;
+  --bar-edge: #C63B40;
+  box-shadow:
+    inset 0 0 0 1px rgba(198, 59, 64, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+.scan-progress-canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+/* The number's gutter: a soft white fade over the effect, not a hard cut. */
+.scan-progress-track::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  width: 44px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0), #FFFFFF 55%, #FFFFFF);
+  pointer-events: none;
+}
+/* The track's own edge defines the bar on the white card. */
+.scan-progress-track::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  border-radius: inherit;
+  box-shadow:
+    inset 0 0 0 1px rgba(11, 122, 75, 0.30),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  pointer-events: none;
+}
+/* Only visible before the canvas's first frame, or if WebGL is unavailable. */
 .scan-progress-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 0;
   display: block;
   height: 100%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #2F6BFF, #5B8CFF);
+  border-radius: 0;
+  background: linear-gradient(90deg, #0A3B27, #0B7A4B 72%, #2FBF7A);
   transition: width 0.45s cubic-bezier(0.22, 0.72, 0, 1);
 }
-.scan-progress-fill.is-done { background: #109862; }
-.scan-progress-fill.is-failed { background: #C81E1E; }
+.scan-progress-fill.is-done { background: #0B7A4B; }
+.scan-progress-fill.is-failed { background: #C63B40; }
 @media (prefers-reduced-motion: reduce) {
   .scan-progress-fill { transition: none; }
 }
@@ -1817,12 +1915,13 @@ body {
 .scan-console-count { color: #9AA3B2; }
 
 .scan-term {
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   /* The guide-bot launcher floats over the page's bottom-right corner; the
      extra tail keeps the newest line above it instead of under it. */
-  padding: 8px 12px 96px;
+  padding: 8px 12px 96px 24px;
   scrollbar-width: thin;
   scrollbar-color: rgba(23, 24, 28, 0.18) transparent;
   overscroll-behavior: contain;
@@ -1833,15 +1932,148 @@ body {
   border-radius: 8px;
 }
 
+/* The log as a signal trace: one continuous rail, a node per line, and a
+   packet of light running down it while the scan is still writing. The rail
+   borrows the waypoint language of a step trail, but stays a terminal feed:
+   no cards, no nested rows, just the green spine and the live edge. */
+.scan-trail {
+  position: relative;
+  min-height: 100%;
+}
+.scan-trail::before {
+  content: "";
+  position: absolute;
+  left: 5.5px;
+  top: 6px;
+  bottom: 6px;
+  width: 1px;
+  background: linear-gradient(
+    180deg,
+    rgba(11, 122, 75, 0.38),
+    rgba(11, 122, 75, 0.16) 62%,
+    rgba(11, 122, 75, 0)
+  );
+  pointer-events: none;
+}
+.scan-trail.is-live::after {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 0;
+  width: 2px;
+  height: 22%;
+  z-index: 0;
+  background: linear-gradient(
+    180deg,
+    transparent,
+    rgba(11, 122, 75, 0.8) 30%,
+    #A7F3D0 50%,
+    rgba(11, 122, 75, 0.8) 70%,
+    transparent
+  );
+  filter: drop-shadow(0 0 4px rgba(11, 122, 75, 0.65));
+  opacity: 0;
+  pointer-events: none;
+  animation: scan-trail-signal 5.4s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+@keyframes scan-trail-signal {
+  0% { transform: translateY(-120%); opacity: 0; }
+  9% { opacity: 1; }
+  82% { opacity: 1; }
+  100% { transform: translateY(390%); opacity: 0; }
+}
+
 .scan-line {
+  position: relative;
+  z-index: 1;
   display: grid;
-  grid-template-columns: 52px 68px minmax(0, 1fr);
-  gap: 8px;
+  grid-template-columns: 12px 52px 66px minmax(0, 1fr);
+  gap: 6px;
   padding: 2px 0;
   font-family: var(--font-mono), monospace;
   font-size: 10.5px;
   line-height: 1.5;
   color: #3A414B;
+  --live-node: #0B7A4B;
+  --live-glow: rgba(11, 122, 75, 0.22);
+}
+/* Completed spans of the spine, so the trail visibly behind the newest line
+   is darker than the fading tail below it. */
+.scan-line:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  left: 5.5px;
+  top: 11px;
+  bottom: -6px;
+  width: 1px;
+  background: rgba(11, 122, 75, 0.5);
+  pointer-events: none;
+}
+.scan-line-node {
+  position: relative;
+  width: 7px;
+  height: 7px;
+  margin-top: 5px;
+  justify-self: center;
+  border: 1.5px solid #C7D0DB;
+  border-radius: 50%;
+  background: #FFFFFF;
+  box-sizing: border-box;
+  flex: none;
+}
+.scan-line-node::after {
+  content: "";
+  position: absolute;
+  left: 6px;
+  top: 50%;
+  width: 9px;
+  height: 1px;
+  background: linear-gradient(90deg, rgba(11, 122, 75, 0.35), rgba(11, 122, 75, 0));
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.scan-lv-success { --live-node: #0B7A4B; --live-glow: rgba(11, 122, 75, 0.22); }
+.scan-lv-warn { --live-node: #B7791F; --live-glow: rgba(183, 121, 31, 0.22); }
+.scan-lv-error { --live-node: #C63B40; --live-glow: rgba(198, 59, 64, 0.2); }
+.scan-lv-success .scan-line-node { border-color: #0B7A4B; }
+.scan-lv-warn .scan-line-node { border-color: #B7791F; }
+.scan-lv-error .scan-line-node { border-color: #C63B40; }
+.scan-lv-success .scan-line-node::after {
+  background: linear-gradient(90deg, rgba(11, 122, 75, 0.8), rgba(11, 122, 75, 0));
+}
+.scan-lv-warn .scan-line-node::after {
+  background: linear-gradient(90deg, rgba(183, 121, 31, 0.8), rgba(183, 121, 31, 0));
+}
+.scan-lv-error .scan-line-node::after {
+  background: linear-gradient(90deg, rgba(198, 59, 64, 0.8), rgba(198, 59, 64, 0));
+}
+.scan-trail.is-live .scan-line:last-child { animation: scan-line-in 0.32s ease-out; }
+.scan-trail.is-live .scan-line:last-child .scan-line-node {
+  border-color: var(--live-node);
+  background: var(--live-node);
+  animation: scan-node-ping 2.2s ease-out infinite;
+}
+.scan-trail.is-live .scan-line:last-child .scan-line-node::after {
+  width: 11px;
+  background: linear-gradient(90deg, var(--live-node), rgba(11, 122, 75, 0));
+}
+@keyframes scan-node-ping {
+  0% { box-shadow: 0 0 0 2px var(--live-glow); }
+  70%, 100% { box-shadow: 0 0 0 7px rgba(11, 122, 75, 0); }
+}
+@keyframes scan-line-in {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+/* A finished run keeps the last waypoint filled, without the live pulse. */
+.scan-trail:not(.is-live) .scan-line:last-child .scan-line-node {
+  border-color: var(--live-node);
+  background: var(--live-node);
+}
+@media (prefers-reduced-motion: reduce) {
+  .scan-trail.is-live::after { animation: none; opacity: 0; }
+  .scan-trail.is-live .scan-line:last-child { animation: none; }
+  .scan-trail.is-live .scan-line:last-child .scan-line-node { animation: none; }
 }
 .scan-line-ts {
   color: #9AA3B2;
@@ -1968,37 +2200,10 @@ body {
   .scan-caret span { animation: none; }
 }
 
-/* A rail wide enough to spare — an ultra-wide split — turns the gauge into a
-   single instrument strip: the number, the bar filling the room, then the
-   caption on the far right. */
-@container (min-width: 880px) {
-  .scan-progress {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 20px;
-  }
-  .scan-progress-top { display: contents; }
-  .scan-progress-v {
-    grid-column: 1;
-    grid-row: 1;
-    font-size: 32px;
-  }
-  .scan-progress-v small { font-size: 13px; }
-  .scan-progress-cap {
-    grid-column: 3;
-    grid-row: 1;
-  }
-  .scan-progress-track {
-    grid-column: 2;
-    grid-row: 1;
-    height: 8px;
-  }
-}
-
 /* The rail only ever renders as the 35% instrument column now — the full-bleed
    feed mode is gone — so it keeps its own canvas, hairline and header spacing
-   from the base rules above. */
+   from the base rules above. The gauge is one row at every rail width, so it
+   needs no wide-layout variant. */
 
 @media (max-width: 1023px) {
   /* Stacked, the hairline between the halves runs across the top instead of
@@ -2007,36 +2212,447 @@ body {
 }
 
 /* ------------------------------------------------------------------ */
-/* RepoRadar widget — the guide bot's thinking dots. The thoughtful pose  */
+/* Scrut widget — the guide bot's thinking dots. The thoughtful pose  */
 /* already says "at work"; these three beads echo it, rising and       */
 /* settling in a staggered wave so "Thinking" reads as alive.          */
 /* Compositor-only (transform + opacity); reduced-motion readers get   */
 /* calm static beads instead.                                          */
 /* ------------------------------------------------------------------ */
-@keyframes secura-think {
+@keyframes scrut-think {
   0%, 80%, 100% { transform: translateY(0); opacity: 0.4; }
   40% { transform: translateY(-4px); opacity: 1; }
 }
 
-.secura-think-dot {
+.scrut-think-dot {
   width: 5px;
   height: 5px;
   border-radius: 999px;
   background: currentColor;
-  animation: secura-think 1.15s ease-in-out infinite;
+  animation: scrut-think 1.15s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .secura-think-dot { animation: none; opacity: 0.55; }
+  .scrut-think-dot { animation: none; opacity: 0.55; }
 }
 
 /* The launcher's ambient speech bubble: each greeting fades in, rises a
    little and settles (keying the element per message replays the entrance).
    Compositor-only; the global reduced-motion killer flattens the entrance. */
-.secura-bubble-in {
-  animation: secura-bubble-in 0.4s cubic-bezier(0.32, 0.72, 0, 1) both;
+.scrut-bubble-in {
+  animation: scrut-bubble-in 0.4s cubic-bezier(0.32, 0.72, 0, 1) both;
 }
-@keyframes secura-bubble-in {
+@keyframes scrut-bubble-in {
   from { opacity: 0; transform: translateY(6px) scale(0.97); }
   to { opacity: 1; transform: none; }
+}
+
+/* ------------------------------------------------------------------ */
+/* Site footer — the closing frame.                                   */
+/*                                                                    */
+/* One full-viewport section ends the page: the alpine panorama fills  */
+/* the upper stage behind the invitation and its CTA, and a solid      */
+/* black panel below it carries the brand, the three link columns, a   */
+/* hairline rule and the copyright row. No backdrop filter and no      */
+/* glass: the panel is opaque, so the links keep their contrast        */
+/* whatever frame the video is on.                                     */
+/* ------------------------------------------------------------------ */
+.scrut-footer {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 100vh;
+  min-height: 100svh;
+  overflow: hidden;
+  background: #000;
+  color: #fff;
+}
+
+.scrut-footer--minimal {
+  min-height: 0;
+}
+
+/* ------------------------------------------------------------------ stage */
+.scrut-footer-stage {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex: 1 1 auto;
+  min-height: clamp(380px, 54vh, 640px);
+  overflow: hidden;
+  background: #0a1b28;
+}
+
+.scrut-footer-media {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.scrut-footer-media video {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  filter: saturate(0.94);
+}
+
+/* Light hand on the grade: the eyebrow and headline sit on open sky, so the
+   scrim only needs to hold the left edge and the seam into the black panel. */
+.scrut-footer-scrim {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(
+      180deg,
+      rgba(5, 18, 30, 0.34) 0%,
+      rgba(5, 18, 30, 0.1) 34%,
+      rgba(5, 18, 30, 0) 62%,
+      rgba(0, 0, 0, 0.32) 100%
+    ),
+    linear-gradient(
+      90deg,
+      rgba(5, 18, 30, 0.34) 0%,
+      rgba(5, 18, 30, 0) 58%
+    );
+}
+
+.scrut-footer-hero {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  width: 100%;
+  max-width: 1600px;
+  margin: 0 auto;
+  padding: clamp(128px, 18vh, 230px) clamp(20px, 3.2vw, 50px)
+    clamp(64px, 9vh, 120px);
+}
+
+.scrut-footer-eyebrow {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.scrut-footer-headline {
+  margin: 18px 0 0;
+  max-width: 16em;
+  font-family: var(--font-serif), ui-serif, Georgia, "Times New Roman", serif;
+  font-size: clamp(42px, 4.3vw, 70px);
+  font-weight: 400;
+  line-height: 1.02;
+  letter-spacing: -0.012em;
+  color: #fff;
+  text-wrap: balance;
+}
+
+.scrut-footer-lede {
+  margin: 22px 0 0;
+  max-width: 46ch;
+  font-size: 15.5px;
+  font-weight: 400;
+  line-height: 1.62;
+  letter-spacing: -0.005em;
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.scrut-footer-cta {
+  display: inline-flex;
+  align-items: center;
+  margin-top: clamp(26px, 2.6vw, 36px);
+  padding: 13px 24px;
+  border-radius: 4px;
+  background: #fff;
+  color: #0a0a0a;
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.005em;
+  text-decoration: none;
+  transition: background-color 0.18s ease;
+}
+
+.scrut-footer-cta:hover {
+  background: rgba(255, 255, 255, 0.88);
+}
+
+/* Rolling label: the current text lifts out while its twin rises into the
+   same grid cell. The link keeps one accessible label; the twin is hidden
+   from assistive technology. */
+.scrut-footer-roll {
+  position: relative;
+  display: inline-grid;
+  overflow: hidden;
+  line-height: 1.22;
+  padding-block: 2px;
+  margin-block: -2px;
+  vertical-align: middle;
+}
+
+.scrut-footer-roll-text {
+  grid-area: 1 / 1;
+  display: block;
+  transition: transform 520ms cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform;
+}
+
+.scrut-footer-roll-ghost {
+  transform: translateY(125%);
+}
+
+.scrut-footer-cta:hover .scrut-footer-roll-text:not(.scrut-footer-roll-ghost),
+.scrut-footer-cta:focus-visible
+  .scrut-footer-roll-text:not(.scrut-footer-roll-ghost) {
+  transform: translateY(-125%);
+}
+
+.scrut-footer-cta:hover .scrut-footer-roll-ghost,
+.scrut-footer-cta:focus-visible .scrut-footer-roll-ghost {
+  transform: translateY(0);
+}
+
+/* ------------------------------------------------------------------ panel */
+.scrut-footer-panel {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  background: #000;
+  /* The panel ends with the copyright row: no trailing void under the page. */
+  padding: clamp(30px, 2.8vw, 44px) clamp(20px, 3.2vw, 50px)
+    clamp(24px, 2.4vw, 36px);
+}
+
+.scrut-footer-panel-inner {
+  width: 100%;
+  max-width: 1600px;
+  margin: 0 auto;
+}
+
+.scrut-footer-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1.9fr) minmax(0, 3fr);
+  gap: clamp(30px, 4.6vw, 84px);
+  align-items: start;
+}
+
+.scrut-footer-lockup {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: #fff;
+  text-decoration: none;
+}
+
+.scrut-footer-mark {
+  width: 30px;
+  height: 30px;
+  flex: none;
+}
+
+.scrut-footer-wordmark {
+  font-family: var(--font-serif), ui-serif, Georgia, "Times New Roman", serif;
+  font-size: clamp(30px, 2.3vw, 40px);
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.scrut-footer-tagline {
+  margin: 14px 0 0;
+  max-width: 38ch;
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.5;
+  letter-spacing: -0.005em;
+  color: rgba(255, 255, 255, 0.58);
+}
+
+.scrut-footer-nav {
+  display: flex;
+  justify-content: flex-end;
+  gap: clamp(48px, 13vw, 240px);
+}
+
+.scrut-footer-col h3 {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.55);
+  white-space: nowrap;
+}
+
+.scrut-footer-col ul {
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.scrut-footer-col a {
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.3;
+  letter-spacing: -0.005em;
+  color: #fff;
+  text-decoration: none;
+  transition: opacity 0.18s ease;
+}
+
+.scrut-footer-col a:hover {
+  opacity: 0.62;
+}
+
+.scrut-footer-rule {
+  width: 100%;
+  height: 1px;
+  margin-top: clamp(30px, 3vw, 46px);
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.scrut-footer-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  margin-top: clamp(24px, 2.6vw, 38px);
+}
+
+.scrut-footer-legal-link {
+  color: rgba(255, 255, 255, 0.72);
+  text-decoration: none;
+  transition: color 0.18s ease;
+}
+
+.scrut-footer-legal-link:hover {
+  color: #fff;
+}
+
+.scrut-footer-copy {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 400;
+  line-height: 1.45;
+  letter-spacing: -0.005em;
+  color: rgba(255, 255, 255, 0.58);
+}
+
+.scrut-footer-socials {
+  display: flex;
+  align-items: center;
+  gap: clamp(24px, 2.4vw, 40px);
+  flex: none;
+}
+
+.scrut-footer-socials a {
+  width: clamp(26px, 1.7vw, 30px);
+  height: clamp(26px, 1.7vw, 30px);
+  color: #fff;
+  transition: opacity 0.18s ease;
+}
+
+.scrut-footer-socials a:hover {
+  opacity: 0.66;
+}
+
+.scrut-footer-socials svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: currentColor;
+}
+
+.scrut-footer-socials--stroke svg {
+  fill: none;
+  stroke: currentColor;
+}
+
+.scrut-footer a:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+}
+
+.scrut-footer ::selection {
+  background: #fff;
+  color: #000;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scrut-footer-roll-text {
+    transition: none;
+  }
+
+  .scrut-footer-media {
+    background: url("/footer-alpine-poster.webp") center / cover no-repeat;
+  }
+
+  .scrut-footer-media video {
+    display: none;
+  }
+}
+
+@media (max-width: 900px) {
+  .scrut-footer-top {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 34px;
+  }
+
+  .scrut-footer-nav {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 28px 20px;
+  }
+
+  .scrut-footer-panel {
+    padding-bottom: 28px;
+  }
+}
+
+@media (max-width: 640px) {
+  .scrut-footer-bottom {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 22px;
+  }
+
+  .scrut-footer-socials {
+    margin-left: auto;
+  }
+
+  .scrut-footer-headline {
+    max-width: 12ch;
+  }
+}
+
+@media (max-width: 420px) {
+  .scrut-footer-hero {
+    padding: 96px 18px 64px;
+  }
+
+  .scrut-footer-panel {
+    padding-left: 18px;
+    padding-right: 18px;
+  }
+
+  .scrut-footer-copy {
+    font-size: 12.5px;
+  }
 }

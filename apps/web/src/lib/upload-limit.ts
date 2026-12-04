@@ -68,11 +68,28 @@ export const CHUNK_BODY_MB = 4;
 /**
  * The client-side slice size in bytes, declared to the uploader by the init
  * step (so a future retune here propagates without touching the client).
- * Slices travel IN PARALLEL (three at a time) and may be re-delivered by a
- * flaky network — the server keys them by (scanId, seq), so a duplicate is
- * a no-op, not a corruption.
+ * Slices travel in parallel (three, or more when the direct-to-storage path
+ * can afford the lanes) and may be re-delivered by a flaky network — the
+ * server keys them by (scanId, seq), so a duplicate is a no-op, not a
+ * corruption.
  */
 export const CHUNK_SIZE_BYTES = 3.5 * 1024 * 1024;
+
+/**
+ * Worker count for one chunked transfer.
+ *
+ * Direct-to-storage removes the second network leg, so a high-latency link can
+ * profitably keep more slices in flight. The multipart fallback stays at three:
+ * each lane is a serverless invocation holding a 3.5 MB buffer, and six of those
+ * is avoidable memory pressure for no extra client throughput. The direct path
+ * only sends bytes from the browser, then claims a tiny object id.
+ */
+export function uploadWorkers(sizeBytes: number, direct = true): number {
+  if (!direct) return 3;
+  if (sizeBytes >= 32 * 1024 * 1024) return 6;
+  if (sizeBytes >= 12 * 1024 * 1024) return 4;
+  return 3;
+}
 
 /**
  * Attempts per slice before the whole upload is called dead.

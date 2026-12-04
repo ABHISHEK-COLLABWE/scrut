@@ -1,4 +1,4 @@
-# RepoRadar
+# Scrut
 
 Security review for vibe-coded apps. Paste a project folder (or drop a zip) and a
 real pipeline scans it: deterministic scanners plus an AI red/blue/judge analyst
@@ -28,10 +28,13 @@ fixtures/vuln-app     Intentionally vulnerable demo target (NEVER deploy)
    pasted folder, zipped server-side by `src/lib/zip.ts`).
 2. The archive is written to Convex storage (or an S3 bucket when one is
    configured) and the response returns immediately.
-3. The pipeline runs *after* the response, inside the same invocation, via
-   `after()`. It fetches the bytes back, extracts them (zip-slip and
-   decompression-bomb hardened), maps the repo, runs the scanners, then the
-   analyst.
+3. The request commits the upload as a `scan_jobs` row — it never runs the
+   pipeline. A separate long-lived worker (`npm run worker`) atomically
+   claims the job, assembles chunked uploads on local disk, extracts them
+   (zip-slip and decompression-bomb hardened), maps the repo, runs the
+   scanners, then the analyst. The web tier owns auth, uploads, API and UI;
+   it executes scans only through the explicit local-only
+   `SCAN_INLINE_WORKER=1` fallback.
 4. Every step is written to the `scan_events` table as it happens, and findings
    are written to `findings` — enriched with the plain-English layer, so the
    report can never show a row that is only a CWE and a file path.
@@ -58,6 +61,9 @@ Node, in-process:
 | Semgrep SAST | no | binary required; reported as skipped in the transcript |
 | gitleaks | no | binary preferred, regex scanner used instead |
 | Nuclei live DAST | no | needs to boot and attack the app; reported as skipped |
+| OWASP ZAP live DAST | optional | external daemon; URL scans only, configured with `ZAP_BASE_URL` |
+| SafeLine WAF | infrastructure | reverse proxy in front of a public hostname; see `security/safeline` |
+| MobSF | mobile only | APK/IPA via `scripts/mobsf-scan.mjs`; not a web-zip scanner |
 
 Every skipped tool is written into the scan transcript by name. Nothing is
 silently reported as clean.
@@ -102,6 +108,10 @@ What is actually true of this codebase:
   that can run processes. If you host this on a container instead of a serverless
   platform, that path — and the Python pentester agents — become available;
   that is an infrastructure decision, not a code change.
+- **OWASP ZAP** is separately integrated for URL scans: point
+  `ZAP_BASE_URL` at a daemon and every public-target scan gets a real DAST
+  pass. It is optional because it is a separate service, not because the code
+  is a stub. See `security/README.md`.
 
 **No API key is required.** With `AI_API_KEY` empty the offline analyst
 runs and each finding still gets what/why/fix text derived from the scanner's own
@@ -299,10 +309,21 @@ the analyst is running offline.
 
 ```bash
 cp .env.example .env      # Convex URL + admin key are the only required values
-npx convex dev            # one-time browser login; pushes convex/ and watches it
+npm run dev:convex        # or: npx convex dev — must stay running while you develop
 npm install
 npm run dev:web           # UI on :3000
+npm run worker            # second terminal: durable scan consumer
 ```
+
+If Convex is not running, the app still boots, but every database call fails
+with `fetch failed` / `ECONNREFUSED 127.0.0.1:3210` — sign-in succeeds and then
+the dashboard and `/api/billing/plan` return 500. Start `dev:convex` and retry.
+
+The worker is the normal scan path. During local development only, the web
+process can run a claim inline after the request when `SCAN_INLINE_WORKER`
+is unset (or `1`) and `NODE_ENV` is not `production`; set
+`SCAN_INLINE_WORKER=0` to force the separate worker. Production never takes
+that fallback.
 
 `npx convex dev` creates a dev deployment on your Convex account, applies
 `convex/schema.ts` and every function in `convex/functions/`, regenerates
@@ -326,7 +347,7 @@ transactions now do their checks inside a single serializable mutation.
 Uploaded archives use Convex storage by default. A `.zip` over the single-request
 body cap is sliced in the browser and each slice is stored as its own
 `_storage` object plus a `scan_chunks` row, so the backend never holds a
-megabyte-scale document. The pipeline reads the slices, assembles the archive,
+megabyte-scale document. The worker reads the slices, assembles the archive,
 and the run's cleanup deletes every object and row it created.
 
 Scan the demo target:
@@ -408,19 +429,52 @@ automatically, so the other packages build normally.
    ```bash
    npx convex deploy
    ```
-6. Verify `GET /api/health` returns `{"ok":true}`.
+6. Deploy the scan worker to a long-lived host (Railway, Fly, Render, a VPS,
+   or a container). It needs the same `CONVEX_URL` and `CONVEX_ADMIN_KEY`,
+   the AI keys, and a writable scratch disk. The repository ships a
+   hardened image and a production-shaped Compose file:
+   ```bash
+   cp .env.worker.example .env.worker   # fill in values; never commit
+   docker compose -f docker-compose.worker.yml up -d --build
+   ```
+   The non-container equivalent is `npm ci --omit=dev`, then load
+   `.env.worker` and run `npm run worker`.
+   Set `SCAN_WORKER_HEALTH_PORT` to expose `GET /health` and point the
+   host's liveness probe at it. A Vercel deployment **without a worker
+   accepts uploads and never scans them**. Full host, isolation,
+   rollback, and alerting notes: [`docs/worker-deployment.md`](docs/worker-deployment.md).
+7. Verify `GET /api/health` returns `{"ok":true}` and the worker logs a
+   claim when a scan is submitted. Then run the queue-age check from a
+   scheduler:
+   ```bash
+   APP_URL=https://your-app.example \
+   WORKER_HEALTH_URL=https://your-worker.example \
+   npm run check:worker
+   ```
 
 Notes that matter for this target:
 
 - **Uploads up to `MAX_UPLOAD_MB` (default 500).** Serverless request bodies are
   capped around 4.5 MB, so a zip above 3.5 MB is sliced by the browser into
-  3.5 MB pieces (three in flight) and reassembled server-side; small zips keep
-  the single-request path.
-- **Scans are bounded by `maxDuration` (300s)** on the scan and event routes.
-  That is within every hosting plan's limit; a value above the plan's cap fails
-  the deploy.
-- **Don't set `ENABLE_LIVE_DAST=1`.** Spawning processes is not possible in a
-  function, and executing uploaded code there would be wrong even if it were.
+  3.5 MB pieces and reassembled by the worker with a bounded six-slice
+  download window. Slices go **straight to Convex
+  storage** by default (adaptive 3/4/6 lanes), then a tiny claim request verifies
+  the stored object's real size; set `CHUNK_DIRECT_UPLOAD=0` to use the old
+  multipart route. Network cost drops from roughly **2× the archive** (browser →
+  function → storage) to **1× plus a few hundred bytes per slice**. Small zips
+  keep the single-request path.
+- **The 300s `maxDuration` bounds upload requests, not scans.** The worker
+  owns long work. It heartbeats a lease every 15s; if it is killed, the
+  queue retries with backoff up to 3 attempts and the reaper requeues expired
+  leases. `SCAN_TIMEOUT_MS` bounds one attempt, so a hung provider call
+  cannot hold the slot forever. `SCAN_QUEUE_MAX_DEPTH` (default 500) answers
+  new uploads with `503` + `Retry-After` during a spike instead of growing
+  the queue without bound. `/api/health` reports queued depth, running count
+  and the oldest queued age; alert on a rising age, not just a non-zero
+  depth (a busy worker and a dead one look the same by depth alone).
+- **Don't set `ENABLE_LIVE_DAST=1` in the web app.** Spawning processes is not
+  possible in a function, and executing uploaded code there would be wrong
+  even if it were. The worker can run DAST only on a disposable host.
 - **Keep the admin key server-side.** `CONVEX_ADMIN_KEY` authenticates every
   data write and read the app makes; it must never reach the browser bundle
   (no `NEXT_PUBLIC_` prefix, no client component).
@@ -464,15 +518,15 @@ Convex holds the data, so backups come from Convex. On-demand snapshots work on
 any plan:
 
 ```bash
-npx convex export --path securo-$(date +%F).zip
+npx convex export --path scrut-$(date +%F).zip
 ```
 
 The zip carries every table as JSONL plus the `_storage` objects. Restore it into
 a **scratch** deployment (never production) with `npx convex import`:
 
 ```bash
-npx convex deployment create securo-restore-drill   # or a dev deployment
-npx convex import --path securo-2026-10-31.zip
+npx convex deployment create scrut-restore-drill   # or a dev deployment
+npx convex import --path scrut-2026-10-31.zip
 ```
 
 Treat the export like the production database: it holds account emails, findings

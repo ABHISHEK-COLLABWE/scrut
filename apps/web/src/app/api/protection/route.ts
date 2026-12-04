@@ -1,5 +1,6 @@
 import { getOwnerId } from "@/lib/auth";
 import { arcjetStatus } from "@/lib/arcjet";
+import { turnstileStatus } from "@/lib/turnstile";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,11 +17,18 @@ export async function GET() {
   const ownerId = await getOwnerId();
   const status = arcjetStatus();
 
-  return new Response(JSON.stringify({ ...status, ownerId: ownerId ? "linked" : "anonymous" }), {
-    status: 200,
-    headers: {
-      "Content-Type": "application/json",
-      "Cache-Control": "no-store",
-    },
-  });
+  return new Response(
+    JSON.stringify({
+      ...status,
+      turnstile: turnstileStatus(),
+      ownerId: ownerId ? "linked" : "anonymous",
+    }),
+    {
+      status: 200,
+      headers: {
+        "Content-Type": "application/json",
+        "Cache-Control": "no-store",
+      },
+    }
+  );
 }

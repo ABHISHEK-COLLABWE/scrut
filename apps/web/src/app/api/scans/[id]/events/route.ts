@@ -1,4 +1,4 @@
-import { data } from "@vibesec/db";
+import { data } from "@scrut/db";
 import { getOwnerId, ownsResource } from "@/lib/auth";
 import { rateLimit, tooMany } from "@/lib/rate-limit";
 

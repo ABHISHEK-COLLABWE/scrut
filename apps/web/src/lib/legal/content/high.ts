@@ -208,7 +208,7 @@ export const HIGH_DOCS: Record<
 
   "ai-processing": {
     intro: [
-      "RepoRadar uses third-party AI models to review code. This page names the categories of providers involved, what data they receive, and what we can and cannot control about their retention.",
+      "Scrut uses third-party AI models to review code. This page names the categories of providers involved, what data they receive, and what we can and cannot control about their retention.",
     ],
     sections: [
       {
@@ -264,13 +264,13 @@ export const HIGH_DOCS: Record<
 
   "security-disclosure": {
     intro: [
-      "We welcome good-faith security research on RepoRadar. This policy explains what is in scope, how to report, and what you can expect from us.",
+      "We welcome good-faith security research on Scrut. This policy explains what is in scope, how to report, and what you can expect from us.",
     ],
     sections: [
       {
         heading: "Scope",
         bullets: [
-          "In scope: the RepoRadar web application, its API routes, authentication and billing flows, and infrastructure we operate.",
+          "In scope: the Scrut web application, its API routes, authentication and billing flows, and infrastructure we operate.",
           "Out of scope: our customers' applications (report those to their owners), third-party services we use (report to that vendor), social engineering of our staff, and denial-of-service testing.",
         ],
       },
@@ -318,7 +318,7 @@ export const HIGH_DOCS: Record<
 
   "copyright-ip": {
     intro: [
-      "This policy explains who owns what when you use RepoRadar: your code, the reports we generate about it, and the platform itself.",
+      "This policy explains who owns what when you use Scrut: your code, the reports we generate about it, and the platform itself.",
     ],
     sections: [
       {
@@ -330,13 +330,13 @@ export const HIGH_DOCS: Record<
       {
         heading: "You own your reports",
         paragraphs: [
-          "The findings and report generated for your scan are yours to use, including commercially, inside or outside your organisation. You do not need to credit RepoRadar, though we appreciate it. Reports may embed our prompts, model output and interface text; the licence to use the report does not transfer ownership of the underlying platform.",
+          "The findings and report generated for your scan are yours to use, including commercially, inside or outside your organisation. You do not need to credit Scrut, though we appreciate it. Reports may embed our prompts, model output and interface text; the licence to use the report does not transfer ownership of the underlying platform.",
         ],
       },
       {
         heading: "We own the platform",
         paragraphs: [
-          "The RepoRadar name, logo, interface, scanners, prompts, documentation, and the selection and arrangement of the service are owned by us or our licensors and are protected by copyright, trademark and other laws. You may not copy, modify, reverse engineer or redistribute the platform except as allowed by law or by a written agreement.",
+          "The Scrut name, logo, interface, scanners, prompts, documentation, and the selection and arrangement of the service are owned by us or our licensors and are protected by copyright, trademark and other laws. You may not copy, modify, reverse engineer or redistribute the platform except as allowed by law or by a written agreement.",
         ],
       },
       {
@@ -348,13 +348,13 @@ export const HIGH_DOCS: Record<
       {
         heading: "Trademarks",
         paragraphs: [
-          "Do not use the RepoRadar name or logo in a way that suggests endorsement, partnership or sponsorship without our written permission. Fair, descriptive references are welcome.",
+          "Do not use the Scrut name or logo in a way that suggests endorsement, partnership or sponsorship without our written permission. Fair, descriptive references are welcome.",
         ],
       },
       {
         heading: "Reporting infringement",
         paragraphs: [
-          `If you believe material on RepoRadar infringes your copyright, email ${P.legalEmail} with: your contact details, identification of the work, the location of the allegedly infringing material, a statement that you have a good-faith belief the use is unauthorised, a statement that the information is accurate and you are authorised to act, and your signature.`,
+          `If you believe material on Scrut infringes your copyright, email ${P.legalEmail} with: your contact details, identification of the work, the location of the allegedly infringing material, a statement that you have a good-faith belief the use is unauthorised, a statement that the information is accurate and you are authorised to act, and your signature.`,
           "We will review the notice, remove or disable access to material where appropriate, and notify the account holder, who may submit a counter-notice. Repeated infringement can lead to account termination. We may ask for additional information required by the applicable law, including the Copyright Act, 1957 (India) and the Digital Millennium Copyright Act where it applies.",
         ],
       },
@@ -369,7 +369,7 @@ export const HIGH_DOCS: Record<
 
   "service-availability-support": {
     intro: [
-      "RepoRadar runs on managed infrastructure and is offered on a best-effort basis. This page explains what that means for availability, maintenance and support.",
+      "Scrut runs on managed infrastructure and is offered on a best-effort basis. This page explains what that means for availability, maintenance and support.",
     ],
     sections: [
       {

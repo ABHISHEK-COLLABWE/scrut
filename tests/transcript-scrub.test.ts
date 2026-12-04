@@ -87,9 +87,11 @@ describe("pipeline failure path scrub", () => {
   });
 
   it("authored failures are marked safe at every throw site", () => {
-    // Nine sites in the pipeline body; none may leak an unmarked throw.
+    // No site may leak an unmarked throw. The count is allowed to grow as
+    // new authored failures are added; the invariant is that every bare Error
+    // is replaced by a typed, safe one.
     expect(pipeline).not.toMatch(/throw new Error\(/);
-    expect(pipeline.match(/throw new UserSafeError\(/g)?.length).toBe(9);
+    expect((pipeline.match(/throw new UserSafeError\(/g)?.length ?? 0)).toBeGreaterThanOrEqual(9);
   });
 
   it("scrubs the advisory warn paths (presence audit, live DAST) too", () => {

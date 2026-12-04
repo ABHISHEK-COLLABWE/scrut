@@ -146,7 +146,6 @@ export default function ReportBody(props: {
                 events={props.events}
                 status={props.status}
                 graph={graph}
-                sourceName={props.sourceName}
               />
             </div>
           )}

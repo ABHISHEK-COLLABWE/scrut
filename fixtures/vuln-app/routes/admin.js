@@ -1,4 +1,4 @@
-// INTENTIONALLY VULNERABLE — RepoRadar test fixture. Never deploy.
+// INTENTIONALLY VULNERABLE — Scrut test fixture. Never deploy.
 const express = require("express");
 const router = express.Router();
 const db = require("../db");

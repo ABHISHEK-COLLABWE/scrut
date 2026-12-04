@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Icon from "./Icon";
 import { GREEN } from "./DashboardSidebar";
-import { CHUNK_SIZE_BYTES, SLICE_ATTEMPTS } from "@/lib/upload-limit";
+import { CHUNK_SIZE_BYTES, SLICE_ATTEMPTS, uploadWorkers } from "@/lib/upload-limit";
 
 const INK = "#17181C";
 const RED_TEXT = "#B3261E";
@@ -70,7 +70,7 @@ export default function DashboardUploader({ liveUrlScans }: { liveUrlScans: bool
   function start() {
     if (!file || busy) return;
     // Vercel caps any single request body at ~4.5 MB (413 before our code
-    // runs). Above the chunk threshold the file travelles in slices through
+    // runs). Above the chunk threshold the file travels in slices through
     // /api/scans/chunked; below it the one-request path stays exactly as it
     // was — including on mobile, where the flow is unchanged.
     if (file.size > CHUNK_SIZE_BYTES) {
@@ -92,13 +92,11 @@ export default function DashboardUploader({ liveUrlScans }: { liveUrlScans: bool
    */
   /**
    * Chunked upload for projects the platform's body cap would refuse whole.
-   * Three server steps: init opens the scan row, each chunk stores its slice
-   * as its own server-side row (duplicates are no-ops, so retries are safe),
-   * finalize assembles and validates like the one-request path before the
-   * scan queues. Slices travel in parallel — three workers pull from the one
-   * queue, which cuts a big upload to roughly a third of its wall time versus
-   * one-at-a-time — and each slice retries up to three times before the whole
-   * upload gives up visibly. The response shapes match `launch`'s so the
+   * init opens the scan row; url + chunk put each slice in storage (duplicates
+   * are no-ops, so retries are safe); finalize assembles and validates like the
+   * one-request path before the scan queues. Slices travel in parallel — 3-6
+   * workers pull from the one queue — and each slice retries up to five times
+   * before the whole upload gives up visibly. The response shapes match `launch`'s so the
    * navigation and error handling stay one code path.
    */
   async function launchChunked(kind: Exclude<Busy, null>, whole: File) {
@@ -115,6 +113,7 @@ export default function DashboardUploader({ liveUrlScans }: { liveUrlScans: bool
         ok?: boolean;
         scanId?: string;
         chunkBytes?: number;
+        directUpload?: boolean;
         error?: string;
         message?: string;
       } | null;
@@ -127,9 +126,14 @@ export default function DashboardUploader({ liveUrlScans }: { liveUrlScans: bool
       const scanId = initData.scanId;
       const chunkBytes = initData.chunkBytes;
       const count = Math.ceil(whole.size / chunkBytes);
+      let direct = initData.directUpload === true;
 
-      // Three workers, one shared queue — a stalled slice leaves two lanes
-      // running instead of walking the file at the stalled one's pace.
+      // One shared queue; a stalled slice leaves the other lanes running. The
+      // direct path can afford more lanes because the browser uploads straight
+      // to storage and only a tiny object id comes back through the function.
+      // The multipart fallback stays three-wide so it cannot multiply the
+      // server's per-invocation 3.5 MB buffers.
+      const workers = Math.min(uploadWorkers(whole.size, direct), count);
       let nextSeq = 0;
       let landedBytes = 0;
       let dead = false;
@@ -160,9 +164,135 @@ export default function DashboardUploader({ liveUrlScans }: { liveUrlScans: bool
       // transfer they never saw fail.
       const giveUp = () => fail("The upload kept dropping — your connection lost the archive. Try again.");
 
+      /**
+       * Direct path: mint a one-object URL, PUT the slice to storage, then let
+       * the server attach the returned storage id. The old route received the
+       * bytes and forwarded them, so this removes a full second crossing of
+       * the same 3.5 MB. A failed claim is retried with the SAME storage id;
+       * a failed upload gets a fresh URL on the next attempt.
+       */
+      const sendDirectSlice = async (
+        seq: number,
+        blob: Blob
+      ): Promise<boolean | "fallback"> => {
+        for (let attempt = 1; attempt <= SLICE_ATTEMPTS; attempt++) {
+          if (dead) return false;
+          const backoff = Math.min(400 * 2 ** (attempt - 1), 6000);
+          try {
+            const mintRes = await fetch("/api/scans/chunked?step=url", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ scanId, seq, size: blob.size }),
+            });
+            if (!mintRes.ok) {
+              if (
+                (mintRes.status === 429 || mintRes.status >= 500) &&
+                attempt < SLICE_ATTEMPTS
+              ) {
+                await pause(backoff);
+                continue;
+              }
+              // Direct storage unavailable (or blocked). The multipart route
+              // still goes through the function; switch this upload to it
+              // rather than failing a transfer the old path can finish.
+              if ([403, 404, 405, 503].includes(mintRes.status)) return "fallback";
+              const data = (await mintRes.json().catch(() => null)) as {
+                message?: string;
+                error?: string;
+              } | null;
+              fail(data?.message ?? data?.error ?? "The upload was interrupted — try again.");
+              return false;
+            }
+            const mint = (await mintRes.json().catch(() => null)) as {
+              url?: string;
+            } | null;
+            if (!mint?.url) throw new Error("no upload URL");
+
+            const upRes = await fetch(mint.url, {
+              method: "POST",
+              headers: { "Content-Type": "application/zip" },
+              body: blob,
+            });
+            if (!upRes.ok) {
+              if (
+                (upRes.status === 429 || upRes.status >= 500) &&
+                attempt < SLICE_ATTEMPTS
+              ) {
+                await pause(backoff);
+                continue;
+              }
+              // A storage origin that refuses the PUT (CORS is a thrown
+              // TypeError, handled below) is not a reason to lose the upload.
+              if ([400, 403, 404, 405].includes(upRes.status)) return "fallback";
+              fail("Storage refused that slice — try the upload again.");
+              return false;
+            }
+            const stored = (await upRes.json().catch(() => null)) as {
+              storageId?: string;
+            } | null;
+            if (!stored?.storageId) throw new Error("storage id missing");
+
+            // The bytes are safe now; only the metadata can still fail. Retry
+            // this small request before asking the browser for the bytes again.
+            for (let claimAttempt = 1; claimAttempt <= SLICE_ATTEMPTS; claimAttempt++) {
+              const claimRes = await fetch(
+                `/api/scans/chunked?step=chunk&scanId=${encodeURIComponent(scanId)}`,
+                {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    scanId,
+                    seq,
+                    storageId: stored.storageId,
+                    size: blob.size,
+                  }),
+                }
+              );
+              if (claimRes.ok) return true;
+              if (
+                (claimRes.status === 429 || claimRes.status >= 500) &&
+                claimAttempt < SLICE_ATTEMPTS
+              ) {
+                await pause(Math.min(400 * 2 ** (claimAttempt - 1), 6000));
+                continue;
+              }
+              // Missing/blocked claim function: re-send this one slice through
+              // the multipart fallback instead of abandoning the archive.
+              if ([400, 403, 404, 405].includes(claimRes.status)) return "fallback";
+              const data = (await claimRes.json().catch(() => null)) as {
+                message?: string;
+                error?: string;
+              } | null;
+              fail(data?.message ?? data?.error ?? "The upload was interrupted — try again.");
+              return false;
+            }
+            giveUp();
+            return false;
+          } catch {
+            // CORS/preflight failures and DNS errors arrive as TypeError, not
+            // an HTTP status. Fall back once instead of burning every retry.
+            if (attempt === 1) return "fallback";
+            if (attempt === SLICE_ATTEMPTS) {
+              giveUp();
+              return false;
+            }
+            await pause(backoff);
+          }
+        }
+        return false;
+      };
+
       const sendSlice = async (seq: number): Promise<boolean> => {
         const start = seq * chunkBytes;
         const blob = whole.slice(start, Math.min(start + chunkBytes, whole.size));
+        if (direct) {
+          const sent = await sendDirectSlice(seq, blob);
+          if (sent !== "fallback") return sent;
+          // One bad lane switches the rest of THIS upload to the multipart
+          // route; slices already in flight still finish on their own.
+          direct = false;
+        }
+
         for (let attempt = 1; attempt <= SLICE_ATTEMPTS; attempt++) {
           if (dead) return false;
           // Backoff doubles: on a link that is collapsing, a slice retried
@@ -219,7 +349,7 @@ export default function DashboardUploader({ liveUrlScans }: { liveUrlScans: bool
           setPct(Math.min(99, Math.floor((landedBytes / whole.size) * 100)));
         }
       };
-      await Promise.all(Array.from({ length: Math.min(3, count) }, () => worker()));
+      await Promise.all(Array.from({ length: workers }, () => worker()));
 
       // Finalize ALWAYS. A slice whose response never arrived still landed —
       // the bytes are on the server, keyed by position — so a stalled worker is

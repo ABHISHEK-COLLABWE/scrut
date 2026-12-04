@@ -7,10 +7,10 @@ data/
 coverage/
 .DS_Store
 
-# Secrets — never commit. .env.example is the shareable template.
-.env
-.env.local
-.env*.local
+# Secrets — never commit. The two .example files are shareable templates.
+.env*
+!.env.example
+!.env.worker.example
 
 # Uploaded project archives (may contain other people's secrets)
 *.zip
@@ -19,9 +19,16 @@ coverage/
 # absolute paths from this machine. None of it belongs in the repository.
 .freebuff/
 .vercel
-.env*
 
 # Imported chat transcripts and the agent's own memory store. They can quote
 # env values and keys verbatim, so they stay on this machine.
 .cloud-attachments/
 .ecc/
+
+# reanimate capture evidence (reference frames, clone rounds, compare sheets).
+# Keep it local unless a specific round is worth committing.
+.reanimate/
+
+# Local design experiments and imported reference sites (hundreds of MB of
+# screenshots, recordings and third-party source). None of it is product code.
+experiments/

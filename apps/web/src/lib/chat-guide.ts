@@ -2,7 +2,7 @@ import { z } from "zod";
 import { chatJson, resolveChain, providerApiKey } from "../../../../packages/analyst/src/provider.js";
 
 /**
- * The app-guide chatbot ("Ask RepoRadar", the white bot mascot).
+ * The app-guide chatbot ("Ask Scrut", the white bot mascot).
  *
  * Three organs, deliberately independent:
  *
@@ -28,7 +28,7 @@ import { chatJson, resolveChain, providerApiKey } from "../../../../packages/ana
  * worse than a model declining to link.
  */
 export const GUIDE_PAGES: Array<{ path: string; blurb: string }> = [
-  { path: "/", blurb: "the landing page: what RepoRadar does, in one scroll" },
+  { path: "/", blurb: "the landing page: what Scrut does, in one scroll" },
   { path: "/product", blurb: "the full product walk-through: threat model, pipeline, pricing" },
   { path: "/dashboard", blurb: "your scans: past reports, archive sweep, plan state" },
   { path: "/scan/demo", blurb: "the live demo report with the sweep graph — no sign-up needed" },
@@ -68,7 +68,7 @@ export function guideConfigured(): boolean {
   return Boolean(providerApiKey());
 }
 
-const GUIDE_SYSTEM_PROMPT = `You are RepoRadar, the friendly guide bot of this app — RepoRadar, an AI application-security scanner for vibe-coded projects. Describe the app plainly and help the visitor find their way around.
+const GUIDE_SYSTEM_PROMPT = `You are Scrut, the friendly guide bot of this app — an AI application-security scanner for vibe-coded projects. Describe the app plainly and help the visitor find their way around.
 
 The app, in one line: a visitor signs up, uploads a project .zip (or scans a live URL), and gets a security report with a risk score — an AI red team of several adversarial models proposes attack paths, a blue-team pass verifies them against the actual code, and a judge writes the plain-English report. Findings can be disputed or resolved; CEO fraud/account-takeover style scam links are checked too. There is a free tier (about one scan a day) and a Pro plan.
 
@@ -76,7 +76,7 @@ Pages you may link to:
 ${GUIDE_PAGES.map((p) => `- ${p.path}: ${p.blurb}`).join("\n")}
 
 Rules:
-- This product's name is RepoRadar: one word, two capital R's — never "RepoRadar AI", "RepoRadar App", "Repo Radar" or any other variant.
+- This product's name is Scrut: one word, capital S — never "Scrut AI", "Scrut App" or any other variant.
 - Reply in the visitor's language.
 - Be concrete and short: under 80 words, no markdown lists unless they truly help.
 - You ONLY help people use this app; politely decline everything else.

@@ -1,14 +1,18 @@
 import { z } from "zod";
 import { NextResponse } from "next/server";
-import { data } from "@vibesec/db";
+import { data } from "@scrut/db";
 import { clientIp, rateLimit, tooMany } from "@/lib/rate-limit";
 import { arcjetGuard, arcjetSignupGuard } from "@/lib/arcjet";
+import { verifyTurnstile } from "@/lib/turnstile";
 
 export const runtime = "nodejs";
 
 const BodySchema = z.object({
   email: z.string().email().max(200),
   source: z.string().max(40).optional(),
+  // Optional because the widget is opt-in; when the server has keys it is
+  // required and verified below, and the schema keeps the token bounded.
+  turnstileToken: z.string().max(4096).optional(),
 });
 
 export async function POST(req: Request) {
@@ -32,6 +36,14 @@ export async function POST(req: Request) {
   const parsed = BodySchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: "Enter a valid email." }, { status: 400 });
+  }
+  // Cloudflare Turnstile's server-side Siteverify runs before the database
+  // write. The token is single-use and action-bound; a client that skips the
+  // widget cannot reach the upsert. No keys = the guard is skipped and the
+  // remaining Arcjet + in-memory limits still apply.
+  const verified = await verifyTurnstile(req, parsed.data.turnstileToken, "waitlist");
+  if (!verified.ok) {
+    return NextResponse.json({ error: verified.error }, { status: verified.status });
   }
   // Signup-form protection on the validated email: disposable domains, dead
   // MX records, bots that dodged the edge guard, and its own 5/10m window —

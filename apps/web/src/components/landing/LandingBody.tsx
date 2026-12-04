@@ -1,6 +1,7 @@
 import Link from "next/link";
 import Icon from "@/components/Icon";
 import type { IconName } from "@/components/Icon";
+import LazyVideo from "@/components/landing/LazyVideo";
 import Reveal from "@/components/landing/Reveal";
 import Faq from "@/components/landing/Faq";
 import ProPlanCard from "@/components/landing/ProPlanCard";
@@ -195,8 +196,13 @@ export default function LandingBody({
                     <div className="lf-shot-front">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
-                        src="/dashboard-live.webp?v=light7"
-                        alt="RepoRadar dashboard with live scan"
+                        src="/dashboard-live-1600.webp?v=light8"
+                        srcSet="/dashboard-live-1600.webp?v=light8 1600w, /dashboard-live.webp?v=light7 2560w"
+                        sizes="(max-width: 768px) 92vw, 720px"
+                        alt="Scrut dashboard with live scan"
+                        loading="lazy"
+                        decoding="async"
+                        fetchPriority="low"
                       />
                     </div>
                     <div className="lf-stage-blur" aria-hidden="true" />
@@ -215,7 +221,7 @@ export default function LandingBody({
                     <i className="h-2 w-2 rounded-full bg-[#E0E0E0] sm:h-2.5 sm:w-2.5" />
                   </span>
                   <span className="min-w-0 flex-1 truncate rounded-md border border-[#EAEAEA] bg-white px-2.5 py-[3px] font-mono text-[10px] text-[#9A9AA2] sm:flex-none sm:px-3 sm:py-1 sm:text-[11px]">
-                    app.securo.com/dashboard
+                    app.scrut.app/dashboard
                   </span>
                 </div>
 
@@ -224,9 +230,14 @@ export default function LandingBody({
                 <div className="relative">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
-                    src="/dashboard-live.webp?v=light7"
-                    alt="The RepoRadar dashboard: recent scans, their findings and the report for each one"
+                    src="/dashboard-live-1600.webp?v=light8"
+                    srcSet="/dashboard-live-1600.webp?v=light8 1600w, /dashboard-live.webp?v=light7 2560w"
+                    sizes="(max-width: 768px) 92vw, 720px"
+                    alt="The Scrut dashboard: recent scans, their findings and the report for each one"
                     className="block aspect-[16/10] w-full object-cover object-top"
+                    loading="lazy"
+                    decoding="async"
+                    fetchPriority="low"
                   />
                   <div
                     className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-b from-transparent to-white sm:h-24"
@@ -270,17 +281,12 @@ export default function LandingBody({
                   {/* The clip sits behind the cutout, so the bezel shapes it —
                       no rectangle, no frame of our own. */}
                   <div className="lf-monitor-screen">
-                    <video
-                      autoPlay
-                      muted
-                      loop
-                      playsInline
-                      preload="auto"
+                    <LazyVideo
+                      src="/scan-demo.mp4?v=4"
+                      type="video/mp4"
                       poster="/scan-demo-poster.jpg?v=4"
-                      aria-label="A RepoRadar scan, from the zip drop to the finished report"
-                    >
-                      <source src="/scan-demo.mp4?v=4" type="video/mp4" />
-                    </video>
+                      ariaLabel="A Scrut scan, from the zip drop to the finished report"
+                    />
                   </div>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
@@ -288,6 +294,9 @@ export default function LandingBody({
                     src="/monitor-flat.webp?v=1"
                     alt=""
                     aria-hidden="true"
+                    loading="lazy"
+                    decoding="async"
+                    fetchPriority="low"
                   />
                 </figure>
               </div>

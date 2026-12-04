@@ -54,6 +54,21 @@ export interface ScanRow {
   updatedAt: Date;
 }
 
+export interface ScanJobRow {
+  scanId: string;
+  ownerId: string;
+  status: string;
+  attempts: number;
+  maxAttempts: number;
+  runAfter: Date;
+  leaseUntil: Date | null;
+  workerId: string | null;
+  lastError: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+  finishedAt: Date | null;
+}
+
 export interface FindingRow {
   id: string;
   scanId: string;
@@ -136,6 +151,23 @@ export function toScan(doc: Doc<"scans">): ScanRow {
     finishedAt: ms(doc.finishedAt),
     createdAt: msOrNow(doc.createdAt),
     updatedAt: msOrNow(doc.updatedAt),
+  };
+}
+
+export function toJob(doc: Omit<Doc<"scan_jobs">, "_creationTime">): ScanJobRow {
+  return {
+    scanId: doc.scanId,
+    ownerId: doc.ownerId,
+    status: doc.status,
+    attempts: doc.attempts,
+    maxAttempts: doc.maxAttempts,
+    runAfter: msOrNow(doc.runAfter),
+    leaseUntil: ms(doc.leaseUntil),
+    workerId: doc.workerId ?? null,
+    lastError: doc.lastError ?? null,
+    createdAt: msOrNow(doc.createdAt),
+    updatedAt: msOrNow(doc.updatedAt),
+    finishedAt: ms(doc.finishedAt),
   };
 }
 
@@ -370,14 +402,18 @@ export const data = {
      */
     async createGated(
       input: ScanCreateInput,
-      gate: { since: Date; dailyLimit: number }
-    ): Promise<{ ok: true; scan: ScanRow } | { ok: false; used: number }> {
+      gate: { since: Date; dailyLimit: number; activeLimit?: number }
+    ): Promise<
+      | { ok: true; scan: ScanRow }
+      | { ok: false; used: number; reason: "active" | "free_limit" }
+    > {
       const res = await m(internal.functions.scans.createGated, {
         ...scanCreateArgs(input),
         since: gate.since.getTime(),
         dailyLimit: gate.dailyLimit,
+        activeLimit: gate.activeLimit,
       });
-      if (!res.ok) return { ok: false, used: res.used };
+      if (!res.ok) return { ok: false, used: res.used, reason: res.reason };
       return { ok: true, scan: createdScanRow(res.id, input) };
     },
     async get(id: string): Promise<ScanRow | null> {
@@ -488,12 +524,71 @@ export const data = {
     },
   },
 
+  jobs: {
+    async claimNext(workerId: string, leaseMs: number) {
+      return m(internal.functions.jobs.claimNext, { workerId, leaseMs });
+    },
+    async claimScan(scanId: string, workerId: string, leaseMs: number) {
+      return m(internal.functions.jobs.claimScan, { scanId, workerId, leaseMs });
+    },
+    async heartbeat(scanId: string, workerId: string, leaseMs: number): Promise<boolean> {
+      return m(internal.functions.jobs.heartbeat, { scanId, workerId, leaseMs });
+    },
+    async complete(scanId: string, workerId: string): Promise<boolean> {
+      return m(internal.functions.jobs.complete, { scanId, workerId });
+    },
+    async retry(
+      scanId: string,
+      workerId: string,
+      error: string,
+      delayMs: number
+    ): Promise<{ retried: boolean; attempts: number }> {
+      return m(internal.functions.jobs.retry, { scanId, workerId, error, delayMs });
+    },
+    async fail(scanId: string, workerId: string, error: string): Promise<boolean> {
+      return m(internal.functions.jobs.fail, { scanId, workerId, error });
+    },
+    async get(scanId: string): Promise<ScanJobRow | null> {
+      const doc = await q(internal.functions.jobs.get, { scanId });
+      return doc ? toJob(doc) : null;
+    },
+    async requeueExpired(limit = 50) {
+      return m(internal.functions.jobs.requeueExpired, { limit });
+    },
+    async depth(limit = 500): Promise<number> {
+      return q(internal.functions.jobs.depth, { limit });
+    },
+    async stats(limit = 500): Promise<{
+      queued: number;
+      oldestQueuedAt: number | null;
+      running: number;
+    }> {
+      return q(internal.functions.jobs.stats, { limit });
+    },
+  },
   chunks: {
     put,
     async discard(storageId: string): Promise<void> {
       await m(internal.functions.chunks.discard, {
         storageId: storageId as Id<"_storage">,
       });
+    },
+    async uploadUrl(): Promise<string> {
+      return m(internal.functions.chunks.uploadUrl, {});
+    },
+    async claim(input: {
+      scanId: string;
+      seq: number;
+      storageId: string;
+      size: number;
+    }): Promise<"landed" | "duplicate" | "rejected"> {
+      const res = await m(internal.functions.chunks.claim, {
+        scanId: input.scanId,
+        seq: input.seq,
+        storageId: input.storageId as Id<"_storage">,
+        size: input.size,
+      });
+      return res.status;
     },
     async add(input: {
       scanId: string;

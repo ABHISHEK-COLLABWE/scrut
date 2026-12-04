@@ -1,0 +1,35 @@
+# Keep the worker build context to runtime files and make secret leakage
+# impossible by construction. The image gets no .env file.
+.git
+.gitignore
+.github
+node_modules
+**/node_modules
+.next
+**/.next
+dist
+**/dist
+coverage
+**/coverage
+*.tsbuildinfo
+*.zip
+.env
+.env.*
+.env.worker
+apps/web/public
+apps/web/.vercel
+fixtures
+sandbox
+data
+.vercel
+.freebuff
+.cloud-attachments
+.ecc
+.reanimate
+tests
+docs
+README.md
+SECURITY.md
+scripts/*.mjs
+scripts/*.ts
+!scripts/scan-worker.ts

@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { RawFinding } from "@vibesec/core";
+import type { RawFinding } from "@scrut/core";
 import { resolveBin, type Scanner } from "./types.js";
 import { regexSecretScan } from "./regex-secret.js";
 

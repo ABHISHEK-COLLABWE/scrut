@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import type DodoPayments from "dodopayments";
-import { data } from "@vibesec/db";
+import { data } from "@scrut/db";
 import { billingClient, planFieldsFor, webhookKeyConfigured } from "@/lib/billing";
 
 export const runtime = "nodejs";

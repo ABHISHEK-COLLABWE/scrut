@@ -22,6 +22,7 @@ import {
   chunkCount,
   configuredUploadMb,
   effectiveUploadMb,
+  uploadWorkers,
   PLATFORM_BODY_MB,
 } from "../apps/web/src/lib/upload-limit";
 
@@ -83,6 +84,16 @@ describe("chunk constants", () => {
     expect(chunkCount(CHUNK_SIZE_BYTES + 1)).toBe(2);
     expect(chunkCount(25.5 * 1024 * 1024)).toBe(8);
   });
+
+  it("direct upload widens the lanes only for large archives", () => {
+    // The multipart fallback holds one 3.5 MB server buffer per lane; do not
+    // multiply that. Direct storage only carries bytes out of the browser.
+    expect(uploadWorkers(5 * 1024 * 1024, false)).toBe(3);
+    expect(uploadWorkers(5 * 1024 * 1024, true)).toBe(3);
+    expect(uploadWorkers(16 * 1024 * 1024, true)).toBe(4);
+    expect(uploadWorkers(64 * 1024 * 1024, true)).toBe(6);
+    expect(uploadWorkers(64 * 1024 * 1024, false)).toBe(3);
+  });
 });
 
 describe("chunked route wiring", () => {
@@ -110,7 +121,10 @@ describe("chunked route wiring", () => {
     for (let i = 1; i < order.length; i++) {
       expect(order[i]).toBeGreaterThan(order[i - 1]);
     }
-    expect(route).toContain("dailyLimit: FREE_SCANS_PER_DAY");
+    expect(route).toContain(
+      "dailyLimit: PAYWALL_ENABLED && !unlimited ? FREE_SCANS_PER_DAY : Number.MAX_SAFE_INTEGER"
+    );
+    expect(route).toContain("activeLimit: 1");
     // The row opens as "uploading" — chunks land only while it says so.
     expect(route).toContain('status: "uploading",');
   });
@@ -149,6 +163,30 @@ describe("chunked route wiring", () => {
     expect(route).toContain("file.size > CHUNK_SIZE_BYTES");
   });
 
+  it("direct upload removes the second network crossing of every slice", () => {
+    // Browser PUTs to storage; only the object id comes back through the
+    // function. The multipart branch stays as the compatibility fallback.
+    expect(route).toContain('if (step === "url")');
+    expect(route).toContain("data.chunks.uploadUrl()");
+    expect(route).toContain("data.chunks.claim({");
+    // The env switch is enforced server-side too, not only advertised to the
+    // client in init; an old/malicious client cannot opt back into direct.
+    expect(route).toContain('process.env.CHUNK_DIRECT_UPLOAD === "0"');
+    expect(route).toContain("claimDirect(req, scanId)");
+    expect(route).toContain("data.chunks.put(part)");
+    expect(chunksFn).toContain("ctx.storage.getMetadata(a.storageId)");
+    expect(chunksFn).toContain("meta.size !== a.size");
+    expect(dbLayer).toContain("async claim(input:");
+    expect(uploader).toContain("sendDirectSlice");
+    expect(uploader).toContain("?step=url");
+    expect(uploader).toContain("initData.directUpload === true");
+    expect(uploader).toContain("uploadWorkers(whole.size, direct)");
+    // If storage CORS/preflight refuses the PUT, one slice switches the rest
+    // of the upload to the multipart route instead of losing the archive.
+    expect(uploader).toContain('return "fallback"');
+    expect(uploader).toContain("direct = false");
+  });
+
   it("one round trip of writing per slice — the per-chunk counter is retired", () => {
     // Measured: the intake ceiling's running counter forced a second serial
     // round trip into every slice POST the client was waiting on. Its only
@@ -179,46 +217,45 @@ describe("chunked route wiring", () => {
     expect(chunksFn).toContain('status: "duplicate" as const');
   });
 
-  it("finalize validates like the single-body POST before queueing", () => {
-    const magic = route.lastIndexOf("if (head[0] !== ZIP_MAGIC[0]");
-    const preflight = route.lastIndexOf("await preflightZipFile(zipPath)");
-    const queued = route.lastIndexOf("await data.chunks.finalize(scanId, archiveSize);");
-    const pipeline = route.lastIndexOf("await processScanJob(");
-    expect(magic).toBeGreaterThan(-1);
-    expect(preflight).toBeGreaterThan(magic);
-    expect(queued).toBeGreaterThan(preflight);
-    // Only the finalize that actually moved uploading → queued starts a
-    // pipeline; the loser answers like an idempotent retry.
+  it("finalize validates metadata, enqueues once, and leaves archive work to the worker", () => {
+    // The request commits the queue transition; it does not parse the whole
+    // zip. A 500 MB download/assembly inside this 300s function was the
+    // production failure mode this split removes.
+    const bytes = route.lastIndexOf("const archiveBytes = chunks.reduce");
+    const queued = route.lastIndexOf("await data.chunks.finalize(scanId, archiveBytes);");
+    expect(bytes).toBeGreaterThan(-1);
+    expect(queued).toBeGreaterThan(bytes);
     expect(route).toContain("if (!finalized.ok) {");
-    // The pipeline fires after the response — queued at click, scanned to 300s.
-    expect(pipeline).toBeGreaterThan(queued);
-    // The validated archive travels by PATH: the pipeline reads the same file
-    // finalize streamed and validated, never re-downloading the slices.
-    expect(route).toContain("processScanJob({ scanId, archivePath: zipPath })");
-    expect(route).toContain("UnsafeArchiveError");
+    // Dispatch is queue-aware: local dev may claim it inline, production
+    // returns immediately and the worker claims it.
+    expect(route).toContain("dispatchInlineScan(scanId");
+    expect(route).not.toContain("processScanJob(");
+    expect(route).not.toContain("preflightZipFile");
+    expect(route).not.toContain("createWriteStream");
+    expect(route).not.toContain("UnsafeArchiveError");
     expect(route).toContain("Archive too large (max ${MAX_UPLOAD_MB} MB).");
-    // The loser of a finalize race collects its own assembled copy.
-    const loser = route.slice(route.indexOf("if (!finalized.ok) {"));
-    expect(loser).toContain("await discardZip();");
+    // Archive validation lives where the bytes are actually read.
+    expect(pipelineFile).toContain("preflightZipFile(destination)");
+    expect(pipelineFile).toContain("assembleSlices(scanId, sliceRows, assembled, signal)");
   });
 
   it("assembly streams each slice to disk — never twice the archive in RAM", () => {
-    expect(route).toContain("data.chunks.listWithUrls(scanId)");
-    expect(route).toContain("const zipPath = await scratchArchivePath(scanId);");
-    expect(route).toContain("createWriteStream(zipPath)");
-    expect(route).toContain("await streamPipeline(");
-    expect(route).toContain("{ end: false }");
-    expect(route).not.toContain("Buffer.concat(parts");
-    expect(route).not.toContain("Promise.all(\n    chunks.map");
+    expect(pipelineFile).toContain("data.chunks.listWithUrls(scanId)");
+    expect(pipelineFile).toContain("const assembled = join(WORK_DIR");
+    expect(pipelineFile).toContain("createWriteStream(destination)");
+    expect(pipelineFile).toContain("await streamPipeline(");
+    expect(pipelineFile).toContain("{ end: false }");
+    expect(pipelineFile).not.toContain("Buffer.concat(parts");
+    expect(pipelineFile).not.toContain("concatBytes(parts)");
     // A missing middle slice is a restart, not a corrupt zip.
     expect(route).toContain("c.seq !== i");
     expect(route).toContain("c.size !== CHUNK_SIZE_BYTES");
     // Running total is checked while streaming, not only after the fact.
-    expect(route).toContain("received > MAX_BYTES");
-    // Transfers keep the uploader's three-wide window; only the bytes are
-    // local, so assembly does not serialize the round trips.
-    expect(route).toContain("const WINDOW = 3;");
-    // Scratch paths are unique per invocation, so two finalizes never write
+    expect(pipelineFile).toContain("received > MAX_ARCHIVE_BYTES");
+    // Downloads keep a six-wide window; only the bytes are local, so
+    // assembly does not serialize behind the slowest of every three.
+    expect(pipelineFile).toContain("const WINDOW = 6;");
+    // Scratch paths are unique per worker attempt, so retries never write to
     // the same file.
     expect(pipelineFile).toContain("${scanId}-${randomUUID()}.zip");
   });
@@ -251,14 +288,14 @@ describe("chunked route wiring", () => {
     // The travel-once contract: finalize validates the assembled archive on
     // disk but records only its size, so the ~31 MB blob write (and the
     // pipeline's re-read of it) are gone from every scan.
-    expect(route).toContain("await data.chunks.finalize(scanId, archiveSize);");
+    expect(route).toContain("await data.chunks.finalize(scanId, archiveBytes);");
     expect(route).not.toContain("data: { archive, archiveBytes");
     // The idempotent branch answers, it does not collect.
     expect(route).not.toContain("chunks.list(scanId)");
 
     // The pipeline materializes from slice records and re-checks contiguity.
     expect(pipelineFile).toContain("data.chunks.listWithUrls(scanId)");
-    expect(pipelineFile).toContain("concatBytes(parts)");
+    expect(pipelineFile).toContain("assembleSlices");
     // The slice query keys on the scan's FK field (scanId) through
     // by_scan_seq — never on a slice's own id. A `q.eq(\"id\", scanId)`
     // lookup compiles, matches nothing, and fails every large upload as
@@ -286,7 +323,7 @@ describe("chunked route wiring", () => {
 describe("uploader wiring", () => {
   it("only large files take the chunked path; small ones keep the one-request flow", () => {
     expect(uploader).toContain(
-      'import { CHUNK_SIZE_BYTES, SLICE_ATTEMPTS } from "@/lib/upload-limit"'
+      'import { CHUNK_SIZE_BYTES, SLICE_ATTEMPTS, uploadWorkers } from "@/lib/upload-limit"'
     );
     expect(uploader).toContain("file.size > CHUNK_SIZE_BYTES");
     // The original door still exists, untouched, for small archives.
@@ -306,8 +343,9 @@ describe("uploader wiring", () => {
     for (let i = 1; i < order.length; i++) expect(order[i]).toBeGreaterThan(order[i - 1]);
   });
 
-  it("three slices travel at once — speed is the point of this redesign", () => {
-    expect(uploader).toContain("Math.min(3, count)");
+  it("slices travel in parallel, with adaptive lanes — speed is the point", () => {
+    expect(uploader).toContain("Math.min(uploadWorkers(whole.size, direct), count)");
+    expect(uploader).toContain("Array.from({ length: workers }");
     expect(uploader).toContain("nextSeq++");
     expect(uploader).toContain('body.append("seq"');
     // Retries are dup-safe server-side, so the client leans on them — and it
@@ -345,7 +383,7 @@ describe("a stalled upload ends honestly", () => {
     // early return, and that one is correct. What must never exist again is an
     // exit between the last worker finishing and the finalize call.
     const drive = uploader.slice(
-      uploader.indexOf("await Promise.all(Array.from({ length: Math.min(3, count) }"),
+      uploader.indexOf("await Promise.all(Array.from({ length: workers }"),
       uploader.indexOf("?step=finalize")
     );
     expect(drive).not.toBe("");

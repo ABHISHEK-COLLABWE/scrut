@@ -10,8 +10,8 @@ const h = vi.hoisted(() => ({
   ping: vi.fn(),
 }));
 
-vi.mock("@vibesec/db", () => ({ data: { health: { ping: h.ping } } }));
-vi.mock("@vibesec/analyst", () => ({ describeAnalystConfig: () => ({ mode: "test" }) }));
+vi.mock("@scrut/db", () => ({ data: { health: { ping: h.ping } } }));
+vi.mock("@scrut/analyst", () => ({ describeAnalystConfig: () => ({ mode: "test" }) }));
 
 const route = await import("../apps/web/src/app/api/health/route");
 
