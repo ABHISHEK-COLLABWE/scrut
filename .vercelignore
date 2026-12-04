@@ -1,30 +1,12 @@
-# What a CLI deploy must never upload.
-#
-# `vercel deploy` reads THIS file, not .gitignore: without it the upload
-# contained the real .env (CONVEX_ADMIN_KEY, AI_API_KEY), .freebuff/ (a
-# Chrome profile and a 247 MB bundled Chrome for Testing app) and the local
-# build output — 1,826 files / 552 MB for an app whose source is ~140 files.
-# Git-based deploys are unaffected (they only see committed files).
+# Local-only material that must never enter a deployment upload.
+experiments/
+.agents/
+.reanimate/
+index.html
 
-# Secrets — never upload. .env.example is deliberately not matched.
-.env
-.env.local
-.env*.local
-
-# Local tooling state: agent logs, Chrome profile, scratch builds.
-.freebuff/
-
-# VCS, dependencies and build output are rebuilt on Vercel.
-.git/
-node_modules/
+# Build output and local state (Vercel builds from source).
 .next/
 **/.next/
-dist/
-build/
+.convex/
 coverage/
-*.tsbuildinfo
-.DS_Store
-
-# Uploaded project archives may contain other people's secrets.
-*.zip
-data/
+**/*.tsbuildinfo

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { hexToRgb } from "@/lib/hex-color";
 
 /**
  * The scan's progress fill: Metalforge's `progress` effect, style `smoke`.
@@ -171,18 +172,6 @@ const ACTIVITY_UP = 1.8;
 const ACTIVITY_DOWN = 0.7;
 const WARP_BASE = 0.45;
 const WARP_ACTIVE = 0.85;
-
-function hexToRgb(value: string, fallback: [number, number, number]) {
-  const hex = value.trim().replace("#", "");
-  if (hex.length !== 6) return fallback;
-  const n = Number.parseInt(hex, 16);
-  if (!Number.isFinite(n)) return fallback;
-  return [
-    ((n >> 16) & 255) / 255,
-    ((n >> 8) & 255) / 255,
-    (n & 255) / 255,
-  ] as [number, number, number];
-}
 
 function compile(gl: WebGL2RenderingContext, type: number, src: string) {
   const shader = gl.createShader(type);
