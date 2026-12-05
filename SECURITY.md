@@ -165,7 +165,7 @@ Cleared in the public-release pass: the critical `cross-spawn` advisory and the
 high `ws` advisory (pinned to `8.23.1` for Convex through an npm override), plus
 the `minimatch` and app-level Next findings.
 
-## Priority order before this is public
+## Remaining hardening, in priority order
 
 1. **Container-per-scan isolation** with no secrets mounted and no internal
    network access (item 5) — do this before enabling `ENABLE_LIVE_DAST` on a
@@ -175,4 +175,4 @@ the `minimatch` and app-level Next findings.
    been verified end to end (item 3).
 3. **Live authorization drill** against a dev deployment: call every internal
    function with another owner's ids and confirm zero rows move (item 8).
-4. `npm audit` in CI.
+4. `npm audit` in CI — done, gated on critical (see the dependency table above).
