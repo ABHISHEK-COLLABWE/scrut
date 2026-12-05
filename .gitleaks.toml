@@ -1,0 +1,20 @@
+# Gitleaks runs over this repository's full history in CI. A security scanner's
+# own tests necessarily contain fake credentials, so these paths are allowlisted
+# explicitly. Every value below is a fixture: none of them authenticates to
+# anything, and the test that uses the Stripe-shaped string asserts the scanner
+# finds it.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Intentional fake credentials in the scanner's fixtures and regression tests"
+paths = [
+  '''fixtures/vuln-app/''',
+  '''tests/digest-secret-scope\.test\.ts''',
+  '''\.gitleaks\.toml''',
+]
+regexes = [
+  '''sk_live_abcdefghijklmnopqrstuvwxyz012345''',
+  '''sk_live_51H8xYv2eZvKYlo2C''',
+  '''AKIAIOSFODNN7EXAMPLE''',
+]
