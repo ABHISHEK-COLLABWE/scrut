@@ -1,5 +1,11 @@
 # Scrut — Pre-Launch Security Audit
 
+> **Historical record.** This audit was written before the Clerk + Convex
+> migration. It documents the threat model and the bugs that were found and
+> fixed in the earlier build; the README describes the architecture that ships
+> today. Treat the status column as a record of that audit, not a live
+> compliance certificate.
+
 Audited against the standard vibe-coded-app pre-launch checklist (secrets,
 database authorization, rate limits, billing caps, parameterized queries) plus
 the threat model specific to *this* product: **we execute code that strangers

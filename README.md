@@ -1,11 +1,71 @@
+<div align="center">
+
+<img src="docs/screenshots/landing.jpg" alt="Scrut landing page: security review for vibe-coded apps" width="100%" />
+
 # Scrut
 
-Security review for vibe-coded apps. Paste a project folder (or drop a zip) and a
-real pipeline scans it: deterministic scanners plus an AI red/blue/judge analyst
-produce a risk score, a verdict, and per-finding fixes in plain English.
+**Security review for vibe-coded apps.** Paste a project folder (or drop a zip)
+and a real pipeline scans it: deterministic scanners plus an AI red team, blue
+team and judge produce a risk score, a verdict, and a fix for every finding in
+plain English.
 
-There is **no sign-in**. A browser gets an anonymous cookie and its scans belong
-to it, so reports stay private without an account system.
+[**Live demo**](https://securoapp.vercel.app/scan/demo) ·
+[**Join the waitlist**](https://securoapp.vercel.app/waitlist) ·
+[**Website**](https://securoapp.vercel.app) ·
+[**Security audit**](SECURITY.md)
+
+[![CI](https://github.com/ABHISHEK-COLLABWE/scrut/actions/workflows/ci.yml/badge.svg)](https://github.com/ABHISHEK-COLLABWE/scrut/actions/workflows/ci.yml)
+[![Secret scan](https://github.com/ABHISHEK-COLLABWE/scrut/actions/workflows/secret-scan.yml/badge.svg)](https://github.com/ABHISHEK-COLLABWE/scrut/actions/workflows/secret-scan.yml)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
+
+</div>
+
+Scrut is open source under the **GNU AGPL-3.0**. The hosted product at
+[securoapp.vercel.app](https://securoapp.vercel.app) is the paid service; the
+whole pipeline can also be run yourself. A scan belongs to the signed-in Clerk
+account that started it, and every read re-checks ownership, so a scan id cannot
+be used to enumerate someone else's report.
+
+> **Founding beta.** Pro is free for the whole beta. Leave an email on the
+> [waitlist](https://securoapp.vercel.app/waitlist) and you get the real next
+> place in line, not a made-up number.
+
+## Screenshots
+
+| Landing | Live report |
+|---|---|
+| ![Landing](docs/screenshots/landing.jpg) | ![Live report](docs/screenshots/demo.jpg) |
+
+The demo is a real report rendered by the same UI a scan produces. Open it
+without an account at
+[/scan/demo](https://securoapp.vercel.app/scan/demo), or point Scrut at
+[`fixtures/vuln-app`](fixtures/vuln-app) to watch a fresh pipeline run.
+
+## Quickstart
+
+```bash
+git clone https://github.com/ABHISHEK-COLLABWE/scrut.git
+cd scrut
+npm install
+cp .env.example .env       # Convex URL + deploy key, Clerk keys, optional AI key
+npx convex dev             # terminal 1: schema, functions and local backend
+npm run dev:web            # terminal 2: UI on :3000
+npm run worker             # terminal 3: durable scan consumer
+```
+
+No AI key is required: with `AI_API_KEY` empty the offline analyst still writes
+the what/why/fix text for every finding. The full setup, worker deployment and
+Vercel notes are below.
+
+### Open source, hosted, and the waitlist
+
+- **This repository** is the product: landing page, demo report, scanner
+  pipeline, analyst prompts, worker and data layer. AGPL-3.0.
+- **The hosted service** is paid (Pro), with a free daily scan. The
+  [waitlist](https://securoapp.vercel.app/waitlist) is for the founding beta,
+  where Pro is free while it runs.
+- **Self-hosting** is free under the AGPL. You bring your own Convex, Clerk and
+  optional model key. Nothing in this repository needs a Scrut-owned secret.
 
 ## Layout
 
@@ -308,7 +368,7 @@ the analyst is running offline.
 ## Local dev
 
 ```bash
-cp .env.example .env      # Convex URL + admin key are the only required values
+cp .env.example .env      # Convex URL + deploy key, Clerk keys, optional AI key
 npm run dev:convex        # or: npx convex dev — must stay running while you develop
 npm install
 npm run dev:web           # UI on :3000

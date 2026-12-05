@@ -404,6 +404,36 @@ body:has([data-veproc2-hero]) {
   max-width: calc(100vw - var(--gutter-start) - var(--gutter-end));
 }
 
+/* The waitlist is the secondary conversion for a paid beta: visible, but
+   never competing with the demo and the scan CTA above it. */
+.veproc2 .hero-waitlist {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 14px;
+  font-size: 13px;
+  font-weight: 430;
+  letter-spacing: -.1px;
+  color: rgba(226, 229, 228, .78);
+  text-decoration: none;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, .7);
+  transition: color 160ms ease;
+}
+
+.veproc2 .hero-waitlist span {
+  transition: transform 160ms ease;
+}
+
+.veproc2 .hero-waitlist:hover,
+.veproc2 .hero-waitlist:focus-visible {
+  color: #fff;
+}
+
+.veproc2 .hero-waitlist:hover span,
+.veproc2 .hero-waitlist:focus-visible span {
+  transform: translateX(3px);
+}
+
 .veproc2 .primary-cta {
   position: relative;
   margin-top: 0;

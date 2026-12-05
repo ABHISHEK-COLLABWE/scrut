@@ -21,6 +21,7 @@ import MobileNav from "./MobileNav";
 const NAV = [
   { label: "Product", href: "/product" },
   { label: "Live demo", href: "/scan/demo" },
+  { label: "Waitlist", href: "/waitlist" },
   { label: "Dashboard", href: "/dashboard" },
 ];
 

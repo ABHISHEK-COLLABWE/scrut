@@ -231,6 +231,9 @@ export default function LandingHero() {
               <a className="nav-link" href="#faqs">
                 <RollingLabel text="FAQs" />
               </a>
+              <Link className="nav-link" href="/waitlist">
+                <RollingLabel text="Waitlist" />
+              </Link>
             </nav>
 
             <div className="time-panel">
@@ -315,6 +318,11 @@ export default function LandingHero() {
                 </span>
               </HoverPrefetchLink>
             </div>
+
+            <Link href="/waitlist" className="hero-waitlist">
+              Join the founding beta — Pro free while it runs
+              <span aria-hidden="true">→</span>
+            </Link>
           </div>
         </section>
       </section>
