@@ -144,6 +144,20 @@ An unreachable ZAP daemon or a missing MobSF endpoint is reported as a named
 failure, not as a clean scan. None of these tools is described as running until
 the corresponding service is actually deployed.
 
+## Dependency status at public release
+
+`npm audit` is clean at **critical**, and CI fails on any critical advisory. Two
+advisories remain and are accepted deliberately:
+
+| Advisory | Severity | Why it stays for now |
+|---|---|---|
+| `next` (nested `15.5.28` via `@arcjet/next`) | moderate | The app's own Next is `15.5.29`, which carries the fixes; the nested copy is @arcjet's exact pin. Cleared by the Next 16 major. |
+| `postcss` (`8.4.31`, bundled by Next 15) | high | Build-time CSS parsing only. The project's CSS is first-party and never attacker-controlled; no upload or report content reaches PostCSS. Fixed by the same Next 16 upgrade. |
+
+Cleared in the public-release pass: the critical `cross-spawn` advisory and the
+high `ws` advisory (pinned to `8.23.1` for Convex through an npm override), plus
+the `minimatch` and app-level Next findings.
+
 ## Priority order before this is public
 
 1. **Container-per-scan isolation** with no secrets mounted and no internal

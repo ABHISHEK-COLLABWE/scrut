@@ -10,7 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@typescript-eslint/parser": "^8.70.0",
+    "@typescript-eslint/parser": "^8.74.0",
     "@scrut/core": "*",
     "eslint": "^9.39.5",
     "eslint-plugin-no-unsanitized": "^4.1.5",
