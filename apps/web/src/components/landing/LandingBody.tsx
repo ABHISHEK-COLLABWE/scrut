@@ -81,7 +81,14 @@ function SectionHead({
   );
 }
 
-export default function LandingBody() {
+export default function LandingBody({
+  tiltedConsole = false,
+}: {
+  /* landing-v2 has no hero stage, so it asks for the tilted two-panel
+     dashboard here instead; the shipped page keeps the browser-chrome
+     plate because its hero already shows the stage. */
+  tiltedConsole?: boolean;
+}) {
   // Build-time: with no annual Dodo product there is nothing to sell, so the
   // card shows one price instead of a toggle that cannot check out.
   const yearlyAvailable = yearlyPlanAvailable();
@@ -125,8 +132,9 @@ export default function LandingBody() {
       </section>
 
       {/* ---------------------------------------------------------- */}
-      {/* The console — the reference's claim/lede row, then the        */}
-      {/* product: the browser-chrome plate at full column width.       */}
+      {/* The console — the reference's claim/lede row, then                 */}
+      {/* the product: the browser-chrome plate, or on landing-v2 the        */}
+      {/* hero's tilted stage. Our words, the reference's arrangement.        */}
       {/* ---------------------------------------------------------- */}
       <section className="pt-24 pl-[var(--gutter-start)] pr-6">
         {/* Left-aligned on the hero's own gutter rather than centred in the
@@ -142,37 +150,72 @@ export default function LandingBody() {
               in one console.
             </h2>
 
-            {/* Flat and full-width on purpose: the dashboard is the proof, and
-                the tilted stage scaled the findings list down until the rows
-                were unreadable. The plate now takes the whole column. */}
-            <div className="mt-12 overflow-hidden rounded-xl border border-[#E0E0E0] bg-white shadow-[0_34px_70px_-34px_rgba(10,10,10,0.28),0_8px_20px_-14px_rgba(10,10,10,0.12)]">
-              <div className="flex items-center gap-2.5 border-b border-[#EDEDED] bg-[#FAFAFA] px-3 py-2 sm:gap-3 sm:px-4 sm:py-3">
-                <span className="flex gap-1.5" aria-hidden="true">
-                  <i className="h-2 w-2 rounded-full bg-[#E0E0E0] sm:h-2.5 sm:w-2.5" />
-                  <i className="h-2 w-2 rounded-full bg-[#E0E0E0] sm:h-2.5 sm:w-2.5" />
-                  <i className="h-2 w-2 rounded-full bg-[#E0E0E0] sm:h-2.5 sm:w-2.5" />
-                </span>
-                <span className="min-w-0 flex-1 truncate rounded-md border border-[#EAEAEA] bg-white px-2.5 py-[3px] font-mono text-[10px] text-[#9A9AA2] sm:flex-none sm:px-3 sm:py-1 sm:text-[11px]">
-                  app.scrut.app/dashboard
-                </span>
+            {tiltedConsole ? (
+              /* The hero's own stage, same classes and same geometry: one
+                 capture on the 4000px perspective, stepped up and right so
+                 the panel clears the headline. flush lines the panel's near
+                 edge up with the copy column; console then hands the
+                 headline its own side of the row and pins the panel to the
+                 viewport, so it overruns the right edge at every width
+                 instead of stopping inside the 1152px column. The top margin
+                 only has to clear the raised panel, which lifts itself 160px
+                 out of the box at this width. */
+              <div className="mt-12 mb-8 md:mt-24 lg:mt-28">
+                <div className="lf-stage-wrap lf-stage-wrap--flush lf-stage-wrap--console">
+                  <div className="lf-stage">
+                    <div className="lf-shot-front">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src="/dashboard-live-1600.webp?v=light10"
+                        srcSet="/dashboard-live-1600.webp?v=light10 1333w, /dashboard-live.webp?v=light10 2132w"
+                        sizes="(max-width: 768px) 100vw, 1200px"
+                        alt="Scrut dashboard with live scan"
+                        loading="lazy"
+                        decoding="async"
+                        fetchPriority="low"
+                      />
+                    </div>
+                    <div className="lf-stage-blur" aria-hidden="true" />
+                    <div className="lf-stage-fade" aria-hidden="true" />
+                  </div>
+                </div>
               </div>
+            ) : (
+              /* mt-20 keeps the plate the same distance from the copy it was
+                 before the Fig. 1 caption row was removed above it. */
+              <div className="mt-20 overflow-hidden rounded-xl border border-[#E0E0E0] bg-white shadow-[0_34px_70px_-34px_rgba(10,10,10,0.28),0_8px_20px_-14px_rgba(10,10,10,0.12)]">
+                <div className="flex items-center gap-2.5 border-b border-[#EDEDED] bg-[#FAFAFA] px-3 py-2 sm:gap-3 sm:px-4 sm:py-3">
+                  <span className="flex gap-1.5" aria-hidden="true">
+                    <i className="h-2 w-2 rounded-full bg-[#E0E0E0] sm:h-2.5 sm:w-2.5" />
+                    <i className="h-2 w-2 rounded-full bg-[#E0E0E0] sm:h-2.5 sm:w-2.5" />
+                    <i className="h-2 w-2 rounded-full bg-[#E0E0E0] sm:h-2.5 sm:w-2.5" />
+                  </span>
+                  <span className="min-w-0 flex-1 truncate rounded-md border border-[#EAEAEA] bg-white px-2.5 py-[3px] font-mono text-[10px] text-[#9A9AA2] sm:flex-none sm:px-3 sm:py-1 sm:text-[11px]">
+                    app.scrut.app/dashboard
+                  </span>
+                </div>
 
-              {/* The full capture at its native 16:10, not cropped and not
-                  faded: every finding row stays visible at every width. */}
-              <div className="relative">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src="/dashboard-live-1600.webp?v=light9"
-                  srcSet="/dashboard-live-1600.webp?v=light9 1600w, /dashboard-live.webp?v=light9 2560w"
-                  sizes="(max-width: 768px) 92vw, 1152px"
-                  alt="The Scrut dashboard: recent scans, their findings and the report for each one"
-                  className="block h-auto w-full"
-                  loading="lazy"
-                  decoding="async"
-                  fetchPriority="low"
-                />
+                {/* The capture is taller than the plate, so it is cropped from
+                    the top — the sidebar and the scan rows are what read. */}
+                <div className="relative">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src="/dashboard-live-1600.webp?v=light10"
+                    srcSet="/dashboard-live-1600.webp?v=light10 1333w, /dashboard-live.webp?v=light10 2132w"
+                    sizes="(max-width: 768px) 100vw, 1200px"
+                    alt="The Scrut dashboard: recent scans, their findings and the report for each one"
+                    className="block aspect-[16/10] w-full object-cover object-top"
+                    loading="lazy"
+                    decoding="async"
+                    fetchPriority="low"
+                  />
+                  <div
+                    className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-b from-transparent to-white sm:h-24"
+                    aria-hidden="true"
+                  />
+                </div>
               </div>
-            </div>
+            )}
           </Reveal>
         </div>
       </section>
