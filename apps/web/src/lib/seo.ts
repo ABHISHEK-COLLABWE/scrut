@@ -164,7 +164,7 @@ export function softwareApplicationNode(): Node {
     screenshot: absoluteUrl("/dashboard-live.webp"),
     featureList: [
       "Secret scanning, static analysis and dependency audit in one pass",
-      "AI red team, blue team and judge over 220+ checks per scan",
+      "36 built-in checks (secrets, SAST and malicious code) plus dependency advisories",
       "Evidence and a copyable fix prompt for every finding",
       "Upload a project archive or scan a deployed URL",
     ],

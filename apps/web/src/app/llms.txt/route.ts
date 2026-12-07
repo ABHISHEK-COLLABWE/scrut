@@ -44,8 +44,8 @@ function build(): string {
 ## What a scan includes
 
 - Deterministic scanners: secret scanning (gitleaks), static analysis (ESLint security rules, Semgrep) and dependency audit (npm audit).
-- An AI red team that probes the running app, a blue team that tries to refute weak findings, and a judge that keeps only what survived.
-- Over 220 checks per scan, ranked by exploitability.
+- An AI red team that proposes attack paths from the code (and from the running app when live DAST is enabled), a blue team that tries to refute weak findings, and a judge that keeps only what survived.
+- 36 built-in checks — 13 secret checks, 11 SAST rules and 12 malicious-code rules — plus dependency advisories, ranked by exploitability. Optional gitleaks, Semgrep and Nuclei packs add their own rule sets when enabled.
 - Every finding carries its evidence and a copyable fix prompt written for the project's stack.
 
 ## Inputs and privacy

@@ -83,7 +83,7 @@ export default async function WaitlistPage() {
 
       <div className="border-y border-[#E5E5E5] bg-[#FAFAFA] px-6">
         <div className="mx-auto flex max-w-6xl flex-col items-center gap-1.5 py-4 text-center text-[12px] text-[#6B7280] sm:flex-row sm:justify-center sm:gap-5">
-          <span>220+ checks per scan</span>
+          <span>36 built-in checks + dependency advisories</span>
           <span aria-hidden="true" className="hidden text-[#D4D4D4] sm:inline">
             ·
           </span>

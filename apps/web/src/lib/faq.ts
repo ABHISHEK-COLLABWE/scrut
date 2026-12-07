@@ -7,7 +7,7 @@
 export const FAQ_ITEMS = [
   {
     q: "What does Scrut actually check?",
-    a: "Every scan runs deterministic scanners — secrets (gitleaks), static analysis (ESLint security rules, Semgrep), and dependency audit (npm audit) — then an AI red team probes the running app while a blue team tries to refute each finding and a judge merges what survived. Over 220 checks in one pass.",
+    a: "Every scan runs the built-in deterministic scanners: 13 secret checks (11 credential patterns plus committed .env and secret-file detection), 11 static-analysis rules for injection, XSS and unsafe filesystem or process use, 12 malicious-code rules, and npm advisories for every lockfile in the archive — 36 fixed checks plus dependency advisories. Optional gitleaks, Semgrep and Nuclei packs add their own rules when enabled. Then an AI red team proposes up to 15 attack paths from the code, a blue team tries to refute them, and a judge keeps only the ones the code supports.",
   },
   {
     q: "Is my code stored anywhere?",
