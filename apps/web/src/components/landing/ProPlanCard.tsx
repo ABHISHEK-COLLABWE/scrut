@@ -4,6 +4,7 @@ import { useState } from "react";
 import UpgradeButton from "./UpgradeButton";
 import {
   PRO_MONTHLY_USD,
+  PRO_SCANS_PER_MONTH,
   PRO_YEARLY_SAVINGS_USD,
   PRO_YEARLY_USD,
   type BillingInterval,
@@ -64,19 +65,19 @@ export default function ProPlanCard({
         )}
       </div>
 
-      <p className="mt-4 flex items-baseline gap-1.5">
+      <div className="mt-4 flex flex-wrap items-baseline gap-x-2 gap-y-1">
         <span className="font-display text-[38px] font-extrabold leading-none tracking-[-0.03em] text-[#0A0A0A]">
           ${yearly ? PRO_YEARLY_USD : PRO_MONTHLY_USD}
         </span>
-        <span className="text-[13px] font-medium text-[#71717A]">
-          / {yearly ? "year" : "month"}
+        <span className="text-[13.5px] font-medium text-[#71717A]">
+          for {PRO_SCANS_PER_MONTH} scans {yearly ? "a month, billed yearly" : "a month"}
         </span>
         {yearly && (
-          <span className="ml-1 self-center rounded-full border border-[#E5E5E5] px-2 py-[3px] text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[#3F3F46]">
+          <span className="self-center rounded-full border border-[#E5E5E5] px-2 py-[3px] text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[#3F3F46]">
             Save ${PRO_YEARLY_SAVINGS_USD}
           </span>
         )}
-      </p>
+      </div>
       <p className="mt-2.5 text-[13.5px] leading-relaxed text-[#6B7280]">
         For teams shipping AI-built code.
       </p>

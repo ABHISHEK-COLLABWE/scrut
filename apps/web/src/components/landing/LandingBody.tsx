@@ -50,13 +50,6 @@ const GUARDRAILS = [
   "no debug endpoints in prod",
 ];
 
-const DEMO_FEATURES = [
-  "A full report on a real scan",
-  "Every finding, its evidence, and the fix prompt",
-  "The interactive risk dashboard",
-  "No account, no card",
-];
-
 const PRO_FEATURES = [
   `${PRO_SCANS_PER_MONTH} repo scans a month`,
   "Live URL scans of a deployed app",
@@ -85,31 +78,6 @@ function SectionHead({
         <p className="mt-4 text-[16px] leading-relaxed text-[#6B7280]">{sub}</p>
       )}
     </Reveal>
-  );
-}
-
-/** A hairline check, so the plan lists read as one system. */
-function Feature({ children }: { children: React.ReactNode }) {
-  return (
-    <li className="flex items-start gap-2.5 text-[13.5px] leading-relaxed text-[#3F3F46]">
-      <svg
-        viewBox="0 0 16 16"
-        width={14}
-        height={14}
-        aria-hidden="true"
-        className="mt-[3px] shrink-0"
-      >
-        <path
-          d="M3.5 8.5l3 3 6-7"
-          fill="none"
-          stroke="#A1A1AA"
-          strokeWidth="1.8"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
-      {children}
-    </li>
   );
 }
 
@@ -367,39 +335,8 @@ export default function LandingBody({
           title="See a real scan free. Pay only to scan your code."
           sub={`The live demo is open to everyone. Scanning your own project is Pro: $${PRO_MONTHLY_USD} a month for ${PRO_SCANS_PER_MONTH} scans — cancel any time.`}
         />
-        <div className="mx-auto mt-12 grid max-w-4xl gap-5 md:grid-cols-2">
-          <Reveal className="h-full">
-            <div className="flex h-full flex-col rounded-2xl border border-[#E5E5E5] bg-white p-7 text-left">
-              <p className="font-display text-[15px] font-bold text-[#0A0A0A]">
-                Live demo
-              </p>
-              <p className="mt-4 flex items-baseline gap-1.5">
-                <span className="font-display text-[38px] font-extrabold leading-none tracking-[-0.03em] text-[#0A0A0A]">
-                  $0
-                </span>
-                <span className="text-[13px] font-medium text-[#71717A]">
-                  forever
-                </span>
-              </p>
-              <p className="mt-2.5 text-[13.5px] leading-relaxed text-[#6B7280]">
-                See exactly what a scan produces.
-              </p>
-              <ul className="mt-6 flex flex-1 flex-col gap-3">
-                {DEMO_FEATURES.map((feature) => (
-                  <Feature key={feature}>{feature}</Feature>
-                ))}
-              </ul>
-              <Link
-                href="/scan/demo"
-                prefetch={false}
-                className="lf-btn lf-btn-outline mt-7 w-full"
-              >
-                Open the live demo
-              </Link>
-            </div>
-          </Reveal>
-
-          <Reveal delay={100} className="h-full">
+        <div className="mx-auto mt-12 max-w-xl">
+          <Reveal>
             <div className="relative h-full rounded-2xl border border-[#0A0A0A] bg-white shadow-[0_24px_60px_-40px_rgba(10,10,10,0.45)]">
               <ProPlanCard
                 yearlyAvailable={yearlyAvailable}
@@ -407,6 +344,17 @@ export default function LandingBody({
               />
             </div>
           </Reveal>
+          <p className="mt-5 text-center text-[13px] text-[#71717A]">
+            Want to see a scan first?{" "}
+            <Link
+              href="/scan/demo"
+              prefetch={false}
+              className="font-medium text-[#0A0A0A] underline underline-offset-4"
+            >
+              Open the live demo
+            </Link>
+            .
+          </p>
         </div>
         <p className="mx-auto mt-6 max-w-4xl text-center text-[12.5px] leading-relaxed text-[#71717A]">
           Payments handled by Dodo Payments — cards and wallets, invoices,
