@@ -155,7 +155,7 @@ export default function ProductPage() {
                 the dev image optimizer caches by URL and would
                 otherwise serve a stale capture. Last: light3. */}
             <Image
-              src="/dashboard-live.png?v=light7"
+              src="/dashboard-live.png?v=light9"
               alt="The Scrut dashboard — a drop-your-project starter, four metric cards, the Threat Anomalies wave, and the findings table"
               width={1280}
               height={1333}

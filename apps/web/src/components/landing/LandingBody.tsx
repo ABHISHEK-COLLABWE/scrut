@@ -198,8 +198,8 @@ export default function LandingBody({
                     <div className="lf-shot-front">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
-                        src="/dashboard-live-1600.webp?v=light8"
-                        srcSet="/dashboard-live-1600.webp?v=light8 1600w, /dashboard-live.webp?v=light7 2560w"
+                        src="/dashboard-live-1600.webp?v=light9"
+                        srcSet="/dashboard-live-1600.webp?v=light9 1600w, /dashboard-live.webp?v=light9 2560w"
                         sizes="(max-width: 768px) 92vw, 720px"
                         alt="Scrut dashboard with live scan"
                         loading="lazy"
@@ -232,8 +232,8 @@ export default function LandingBody({
                 <div className="relative">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
-                    src="/dashboard-live-1600.webp?v=light8"
-                    srcSet="/dashboard-live-1600.webp?v=light8 1600w, /dashboard-live.webp?v=light7 2560w"
+                    src="/dashboard-live-1600.webp?v=light9"
+                    srcSet="/dashboard-live-1600.webp?v=light9 1600w, /dashboard-live.webp?v=light9 2560w"
                     sizes="(max-width: 768px) 92vw, 720px"
                     alt="The Scrut dashboard: recent scans, their findings and the report for each one"
                     className="block aspect-[16/10] w-full object-cover object-top"
