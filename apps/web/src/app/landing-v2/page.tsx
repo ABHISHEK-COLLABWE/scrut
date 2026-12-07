@@ -46,9 +46,7 @@ export default function LandingV2Page() {
       <main className="landing relative isolate bg-white text-[#0A0A0A]">
         <div className="lf-vert-lines" aria-hidden="true" />
         <LandingHero />
-        {/* The console section carries the tilted stage here, because this
-            page's hero is cinematic instead of a product console. */}
-        <LandingBody tiltedConsole />
+        <LandingBody />
       </main>
     </>
   );

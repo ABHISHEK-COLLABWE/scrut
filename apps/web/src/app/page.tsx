@@ -65,9 +65,7 @@ export default function Landing() {
         <JsonLd data={HOME_GRAPH} />
         <div className="lf-vert-lines" aria-hidden="true" />
         <LandingHero />
-        {/* The console section carries the tilted stage because the hero is
-            cinematic rather than a product console. */}
-        <LandingBody tiltedConsole />
+        <LandingBody />
       </main>
     </>
   );
