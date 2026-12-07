@@ -15,7 +15,7 @@ export const FAQ_ITEMS = [
   },
   {
     q: "How is this different from a linter or GitHub Advanced Security?",
-    a: "Linters pattern-match source; Scrut attacks the app. The red team stages real exploits against your running routes, the blue team kills false positives, and the judge keeps only findings with a working exploit path — so what you get is evidence, not noise.",
+    a: "Linters pattern-match source; Scrut works out exploit paths from your code, and probes the live URL when you give it one. The red team proposes how an attacker would chain the issues, the blue team kills false positives, and the judge keeps only findings with a working exploit path — so what you get is evidence, not noise.",
   },
   {
     q: "Can I try it before paying?",
