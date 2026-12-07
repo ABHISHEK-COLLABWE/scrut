@@ -26,9 +26,10 @@ whole pipeline can also be run yourself. A scan belongs to the signed-in Clerk
 account that started it, and every read re-checks ownership, so a scan id cannot
 be used to enumerate someone else's report.
 
-> **Founding beta.** Pro is free for the whole beta. Leave an email on the
-> [waitlist](https://securoapp.vercel.app/waitlist) and you get the real next
-> place in line, not a made-up number.
+> **Founding beta.** Pro is paid from day one: $25/month for 10 repo scans.
+> Leave an email on the [waitlist](https://securoapp.vercel.app/waitlist) to
+> lock the early price — and you get the real next place in line, not a
+> made-up number.
 
 ## Screenshots
 
