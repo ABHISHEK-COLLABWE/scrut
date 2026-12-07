@@ -1,0 +1,57 @@
+# Scrut on every pull request.
+#
+# Copy this to .github/workflows/scrut.yml in your repository, then add a
+# repository secret named SCRUT_TOKEN with a token minted at
+# https://securoapp.vercel.app/dashboard/continuous
+#
+# The check fails on a failed run, or on any critical or high finding. Adjust
+# the threshold at the bottom if you want warnings instead.
+name: Scrut
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pack the repository
+        # Zip only the source. node_modules, build output and media are
+        # skipped by the pipeline anyway, but not sending them keeps the
+        # upload small.
+        run: zip -qr ../project.zip . -x '.git/*' 'node_modules/*' 'dist/*' '.next/*'
+
+      - name: Start the scan
+        id: start
+        env:
+          SCRUT_TOKEN: ${{ secrets.SCRUT_TOKEN }}
+        run: |
+          curl -sS -X POST "https://securoapp.vercel.app/api/ci/scan" \
+            -H "Authorization: Bearer $SCRUT_TOKEN" \
+            -F "file=@../project.zip" > start.json
+          cat start.json
+          test "$(jq -r .ok start.json)" = "true"
+          echo "id=$(jq -r .scanId start.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Wait for the verdict
+        env:
+          SCRUT_TOKEN: ${{ secrets.SCRUT_TOKEN }}
+        run: |
+          id="${{ steps.start.outputs.id }}"
+          for i in $(seq 1 60); do
+            curl -sS "https://securoapp.vercel.app/api/ci/scan/$id" \
+              -H "Authorization: Bearer $SCRUT_TOKEN" > report.json
+            if [ "$(jq -r .done report.json)" = "true" ]; then break; fi
+            sleep 10
+          done
+
+          echo "Risk score: $(jq -r .riskScore report.json)"
+          echo "Critical: $(jq -r '.counts.critical' report.json) · High: $(jq -r '.counts.high' report.json)"
+          jq -r '.findings[] | "- [\(.severity)] \(.title) (\(.path):\(.lines))"' report.json
+
+          # A failed run is not a pass, and critical/high findings fail the check.
+          test "$(jq -r .failed report.json)" = "false"
+          test "$(jq -r '.counts.critical + .counts.high' report.json)" -eq 0

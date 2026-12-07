@@ -6,19 +6,21 @@ import {
   getOwnerId,
   ensureUser,
   refreshUserProfile,
-  hasUnlimitedScans,
+  hasProPlan,
 } from "@/lib/auth";
 import { scanListTag, countCompletedScans } from "@/lib/scans";
 import {
-  FREE_SCANS_PER_DAY,
   PAYWALL_ENABLED,
-  freeLimitBody,
-  startOfUtcDay,
+  monthlyLimitBody,
+  startOfUtcMonth,
+  upgradeRequiredBody,
 } from "@/lib/trials";
+import { PRO_SCANS_PER_MONTH } from "@/lib/pricing";
 import { clientIp, rateLimit, tooMany } from "@/lib/rate-limit";
 import { queueBusyResponse, queueIsFull } from "@/lib/queue";
 import { arcjetGuard, arcjetUserGuard } from "@/lib/arcjet";
 import { CHUNK_SIZE_BYTES, configuredUploadMb } from "@/lib/upload-limit";
+import { trackFunnel } from "@/lib/funnel";
 
 export const runtime = "nodejs";
 // Upload/finalize only. The scan itself runs on the standalone worker, so a
@@ -131,15 +133,18 @@ async function init(req: Request) {
   }
   if (await queueIsFull()) return queueBusyResponse();
 
-  // One completed scan per UTC day for free accounts — the same gate the
-  // single-archive path enforces, paid at the moment the row is created: an
-  // upload that never completes burned its slot, like any abandoned start.
-  const dayStart = startOfUtcDay();
-  const usedToday = await countCompletedScans(ownerId, dayStart);
-  const unlimited = PAYWALL_ENABLED ? await hasUnlimitedScans() : true;
-  const trialsLeft = Math.max(0, FREE_SCANS_PER_DAY - usedToday);
-  if (PAYWALL_ENABLED && !unlimited && trialsLeft <= 0) {
-    return NextResponse.json(freeLimitBody(), { status: 402 });
+  // Same gate as the single-archive path: no free scans, and Pro is capped at
+  // a fixed number of completed repo scans per UTC month. Paid at the moment
+  // the row is created — an upload that never completes still burned its slot,
+  // like any abandoned start.
+  const monthStart = startOfUtcMonth();
+  const isPro = PAYWALL_ENABLED ? await hasProPlan() : true;
+  if (PAYWALL_ENABLED && !isPro) {
+    return NextResponse.json(upgradeRequiredBody(), { status: 402 });
+  }
+  const usedThisMonth = await countCompletedScans(ownerId, monthStart);
+  if (PAYWALL_ENABLED && isPro && usedThisMonth >= PRO_SCANS_PER_MONTH) {
+    return NextResponse.json(monthlyLimitBody(), { status: 402 });
   }
 
   let declared: { name?: unknown; size?: unknown };
@@ -192,17 +197,18 @@ async function init(req: Request) {
     archiveBytes: 0,
   };
   const created = await data.scans.createGated(fresh, {
-    since: dayStart,
-    dailyLimit: PAYWALL_ENABLED && !unlimited ? FREE_SCANS_PER_DAY : Number.MAX_SAFE_INTEGER,
+    since: monthStart,
+    windowLimit: PRO_SCANS_PER_MONTH,
     activeLimit: 1,
   });
   if (!created.ok) {
     if (created.reason === "active") {
       return tooMany(60, "A scan is already running for this account. Wait for it to finish.");
     }
-    return NextResponse.json(freeLimitBody(), { status: 402 });
+    return NextResponse.json(monthlyLimitBody(), { status: 402 });
   }
   const scan = created.scan;
+  trackFunnel("scan_started", { ownerId, props: { kind: "zip_chunked" } });
 
   revalidateTag(scanListTag(ownerId));
   return NextResponse.json({
@@ -214,7 +220,7 @@ async function init(req: Request) {
     // network a second time. The kill switch keeps the old multipart route
     // usable if a deployment's storage CORS policy blocks the PUT.
     directUpload: process.env.CHUNK_DIRECT_UPLOAD !== "0",
-    trialsLeft,
+    scansLeft: Math.max(0, PRO_SCANS_PER_MONTH - usedThisMonth - 1),
   });
 }
 
@@ -467,9 +473,8 @@ async function finalize(req: Request) {
     return badRequest("Pieces of the upload are missing — start the scan again.");
   }
 
-  const dayStart = startOfUtcDay();
-  const usedToday = await countCompletedScans(ownerId, dayStart);
-  const trialsLeft = Math.max(0, FREE_SCANS_PER_DAY - usedToday);
+  const monthStart = startOfUtcMonth();
+  const usedThisMonth = await countCompletedScans(ownerId, monthStart);
 
   revalidateTag(scanListTag(ownerId));
   dispatchInlineScan(scanId, () => revalidateTag(scanListTag(ownerId)));
@@ -479,6 +484,6 @@ async function finalize(req: Request) {
     scanId,
     sourceName: scan.sourceName,
     sourceKind: "zip",
-    trialsLeft,
+    scansLeft: Math.max(0, PRO_SCANS_PER_MONTH - usedThisMonth - 1),
   });
 }

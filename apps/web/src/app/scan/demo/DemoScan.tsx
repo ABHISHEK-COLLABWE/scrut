@@ -144,8 +144,8 @@ export default function DemoScan() {
               </p>
             </div>
             <div className="flex gap-2">
-              <Link href="/dashboard" className="btn btn-primary">
-                Scan your project
+              <Link href="/#pricing" className="btn btn-primary">
+                Get Pro — scan your project
               </Link>
             </div>
           </section>

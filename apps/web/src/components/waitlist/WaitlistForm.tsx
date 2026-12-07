@@ -163,7 +163,7 @@ export default function WaitlistForm({
       />
 
       <p className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[10.5px] uppercase tracking-[0.14em] text-[#A1A1AA]">
-        <span>Pro free for the beta</span>
+        <span>Founding price locked</span>
         <span aria-hidden="true">·</span>
         <span>No card</span>
         <span aria-hidden="true">·</span>

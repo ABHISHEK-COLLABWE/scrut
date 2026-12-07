@@ -47,13 +47,13 @@ export default function BetaPass({
               Pro access
             </p>
             <p className="mt-2 font-display text-[30px] font-extrabold leading-[1.02] tracking-[-0.035em] sm:text-[36px]">
-              Free for the whole beta.
+              Founding price, locked.
             </p>
 
             <ul className="mt-6 space-y-2.5 text-[13.5px] text-white/70">
               {[
+                "10 repo scans a month",
                 "Live URL attacks",
-                "Unlimited scans",
                 "Every finding, with a fix",
               ].map((item) => (
                 <li key={item} className="flex items-center gap-2.5">

@@ -29,7 +29,7 @@ export default function DashboardPreviewPage() {
       scans={previewScans(nowMs)}
       viewer={PREVIEW_VIEWER}
       nowMs={nowMs}
-      scansToday={0}
+      showAllowance={false}
       liveUrlScans
     />
   );

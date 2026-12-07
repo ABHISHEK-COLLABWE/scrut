@@ -22,7 +22,7 @@ const COLUMNS: { title: string; links: FooterLink[] }[] = [
     links: [
       { label: "Live demo", href: "/scan/demo" },
       { label: "Dashboard", href: "/dashboard" },
-      { label: "Start a free scan", href: "/dashboard" },
+      { label: "See the live demo", href: "/scan/demo" },
     ],
   },
 ];
@@ -71,7 +71,7 @@ export default function SiteFooter({ minimal = false }: { minimal?: boolean }) {
               deterministic scanners and an AI red team, with evidence and a fix
               for every finding.
             </p>
-            <Link href="/dashboard" prefetch={false} className="scrut-footer-cta">
+            <Link href="/#pricing" prefetch={false} className="scrut-footer-cta">
               <span className="scrut-footer-roll">
                 <span className="scrut-footer-roll-text">
                   Run your first scan

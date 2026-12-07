@@ -107,15 +107,14 @@ describe("hover-prefetch wiring", () => {
     // The landing renders the hero component; the CTAs themselves live in
     // the hero since the merge.
     expect(landing).toContain(`import LandingHero from "@/components/landing/LandingHero"`);
-    // The filled CTA lands on the dynamic dashboard render; the secondary
-    // CTA opens a full demo report. Both are read-only, so both are safe to
-    // speculate.
+    // There is no free scan: the filled CTA lands on the pricing card, which is
+    // a static in-page anchor, and the secondary CTA opens the free demo
+    // report. Both are read-only, so both are safe to speculate.
     expect(hero).toContain(`import HoverPrefetchLink from "@/components/HoverPrefetchLink"`);
-    // /dashboard is auth-gated: an in-viewport prefetch only buys a redirect
-    // to Clerk for signed-out visitors. The hero opts out of Next's viewport
-    // prefetch and keeps HoverPrefetchLink's hover-intent speculation.
+    // The hero opts out of Next's viewport prefetch and keeps
+    // HoverPrefetchLink's hover-intent speculation.
     expect(hero).toContain(
-      `<HoverPrefetchLink href="/dashboard" prefetch={false} className="primary-cta">`,
+      `<HoverPrefetchLink href="/#pricing" prefetch={false} className="primary-cta">`,
     );
     expect(hero).toContain(`<HoverPrefetchLink href="/scan/demo" className="secondary-cta">`);
   });

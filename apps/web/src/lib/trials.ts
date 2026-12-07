@@ -1,61 +1,90 @@
 /**
- * Free-plan allowance: one completed scan per calendar day (UTC). The counter
- * is a day window, not a lifetime total, so yesterday's scans never count
- * against today and nothing has to be reset by a cron.
+ * Scan entitlement.
+ *
+ * There is no free scan tier. The live demo is the free showcase; scanning a
+ * real project requires Pro. Pro covers a fixed number of completed repo scans
+ * per calendar month (UTC), so the AI panel's cost is bounded per subscriber.
+ *
+ * The month is a window, not a lifetime total: a new month starts a fresh
+ * allowance with no cron to reset anything.
  */
-export const FREE_SCANS_PER_DAY = Number(process.env.FREE_SCANS_PER_DAY ?? 1);
+import { PRO_SCANS_PER_MONTH } from "./pricing";
+
+/** Free accounts get no scans; the demo is the only free path. */
+export const FREE_SCANS = 0;
 
 /**
- * Kill switch for the free-scan paywall.
+ * Kill switch for the scan paywall.
  *
- * On by default now that the paid plans are live. Set `PAYWALL_ENABLED=false`
- * in the environment to open the scanning flow while testing; the gate, the
- * 402 and the sidebar allowance all hang off this one flag.
+ * On by default: the paid plans are live. Set `PAYWALL_ENABLED=false` in the
+ * environment to open the scanning flow while testing; the gate, the 402 and
+ * the sidebar allowance all hang off this one flag.
  */
 export const PAYWALL_ENABLED =
   (process.env.PAYWALL_ENABLED ?? "true").trim().toLowerCase() !== "false";
 
-/** The instant the daily allowance refills: 00:00 UTC on `now`'s date. */
-export function startOfUtcDay(now: Date | number = new Date()): Date {
+/** The instant the monthly allowance refills: 00:00 UTC on the 1st. */
+export function startOfUtcMonth(now: Date | number = new Date()): Date {
   const d = new Date(now);
-  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1));
 }
 
-/** Every UTC day is exactly 24h — no DST to compensate for. */
-export function nextUtcDayStart(now: Date | number = new Date()): Date {
-  return new Date(startOfUtcDay(now).getTime() + 24 * 60 * 60 * 1000);
+/** First instant of the next UTC month. */
+export function nextUtcMonthStart(now: Date | number = new Date()): Date {
+  const d = startOfUtcMonth(now);
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1));
 }
 
-/**
- * The 402 payload every intake path answers with once the day is spent —
- * the early check and the atomic admission gate refuse with the same words.
- */
-export function freeLimitBody(): {
-  error: "free_limit_reached";
+/** 402 body for a signed-in account with no paid entitlement. */
+export function upgradeRequiredBody(): {
+  error: "upgrade_required";
+  message: string;
+  upgradeUrl: string;
+} {
+  return {
+    error: "upgrade_required",
+    message: `Scanning a project is a Pro feature. Upgrade for ${PRO_SCANS_PER_MONTH} repo scans a month. The live demo is free.`,
+    upgradeUrl: "/#pricing",
+  };
+}
+
+/** 402 body for a Pro account that has spent this month's scans. */
+export function monthlyLimitBody(): {
+  error: "monthly_limit_reached";
   message: string;
   resetsAt: string;
 } {
   return {
-    error: "free_limit_reached",
-    message:
-      FREE_SCANS_PER_DAY === 1
-        ? "Free accounts get 1 scan a day. Your next scan unlocks at midnight UTC."
-        : `Free accounts get ${FREE_SCANS_PER_DAY} scans a day. Your next scan unlocks at midnight UTC.`,
-    resetsAt: nextUtcDayStart().toISOString(),
+    error: "monthly_limit_reached",
+    message: `Pro includes ${PRO_SCANS_PER_MONTH} repo scans a month. Your allowance resets on the 1st (UTC).`,
+    resetsAt: nextUtcMonthStart().toISOString(),
   };
 }
 
-export function trialsLeftInfo(usedToday: number): {
+/**
+ * The dashboard's view of the allowance. `used` counts completed scans since
+ * the start of the UTC month; a free account's limit is zero.
+ */
+export function scanAllowanceInfo(
+  usedThisMonth: number,
+  isPro: boolean
+): {
   left: number;
   limit: number;
+  used: number;
   exhausted: boolean;
+  isPro: boolean;
   paywallEnabled: boolean;
 } {
-  const left = Math.max(0, FREE_SCANS_PER_DAY - usedToday);
+  const used = Math.max(0, Math.floor(usedThisMonth));
+  const limit = isPro ? PRO_SCANS_PER_MONTH : FREE_SCANS;
+  const left = Math.max(0, limit - used);
   return {
     left,
-    limit: FREE_SCANS_PER_DAY,
+    limit,
+    used,
     exhausted: left <= 0,
+    isPro,
     paywallEnabled: PAYWALL_ENABLED,
   };
 }

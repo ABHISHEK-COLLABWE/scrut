@@ -1,6 +1,11 @@
 import { LEGAL_PROFILE as P } from "../profile";
 import type { LegalBody, LegalSlug } from "../types";
 import { advertisedUploadMb } from "@/lib/upload-limit";
+import {
+  PRO_MONTHLY_USD,
+  PRO_SCANS_PER_MONTH,
+  PRO_YEARLY_USD,
+} from "@/lib/pricing";
 
 /** Documents 7–13: money, retention, AI, security and the practical policies. */
 export const HIGH_DOCS: Record<
@@ -25,7 +30,7 @@ export const HIGH_DOCS: Record<
         heading: "Cancelling",
         bullets: [
           "Open the dashboard and use Manage billing to open Dodo's customer portal, then cancel the subscription there.",
-          "Cancellation stops future renewals. You keep Pro until the end of the period you have already paid for; after that date the account returns to the free plan automatically.",
+          "Cancellation stops future renewals. You keep Pro until the end of the period you have already paid for; after that date scanning stops and the live demo remains open.",
           "You can re-subscribe at any time; a new subscription starts a new billing period.",
           "Deleting your account does not automatically cancel a subscription. Cancel first, then close the account.",
         ],
@@ -49,7 +54,7 @@ export const HIGH_DOCS: Record<
       {
         heading: "Failed payments",
         paragraphs: [
-          "If a renewal payment fails, Dodo may retry it. Your subscription may enter a past-due state with a short grace period, during which Pro features generally remain available while the retry is in progress. If payment continues to fail, the subscription is cancelled and the account returns to the free plan. Update your card in the billing portal to avoid interruption.",
+          "If a renewal payment fails, Dodo may retry it. Your subscription may enter a past-due state with a short grace period, during which Pro features generally remain available while the retry is in progress. If payment continues to fail, the subscription is cancelled and scanning stops until a payment succeeds. Update your card in the billing portal to avoid interruption.",
         ],
       },
       {
@@ -72,18 +77,13 @@ export const HIGH_DOCS: Record<
           head: ["Plan", "Price", "Includes"],
           rows: [
             [
-              "Free",
-              "USD 0",
-              "One completed scan per UTC day, full report for that scan, findings history and fix prompts.",
-            ],
-            [
               "Pro — monthly",
-              "USD 5 per month",
-              "No daily scan cap, live URL scans, and the same full report and history.",
+              `USD ${PRO_MONTHLY_USD} per month`,
+              `${PRO_SCANS_PER_MONTH} repo scans per UTC calendar month, live URL scans, the full report and history.`,
             ],
             [
               "Pro — annual",
-              "USD 55 per year",
+              `USD ${PRO_YEARLY_USD} per year`,
               "Same as Pro monthly, billed once a year.",
             ],
           ],
@@ -92,7 +92,7 @@ export const HIGH_DOCS: Record<
       {
         heading: "Fair use",
         paragraphs: [
-          "Plans are for a single person or organisation. Automated or bulk use, resale, and attempts to avoid the daily allowance are not permitted. We may apply rate limits to keep the service available to everyone; those limits apply to all plans and are described in the Service Availability & Support Policy.",
+          "Plans are for a single person or organisation. Automated or bulk use, resale, and attempts to avoid the monthly allowance are not permitted. We may apply rate limits to keep the service available to everyone; those limits apply to all plans and are described in the Service Availability & Support Policy.",
         ],
       },
       {
@@ -119,7 +119,7 @@ export const HIGH_DOCS: Record<
       {
         heading: "Payment failure and expiry",
         paragraphs: [
-          "See the Refund & Cancellation Policy for failed payments. If a subscription lapses, Pro features stop and the account moves to the free allowance. Stored reports are not deleted because of a lapse; they follow the Data Retention & Deletion Policy.",
+          "See the Refund & Cancellation Policy for failed payments. If a subscription lapses, Pro features stop and scanning is locked until a payment succeeds. Stored reports are not deleted because of a lapse; they follow the Data Retention & Deletion Policy.",
         ],
       },
       {
@@ -397,7 +397,7 @@ export const HIGH_DOCS: Record<
           "Scans are subject to per-account and per-IP rate limits to prevent abuse.",
           "AI stages have timeouts and may fall back or fail if a model provider is unavailable.",
           "Live URL scans are available on Pro and limited to public HTTP(S) targets.",
-          "The free plan allows one completed scan per UTC day.",
+          "There is no free scan tier. The live demo is open to everyone; Pro includes a fixed number of repo scans per UTC calendar month.",
         ],
       },
       {

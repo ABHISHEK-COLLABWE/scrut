@@ -26,6 +26,7 @@ import { deleteArchive, getArchive } from "../archive-store.js";
 import { runPresenceAudit } from "../presence-node.js";
 import { probePublicTarget, validateTargetUrl } from "../url-target.js";
 import { purgeSupersededRuns } from "../scans.js";
+import { trackFunnel } from "../funnel.js";
 import type { PresenceRecommendation } from "../presence.js";
 import { extractZip, preflightZipFile, UnsafeArchiveError } from "./extract.js";
 import { configuredUploadMb } from "../upload-limit.js";
@@ -706,6 +707,10 @@ export async function processScanJob(
         presence,
       },
       finishedAt: new Date(),
+    });
+    trackFunnel("scan_completed", {
+      ownerId: scan.ownerId,
+      props: { kind: scan.sourceKind, findings: finalFindings.length },
     });
 
     emit("JUDGE", "success", `Verdict ready — risk score ${score}/100, ${finalFindings.length} finding(s)`);

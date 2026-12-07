@@ -28,7 +28,7 @@ function renewalLine(billing: BillingSummary): string {
   if (billing.cancelled) {
     return date ? `Pro until ${date}, then back to Free.` : "Cancellation scheduled.";
   }
-  return date ? `Renews ${date}.` : "Unlimited scans and live URL scans.";
+  return date ? `Renews ${date}.` : "10 repo scans and live URL scans.";
 }
 
 /** Clerk accounts can carry no image; the fallback is a letter, not a blank. */
@@ -57,9 +57,18 @@ export function DashboardSidebar(props: {
     email: string | null;
     imageUrl: string | null;
   } | null;
-  paywallExhausted: boolean;
-  /** Free scans per calendar day, from the server's allowance config. */
-  freePerDay: number;
+  /**
+   * The scan allowance for the rail's plan notice. Null on the fixture
+   * preview, which has no account and no plan to describe.
+   */
+  allowance: {
+    left: number;
+    limit: number;
+    used: number;
+    exhausted: boolean;
+    isPro: boolean;
+    paywallEnabled: boolean;
+  } | null;
   /** The account's Dodo subscription state; null on the fixture preview. */
   billing: BillingSummary | null;
   /** Off on the fixture preview: its scans are not real rows to delete. */
@@ -97,6 +106,11 @@ export function DashboardSidebar(props: {
         <Link href="#findings" className={item}>
           <Icon name="clock" size={14} /> Scan History
         </Link>
+        {props.allowance?.isPro && (
+          <Link href="/dashboard/continuous" className={item}>
+            <Icon name="shield-check" size={14} /> Continuous scanning
+          </Link>
+        )}
 
         {/* Applications: the visitor's own imports, newest first. The group
             header is the toggle — collapsed shows the newest handful, and one
@@ -126,16 +140,16 @@ export function DashboardSidebar(props: {
         </div>
       )}
 
-      {/* The daily allowance, when the free window is spent. Upgrade lands on
-          the landing's pricing section rather than a waitlist that no longer
-          exists. A Pro account never sees it: Pro has no daily cap. */}
-      {!props.billing?.isPro && props.paywallExhausted && (
+      {/* The plan notice. There is no free scan tier: an unpaid account is
+          told scanning is a Pro feature and pointed at the demo, while a Pro
+          account only sees the card once this month's scans are used. Upgrade
+          lands on the landing's pricing section. */}
+      {props.allowance && props.allowance.paywallEnabled && !props.allowance.isPro && (
         <div className="mx-3 mb-3 rounded-xl border border-[#E3E3DE] bg-white p-3">
-          <p className="text-[12px] font-medium">Today&apos;s free scan is used</p>
+          <p className="text-[12px] font-medium">Scanning is a Pro feature</p>
           <p className="mt-1 text-[11.5px] leading-relaxed text-[#6B6B66]">
-            Free accounts get {props.freePerDay} scan
-            {props.freePerDay === 1 ? "" : "s"} a day. The allowance resets at
-            midnight UTC.
+            Pro includes {props.allowance.limit} repo scans a month. The live
+            demo is free.
           </p>
           <Link
             href="/#pricing"
@@ -144,6 +158,15 @@ export function DashboardSidebar(props: {
           >
             Upgrade to Pro
           </Link>
+        </div>
+      )}
+      {props.allowance && props.allowance.paywallEnabled && props.allowance.isPro && props.allowance.exhausted && (
+        <div className="mx-3 mb-3 rounded-xl border border-[#E3E3DE] bg-white p-3">
+          <p className="text-[12px] font-medium">This month&apos;s scans are used</p>
+          <p className="mt-1 text-[11.5px] leading-relaxed text-[#6B6B66]">
+            Pro includes {props.allowance.limit} repo scans a month. The
+            allowance resets on the 1st (UTC).
+          </p>
         </div>
       )}
 

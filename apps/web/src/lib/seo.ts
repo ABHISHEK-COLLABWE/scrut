@@ -3,6 +3,7 @@ import { LEGAL_PROFILE } from "@/lib/legal/profile";
 import { yearlyPlanAvailable } from "@/lib/billing";
 import {
   PRO_MONTHLY_USD,
+  PRO_SCANS_PER_MONTH,
   PRO_YEARLY_SAVINGS_USD,
   PRO_YEARLY_USD,
 } from "@/lib/pricing";
@@ -159,7 +160,7 @@ export function softwareApplicationNode(): Node {
     applicationSubCategory: "Web application security scanner",
     operatingSystem: "Web",
     inLanguage: "en",
-    isAccessibleForFree: true,
+    isAccessibleForFree: false,
     screenshot: absoluteUrl("/dashboard-live.webp"),
     featureList: [
       "Secret scanning, static analysis and dependency audit in one pass",
@@ -170,19 +171,10 @@ export function softwareApplicationNode(): Node {
     offers: [
       {
         "@type": "Offer",
-        name: "Free",
-        price: 0,
-        priceCurrency: "USD",
-        description:
-          "One full scan per day with the complete report and fix prompts.",
-      },
-      {
-        "@type": "Offer",
         name: "Pro — monthly",
         price: PRO_MONTHLY_USD,
         priceCurrency: "USD",
-        description:
-          "Unlimited scans and live URL scans, billed monthly. Cancel any time.",
+        description: `${PRO_SCANS_PER_MONTH} repo scans a month plus live URL scans, billed monthly. Cancel any time.`,
         priceSpecification: {
           "@type": "UnitPriceSpecification",
           price: PRO_MONTHLY_USD,
@@ -200,7 +192,7 @@ export function softwareApplicationNode(): Node {
               name: "Pro — annual",
               price: PRO_YEARLY_USD,
               priceCurrency: "USD",
-              description: `Unlimited scans and live URL scans, billed yearly. Saves $${PRO_YEARLY_SAVINGS_USD} against monthly. Cancel any time.`,
+              description: `${PRO_SCANS_PER_MONTH} repo scans a month plus live URL scans, billed yearly. Saves $${PRO_YEARLY_SAVINGS_USD} against monthly. Cancel any time.`,
               priceSpecification: {
                 "@type": "UnitPriceSpecification" as const,
                 price: PRO_YEARLY_USD,

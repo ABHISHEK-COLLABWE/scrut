@@ -5,22 +5,24 @@ import { createScan, countCompletedScans, scanListTag } from "@/lib/scans";
 import { ArchiveStoreError } from "@/lib/archive-store";
 import { dispatchInlineScan } from "@/lib/scan-dispatch";
 import {
-  FREE_SCANS_PER_DAY,
   PAYWALL_ENABLED,
-  freeLimitBody,
-  startOfUtcDay,
+  monthlyLimitBody,
+  startOfUtcMonth,
+  upgradeRequiredBody,
 } from "@/lib/trials";
+import { PRO_SCANS_PER_MONTH } from "@/lib/pricing";
 import {
   getOwnerId,
   ensureUser,
   refreshUserProfile,
-  hasUnlimitedScans,
+  hasProPlan,
   hasLiveUrlScans,
 } from "@/lib/auth";
 import { buildZip, shouldSkipPath, safeEntryPath, topFolderName, ZipError } from "@/lib/zip";
 import { preflightZip, UnsafeArchiveError } from "@/lib/pipeline/extract";
 import { clientIp, rateLimit, tooMany } from "@/lib/rate-limit";
 import { queueBusyResponse, queueIsFull } from "@/lib/queue";
+import { trackFunnel } from "@/lib/funnel";
 import {
   arcjetContentGuard,
   arcjetGuard,
@@ -133,24 +135,26 @@ export async function POST(req: Request) {
   // Refuse before reading a body when the worker is already behind.
   if (await queueIsFull()) return queueBusyResponse();
 
-  // Free accounts get one completed scan per UTC day; a Pro subscription
-  // (Dodo, mirrored onto the User row by the webhook) skips the window
-  // entirely. Enforced server-side: a client-side check is decoration, and a
-  // loop of POSTs would bypass it. While PAYWALL_ENABLED is false this gate is
-  // skipped — the cap is a flag away, not a rewrite away.
-  const dayStart = startOfUtcDay();
-  const usedToday = await countCompletedScans(ownerId, dayStart);
-  const unlimited = PAYWALL_ENABLED ? await hasUnlimitedScans() : true;
-  const trialsLeft = Math.max(0, FREE_SCANS_PER_DAY - usedToday);
-  if (PAYWALL_ENABLED && !unlimited && trialsLeft <= 0) {
-    return NextResponse.json(freeLimitBody(), { status: 402 });
+  // There is no free scan tier: a signed-in account without Pro is refused
+  // before any upload bytes are read, and the live demo stays the free
+  // showcase. Pro gets a fixed number of completed repo scans per UTC month.
+  // Enforced server-side: a client-side check is decoration, and a loop of
+  // POSTs would bypass it. While PAYWALL_ENABLED is false this gate is skipped.
+  const monthStart = startOfUtcMonth();
+  const isPro = PAYWALL_ENABLED ? await hasProPlan() : true;
+  if (PAYWALL_ENABLED && !isPro) {
+    return NextResponse.json(upgradeRequiredBody(), { status: 402 });
+  }
+  const usedThisMonth = await countCompletedScans(ownerId, monthStart);
+  if (PAYWALL_ENABLED && isPro && usedThisMonth >= PRO_SCANS_PER_MONTH) {
+    return NextResponse.json(monthlyLimitBody(), { status: 402 });
   }
   // The check above is the cheap exit — it refuses before any upload bytes are
   // read. Admission itself is decided inside the insert: this gate rides the
   // create mutation, so parallel requests cannot all pass a separate count.
   const gate =
-    PAYWALL_ENABLED && !unlimited
-      ? { since: dayStart, dailyLimit: FREE_SCANS_PER_DAY }
+    PAYWALL_ENABLED && isPro
+      ? { since: monthStart, windowLimit: PRO_SCANS_PER_MONTH }
       : null;
 
   let form: FormData;
@@ -226,9 +230,10 @@ export async function POST(req: Request) {
       if (created.reason === "active_limit") {
         return tooMany(60, "A scan is already running for this account. Wait for it to finish.");
       }
-      return NextResponse.json(freeLimitBody(), { status: 402 });
+      return NextResponse.json(monthlyLimitBody(), { status: 402 });
     }
     const scan = created.scan;
+    trackFunnel("scan_started", { ownerId, props: { kind: "url" } });
     // Local development may run the claimed job inline; production leaves it
     // for the worker. The profile refresh is cosmetic and never gates a scan.
     dispatchInlineScan(scan.id, () => revalidateTag(scanListTag(ownerId)));
@@ -238,7 +243,7 @@ export async function POST(req: Request) {
       scanId: scan.id,
       sourceName,
       sourceKind: "url",
-      trialsLeft: Math.max(0, trialsLeft - 1),
+      scansLeft: Math.max(0, PRO_SCANS_PER_MONTH - usedThisMonth - 1),
     });
   }
 
@@ -347,9 +352,10 @@ export async function POST(req: Request) {
     if (created.reason === "active_limit") {
       return tooMany(60, "A scan is already running for this account. Wait for it to finish.");
     }
-    return NextResponse.json(freeLimitBody(), { status: 402 });
+    return NextResponse.json(monthlyLimitBody(), { status: 402 });
   }
   const scan = created.scan;
+  trackFunnel("scan_started", { ownerId, props: { kind: sourceKind } });
   // The scan row and its queue row were committed by createScan. This returns
   // immediately; the worker claims the job and reads the archive back from
   // storage. That extra read is the price of not pinning a user scan to a
@@ -362,6 +368,6 @@ export async function POST(req: Request) {
     scanId: scan.id,
     sourceName,
     sourceKind,
-    trialsLeft: Math.max(0, trialsLeft - 1),
+    scansLeft: Math.max(0, PRO_SCANS_PER_MONTH - usedThisMonth - 1),
   });
 }

@@ -222,11 +222,11 @@ export interface CreateScanInput {
   sourceKind: "zip" | "folder" | "url";
   archive: Uint8Array;
   /**
-   * The free-plan gate, applied inside the same mutation as the insert. Null
-   * when the caller already knows the account is unlimited — Pro, or while the
-   * paywall is switched off.
+   * The admission gate, applied inside the same mutation as the insert. Null
+   * when the caller already knows the account is unlimited — while the paywall
+   * is switched off.
    */
-  gate: { since: Date; dailyLimit: number } | null;
+  gate: { since: Date; windowLimit: number } | null;
 }
 
 export type CreateScanResult =
@@ -261,7 +261,7 @@ export async function createScan(input: CreateScanInput): Promise<CreateScanResu
 
   let scan: ScanRow;
   try {
-    // Every create goes through the gated mutation: the free-plan window and
+    // Every create goes through the gated mutation: the allowance window and
     // the one-active-scan rule are both admission checks, so paid users are
     // not exempt from the backpressure that protects the worker.
     const gated = await data.scans.createGated(
@@ -276,7 +276,7 @@ export async function createScan(input: CreateScanInput): Promise<CreateScanResu
       },
       input.gate
         ? { ...input.gate, activeLimit: 1 }
-        : { since: new Date(0), dailyLimit: Number.MAX_SAFE_INTEGER, activeLimit: 1 }
+        : { since: new Date(0), windowLimit: Number.MAX_SAFE_INTEGER, activeLimit: 1 }
     );
     if (!gated.ok) {
       await discardBlobs();

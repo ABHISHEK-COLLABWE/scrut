@@ -61,9 +61,10 @@ Vercel notes are below.
 
 - **This repository** is the product: landing page, demo report, scanner
   pipeline, analyst prompts, worker and data layer. AGPL-3.0.
-- **The hosted service** is paid (Pro), with a free daily scan. The
-  [waitlist](https://securoapp.vercel.app/waitlist) is for the founding beta,
-  where Pro is free while it runs.
+- **The hosted service** is paid: Pro is $25/month for 10 repo scans. There is
+  no free scan tier — the [live demo](https://securoapp.vercel.app/scan/demo) is
+  the free showcase. The [waitlist](https://securoapp.vercel.app/waitlist) is
+  for the founding beta, which locks the early price.
 - **Self-hosting** is free under the AGPL. You bring your own Convex, Clerk and
   optional model key. Nothing in this repository needs a Scrut-owned secret.
 
@@ -448,14 +449,17 @@ every gate reads.
 
 Active and past-due subscriptions are Pro; `cancelled` keeps Pro until
 `planRenewsAt`, so cancelling does not cut off the month already paid for.
-Everything else is free. `POST /api/billing/portal` opens Dodo's customer
+Everything else gets no scans. `POST /api/billing/portal` opens Dodo's customer
 portal for the linked customer, and the dashboard's billing card exposes it.
 
-The free-plan allowance is enforced **server-side** in
-`apps/web/src/app/api/scans/route.ts`: completed scans since 00:00 UTC are
-counted per visitor against `FREE_SCANS_PER_DAY` (default 1) in the database, so
-the window refills every day with no cron. The next upload inside a spent day
-gets a 402 with `resetsAt`, and a Pro subscription skips the allowance. Set
+There is **no free scan tier**: the live demo at `/scan/demo` is the free
+showcase, and a real scan requires Pro. Pro is $25 per calendar month for 10
+repo scans (or $250 a year). The allowance is enforced **server-side** in
+`apps/web/src/app/api/scans/route.ts`: completed scans since 00:00 UTC on the
+1st are counted per visitor against `PRO_SCANS_PER_MONTH` in the database, so the
+window refills on the 1st with no cron. The next upload inside a spent month
+gets a 402 with `resetsAt`; admission itself is decided inside the serializable
+`createGated` mutation so parallel requests cannot overspend the allowance. Set
 `PAYWALL_ENABLED=false` to open the flow while testing.
 
 Live URL scans are a separate Pro entitlement: `POST /api/scans` accepts a
@@ -464,6 +468,30 @@ Live URL scans are a separate Pro entitlement: `POST /api/scans` accepts a
 use the endpoint as a probe. The dashboard reads the same database check
 server-side and renders the URL row locked with an upgrade link, which is
 presentation only; the API is the gate.
+
+## Continuous scanning (CI)
+
+A Pro account can mint a CI token at `/dashboard/continuous` and scan every pull
+request. Tokens are stored as a SHA-256 digest — the raw value is shown once, at
+creation — and spend the same monthly allowance as the dashboard, so CI is a
+second way to use Pro, not a second plan.
+
+- `POST /api/ci/scan` (`Authorization: Bearer scrut_ci_…`, multipart `file`)
+  queues a scan and returns `{ scanId, pollUrl }` with 202. On Vercel the
+  single request inherits the platform's ~4.5 MB body ceiling; zip only the
+  source, or use the dashboard's chunked upload for a larger tree.
+- `GET /api/ci/scan/:id` returns `status`, `riskScore`, severity counts and the
+  findings, scoped to the token's owner. A failed run reports `failed: true`; it
+  is never rendered as a pass.
+- A copy-ready GitHub Actions workflow lives at
+  [`docs/github-actions/scrut.yml`](docs/github-actions/scrut.yml). It fails the
+  check on a failed run or on any critical/high finding.
+
+First-party funnel counts (`waitlist_joined`, `scan_started`, `scan_completed`,
+`checkout_started`, `subscription_active`) are written server-side to the
+`funnel_events` table — no analytics script, cookie or third-party call. Run
+`npm run funnel:report` (with the same `CONVEX_URL` / `CONVEX_ADMIN_KEY` as the
+worker) for the step conversions.
 
 ## Deploy (Vercel)
 

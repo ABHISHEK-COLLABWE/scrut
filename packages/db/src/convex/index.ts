@@ -394,7 +394,7 @@ export const data = {
       return createdScanRow(res.id, input);
     },
     /**
-     * Create a scan only if the owner's day window still has room.
+     * Create a scan only if the owner's window (month) still has room.
      *
      * Refusal comes from the same serializable mutation that inserts, so N
      * parallel starts cannot all pass the count. `used` is the pre-insert
@@ -402,7 +402,7 @@ export const data = {
      */
     async createGated(
       input: ScanCreateInput,
-      gate: { since: Date; dailyLimit: number; activeLimit?: number }
+      gate: { since: Date; windowLimit: number; activeLimit?: number }
     ): Promise<
       | { ok: true; scan: ScanRow }
       | { ok: false; used: number; reason: "active" | "free_limit" }
@@ -410,7 +410,11 @@ export const data = {
       const res = await m(internal.functions.scans.createGated, {
         ...scanCreateArgs(input),
         since: gate.since.getTime(),
-        dailyLimit: gate.dailyLimit,
+        // The wire name predates the monthly window. Convex deploys separately
+        // from the web app, so sending the legacy name keeps this build working
+        // against a Convex deployment that has not taken the rename yet; the
+        // function accepts both and prefers `windowLimit` from newer callers.
+        dailyLimit: gate.windowLimit,
         activeLimit: gate.activeLimit,
       });
       if (!res.ok) return { ok: false, used: res.used, reason: res.reason };
@@ -724,6 +728,92 @@ export const data = {
     },
     async count(): Promise<number> {
       return q(internal.functions.waitlist.countAll, {});
+    },
+  },
+
+  /**
+   * First-party funnel events. `record` is best-effort at the call site: a
+   * failed event must never fail the paid action it describes.
+   */
+  funnel: {
+    async record(input: {
+      name: string;
+      ownerId?: string | null;
+      props?: Record<string, unknown>;
+    }): Promise<void> {
+      await m(internal.functions.funnel.record, {
+        name: input.name,
+        ownerId: input.ownerId ?? undefined,
+        props: input.props,
+      });
+    },
+    async counts(since: Date): Promise<{
+      total: number;
+      counts: Record<string, number>;
+      truncated: boolean;
+    }> {
+      return q(internal.functions.funnel.counts, { since: since.getTime() });
+    },
+  },
+
+  /**
+   * CI tokens. The digest is the lookup key; the raw token exists only in the
+   * response that created it and in the customer's secret store.
+   */
+  tokens: {
+    async create(input: {
+      ownerId: string;
+      name: string;
+      prefix: string;
+      tokenHash: string;
+    }): Promise<{ id: string }> {
+      return m(internal.functions.tokens.create, input);
+    },
+    async findByHash(tokenHash: string): Promise<{
+      id: string;
+      ownerId: string;
+      name: string;
+      prefix: string;
+      createdAt: number;
+      revokedAt: number | null;
+    } | null> {
+      const row = await q(internal.functions.tokens.findByHash, { tokenHash });
+      if (!row) return null;
+      return {
+        id: row.id,
+        ownerId: row.ownerId,
+        name: row.name,
+        prefix: row.prefix,
+        createdAt: row.createdAt,
+        revokedAt: row.revokedAt ?? null,
+      };
+    },
+    async listByOwner(ownerId: string): Promise<
+      Array<{
+        id: string;
+        name: string;
+        prefix: string;
+        createdAt: number;
+        revokedAt: number | null;
+      }>
+    > {
+      const rows = await q(internal.functions.tokens.listByOwner, { ownerId });
+      return rows.map((row) => ({
+        id: row.id,
+        name: row.name,
+        prefix: row.prefix,
+        createdAt: row.createdAt,
+        revokedAt: row.revokedAt ?? null,
+      }));
+    },
+    async countActive(ownerId: string): Promise<number> {
+      return q(internal.functions.tokens.countActive, { ownerId });
+    },
+    async revoke(id: string, ownerId: string): Promise<boolean> {
+      return m(internal.functions.tokens.revoke, { id, ownerId });
+    },
+    async touch(id: string): Promise<void> {
+      await m(internal.functions.tokens.touch, { id });
     },
   },
 

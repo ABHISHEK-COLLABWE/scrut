@@ -20,9 +20,9 @@ import { breadcrumbNode, graph, pageMetadata, webPageNode } from "@/lib/seo";
 // and the POST response still hands back the exact place in line.
 export const revalidate = 60;
 
-const TITLE = "Scrut founding beta — Pro free for the whole beta";
+const TITLE = "Scrut founding beta — early access and a locked price";
 const DESCRIPTION =
-  "Join the founding beta: Pro free while it runs. Scrut attacks the app you just built and returns the leaked keys, auth holes and injection bugs an attacker would find first — each with a fix.";
+  "Join the founding beta: early access and a locked Pro price. Scrut attacks the app you just built and returns the leaked keys, auth holes and injection bugs an attacker would find first — each with a fix.";
 
 export const metadata: Metadata = pageMetadata({
   path: "/waitlist",

@@ -1,6 +1,11 @@
 import { LEGAL_PROFILE as P } from "../profile";
 import type { LegalBody, LegalSlug } from "../types";
 import { advertisedUploadMb } from "@/lib/upload-limit";
+import {
+  PRO_MONTHLY_USD,
+  PRO_SCANS_PER_MONTH,
+  PRO_YEARLY_USD,
+} from "@/lib/pricing";
 
 /**
  * Documents 1–6: the essential set plus cookies.
@@ -141,7 +146,7 @@ export const ESSENTIAL_DOCS: Record<
       {
         heading: "Plans and payment",
         paragraphs: [
-          "The free plan allows one completed scan per UTC day. Pro is a recurring subscription billed through Dodo Payments, our merchant of record, at the price shown at checkout (currently USD 5 per month or USD 55 per year) and includes live URL scans. Subscription details, renewal, cancellation and price changes are in the Subscription & Billing Terms; refunds are in the Refund & Cancellation Policy.",
+          `The service is paid: Pro is a recurring subscription billed through Dodo Payments, our merchant of record, at the price shown at checkout (currently USD ${PRO_MONTHLY_USD} per month for ${PRO_SCANS_PER_MONTH} repo scans, or USD ${PRO_YEARLY_USD} per year) and includes live URL scans. There is no free scan tier; the live demo is open to everyone. Subscription details, renewal, cancellation and price changes are in the Subscription & Billing Terms; refunds are in the Refund & Cancellation Policy.`,
           "Third-party fees (for example, data charges) are your responsibility.",
         ],
       },

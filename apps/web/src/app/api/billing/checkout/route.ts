@@ -4,6 +4,7 @@ import { ensureUser, getOwnerId } from "@/lib/auth";
 import { appUrl, billingClient, checkoutIdempotencyKey, customerIdempotencyKey, isProRow, proProductId, recentPaymentGate } from "@/lib/billing";
 import type { BillingInterval } from "@/lib/pricing";
 import { rateLimit, tooMany } from "@/lib/rate-limit";
+import { trackFunnel } from "@/lib/funnel";
 
 export const runtime = "nodejs";
 
@@ -198,6 +199,7 @@ export async function POST(req: Request) {
     if (!session.checkout_url) {
       throw new Error("Dodo returned no checkout URL");
     }
+    trackFunnel("checkout_started", { ownerId, props: { interval } });
     return NextResponse.json({ url: session.checkout_url });
   } catch (err) {
     console.error("[billing] checkout failed", err);

@@ -39,12 +39,7 @@ export async function hasProPlan(): Promise<boolean> {
   return isProUser(userId);
 }
 
-/** Pro skips the daily free-scan allowance. */
-export async function hasUnlimitedScans(): Promise<boolean> {
-  return hasProPlan();
-}
-
-/** Pro may attack a live URL; free accounts see the locked starter row. */
+/** Pro may attack a live URL; unpaid accounts see the locked starter row. */
 export async function hasLiveUrlScans(): Promise<boolean> {
   return hasProPlan();
 }

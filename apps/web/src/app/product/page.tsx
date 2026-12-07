@@ -103,11 +103,11 @@ export default function ProductPage() {
           </p>
           <div className="mt-8 flex flex-wrap items-center gap-3">
             <Link
-              href="/dashboard"
+              href="/#pricing"
               prefetch={false}
               className={`${CTA} bg-[var(--hero-blue)] text-white hover:bg-[var(--hero-blue-hi)]`}
             >
-              Scan your project
+              Get Pro — scan your project
             </Link>
             <Link
               href="/scan/demo"
@@ -164,11 +164,11 @@ export default function ProductPage() {
           </figure>
           <div className="mt-10 flex flex-wrap items-center gap-3">
             <Link
-              href="/dashboard"
+              href="/#pricing"
               prefetch={false}
               className={`${CTA} bg-[var(--hero-blue)] text-white hover:bg-[var(--hero-blue-hi)]`}
             >
-              Start a scan
+              Get Pro
             </Link>
           </div>
         </div>

@@ -78,7 +78,7 @@ export default function ProPlanCard({
         )}
       </p>
       <p className="mt-2.5 text-[13.5px] leading-relaxed text-[#6B7280]">
-        For apps that are already live.
+        For teams shipping AI-built code.
       </p>
 
       <ul className="mt-6 flex flex-1 flex-col gap-3">

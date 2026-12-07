@@ -60,7 +60,7 @@ export const LEGAL_LINKS: (LegalMeta & { slug: LegalSlug })[] = [
     number: 8,
     slug: "subscription-billing",
     title: "Subscription & Billing Terms",
-    short: "Plan limits, the $5 monthly and $55 annual Pro plans, renewals and price changes.",
+    short: "Plan limits, the $25 monthly and $250 annual Pro plans, renewals and price changes.",
     tier: "High",
   },
   {

@@ -75,28 +75,41 @@ export const create = internalMutation({
 });
 
 /**
- * Create a scan only if the owner's daily allowance is unspent.
+ * Create a scan only if the owner's window allowance is unspent.
  *
  * The routes used to count `done` rows and then insert — a read-then-act that
- * N parallel POSTs all passed, so the free plan's one-scan-a-day became however
- * many requests the client could fire. Convex mutations are serializable, so
- * the count and the insert below cannot interleave: the second caller sees the
- * first caller's row.
+ * N parallel POSTs all passed, so the allowance became however many requests
+ * the client could fire. Convex mutations are serializable, so the count and
+ * the insert below cannot interleave: the second caller sees the first
+ * caller's row.
  *
- * `status: "failed"` rows are excluded — a failed run is not a scan the owner
- * got, and the paywall message has always counted only successful ones.
+ * The window is supplied by the caller (`since`), so the same mutation serves
+ * the Pro monthly cap and the paywall-off path. `status: "failed"` rows are
+ * excluded — a failed run is not a scan the owner got, and the paywall
+ * message has always counted only successful ones.
  */
 export const createGated = internalMutation({
   args: {
     ...createArgs,
     since: v.number(),
-    dailyLimit: v.number(),
+    // The allowance window is monthly now, so the argument is named for what it
+    // does. `dailyLimit` is the legacy wire name kept as an alias: Convex
+    // functions deploy separately from the web app, so a rolling deploy can
+    // pair an older caller with this build (or a web rollback can pair a newer
+    // caller with an older one). Accepting both keeps every combination
+    // working; new callers send `windowLimit`.
+    windowLimit: v.optional(v.number()),
+    dailyLimit: v.optional(v.number()),
     // Admission backpressure: one live scan per account. Without this, a
     // script can queue hundreds of uploads and the worker becomes the thing
     // that falls over, not the HTTP tier.
     activeLimit: v.optional(v.number()),
   },
   handler: async (ctx, a) => {
+    const limit = a.windowLimit ?? a.dailyLimit;
+    if (limit === undefined) {
+      throw new Error("createGated requires windowLimit (or the legacy dailyLimit)");
+    }
     // Active is checked by status index, not by scanning the recent 200 rows:
     // a long-running scan older than 200 newer completed runs must still block
     // a second start.
@@ -122,7 +135,7 @@ export const createGated = internalMutation({
       .order("desc")
       .take(200);
     const used = started.filter((row) => row.status !== "failed").length;
-    if (used >= a.dailyLimit) {
+    if (used >= limit) {
       return { ok: false as const, used, reason: "free_limit" as const };
     }
     const { id } = await insertScan(ctx, a);

@@ -7,6 +7,7 @@ import Faq from "@/components/landing/Faq";
 import ProPlanCard from "@/components/landing/ProPlanCard";
 import SiteFooter from "@/components/SiteFooter";
 import { yearlyPlanAvailable } from "@/lib/billing";
+import { PRO_MONTHLY_USD, PRO_SCANS_PER_MONTH } from "@/lib/pricing";
 
 const STACK = [
   { name: "Clerk", role: "auth + sessions", logo: "/logos/clerk.svg" },
@@ -49,17 +50,18 @@ const GUARDRAILS = [
   "no debug endpoints in prod",
 ];
 
-const FREE_FEATURES = [
-  "1 scan per day, refills at midnight UTC",
-  "Full report: secrets, SAST, dependencies",
-  "AI-written fix prompts for every finding",
-  "Private reports on your account",
+const DEMO_FEATURES = [
+  "A full report on a real scan",
+  "Every finding, its evidence, and the fix prompt",
+  "The interactive risk dashboard",
+  "No account, no card",
 ];
 
 const PRO_FEATURES = [
-  "Unlimited scans",
+  `${PRO_SCANS_PER_MONTH} repo scans a month`,
   "Live URL scans of a deployed app",
-  "Everything in Free",
+  "Secrets, SAST and dependency scanners",
+  "AI red team, blue team and judge",
 ];
 
 function SectionHead({
@@ -362,14 +364,14 @@ export default function LandingBody({
       <section id="pricing" className="scroll-mt-24 px-6 pt-28">
         <SectionHead
           kicker="Pricing"
-          title="Start free. Pro when you ship."
-          sub="Free gets one scan a day; Pro lifts the cap and adds live URL scans — cancel any time."
+          title="See a real scan free. Pay only to scan your code."
+          sub={`The live demo is open to everyone. Scanning your own project is Pro: $${PRO_MONTHLY_USD} a month for ${PRO_SCANS_PER_MONTH} scans — cancel any time.`}
         />
         <div className="mx-auto mt-12 grid max-w-4xl gap-5 md:grid-cols-2">
           <Reveal className="h-full">
             <div className="flex h-full flex-col rounded-2xl border border-[#E5E5E5] bg-white p-7 text-left">
               <p className="font-display text-[15px] font-bold text-[#0A0A0A]">
-                Free
+                Live demo
               </p>
               <p className="mt-4 flex items-baseline gap-1.5">
                 <span className="font-display text-[38px] font-extrabold leading-none tracking-[-0.03em] text-[#0A0A0A]">
@@ -380,19 +382,19 @@ export default function LandingBody({
                 </span>
               </p>
               <p className="mt-2.5 text-[13.5px] leading-relaxed text-[#6B7280]">
-                The whole report, once a day.
+                See exactly what a scan produces.
               </p>
               <ul className="mt-6 flex flex-1 flex-col gap-3">
-                {FREE_FEATURES.map((feature) => (
+                {DEMO_FEATURES.map((feature) => (
                   <Feature key={feature}>{feature}</Feature>
                 ))}
               </ul>
               <Link
-                href="/dashboard"
+                href="/scan/demo"
                 prefetch={false}
                 className="lf-btn lf-btn-outline mt-7 w-full"
               >
-                Start scanning free
+                Open the live demo
               </Link>
             </div>
           </Reveal>
@@ -430,8 +432,8 @@ export default function LandingBody({
           <h2 className="mx-auto max-w-3xl font-display text-[clamp(34px,4.6vw,54px)] font-medium leading-[1.06] tracking-[-0.035em] text-[#0A0A0A]">
             Find what your vibe-coded app leaks.
           </h2>
-          <Link href="/dashboard" prefetch={false} className="lf-btn lf-btn-dark mt-8">
-            Run your first scan
+          <Link href="/#pricing" prefetch={false} className="lf-btn lf-btn-dark mt-8">
+            Get Pro — run your first scan
             <Icon name="arrow-right" size={16} />
           </Link>
         </Reveal>

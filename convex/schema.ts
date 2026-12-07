@@ -161,4 +161,36 @@ export default defineSchema({
     source: v.string(), // "paywall"
     createdAt: v.number(),
   }).index("by_email", ["email"]),
+
+  /**
+   * First-party funnel events (see convex/functions/funnel.ts). Append-only,
+   * no PII: name, optional owner id, tiny props, timestamp. The monthly report
+   * reads one created-at range instead of scanning the table.
+   */
+  funnel_events: defineTable({
+    id: v.string(),
+    name: v.string(),
+    ownerId: v.optional(v.string()),
+    props: v.optional(v.record(v.string(), v.any())),
+    createdAt: v.number(),
+  }).index("by_created", ["createdAt"]),
+
+  /**
+   * CI access tokens. Only the SHA-256 hash is stored — the raw token is
+   * returned once at creation and never again. A token is scoped to one owner
+   * and can only start scans that owner's plan covers.
+   */
+  api_tokens: defineTable({
+    id: v.string(),
+    ownerId: v.string(), // User.clerkId
+    name: v.string(),
+    prefix: v.string(), // visible identifier, e.g. scrut_ci_ab12
+    tokenHash: v.string(), // sha256 hex
+    createdAt: v.number(),
+    lastUsedAt: v.optional(v.number()),
+    revokedAt: v.optional(v.number()),
+  })
+    .index("by_hash", ["tokenHash"])
+    .index("by_token_id", ["id"])
+    .index("by_owner_created", ["ownerId", "createdAt"]),
 });

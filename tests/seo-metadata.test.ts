@@ -80,7 +80,10 @@ describe("per-page metadata", () => {
 describe("structured data", () => {
   it("prices the offers as numbers, not strings", async () => {
     const seo = await src("src/lib/seo.ts");
-    expect(seo).toContain("price: 0");
+    // There is no free plan; the demo is the free showcase. The app itself is
+    // not advertised as accessible for free.
+    expect(seo).toContain("isAccessibleForFree: false");
+    expect(seo).not.toContain('name: "Free"');
     expect(seo).toContain("price: PRO_MONTHLY_USD");
     expect(seo).not.toContain("String(PRO_MONTHLY_USD)");
     expect(seo).not.toContain("String(PRO_YEARLY_USD)");

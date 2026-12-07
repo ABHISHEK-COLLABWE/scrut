@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import type DodoPayments from "dodopayments";
 import { data } from "@scrut/db";
 import { billingClient, planFieldsFor, webhookKeyConfigured } from "@/lib/billing";
+import { trackFunnel } from "@/lib/funnel";
 
 export const runtime = "nodejs";
 
@@ -132,6 +133,18 @@ export async function POST(req: Request) {
   } catch (err) {
     console.error("[billing] plan update failed", err);
     return NextResponse.json({ error: "update_failed" }, { status: 500 });
+  }
+
+  // The only subscription event that means "money is in" is an active Pro
+  // snapshot; everything else (past_due, cancelled, expired) is an update. The
+  // event is best-effort and must not turn a successful plan write into a 500.
+  if (fields.plan === "pro" && fields.planStatus === "active") {
+    trackFunnel("subscription_active", { ownerId: owner.clerkId });
+  } else {
+    trackFunnel("subscription_updated", {
+      ownerId: owner.clerkId,
+      props: { status: fields.planStatus },
+    });
   }
 
   return NextResponse.json({ received: true });

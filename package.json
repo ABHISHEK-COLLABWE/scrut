@@ -20,6 +20,7 @@
     "test": "vitest run",
     "models:doctor": "jiti scripts/models-doctor.ts",
     "smoke:prod": "node scripts/smoke-prod.mjs",
+    "funnel:report": "jiti scripts/funnel-report.ts",
     "check:worker": "node scripts/check-worker-health.mjs",
     "deploy:prod": "node scripts/deploy-prod.mjs",
     "verify:ai": "AI_LIVE=1 node --env-file-if-exists=.env --env-file-if-exists=apps/web/.env.local node_modules/vitest/vitest.mjs run tests/ai-live.test.ts"

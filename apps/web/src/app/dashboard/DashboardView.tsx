@@ -1,7 +1,7 @@
 import Icon from "@/components/Icon";
 import type { ScanRecord } from "@/lib/scans";
 import type { BillingSummary } from "@/lib/billing";
-import { FREE_SCANS_PER_DAY, PAYWALL_ENABLED, startOfUtcDay } from "@/lib/trials";
+import { PAYWALL_ENABLED, scanAllowanceInfo, startOfUtcMonth } from "@/lib/trials";
 import FindingsExplorer from "@/components/FindingsExplorer";
 import LiveScanGraph from "@/components/LiveScanGraph";
 import ScanDisclaimer from "@/components/ScanDisclaimer";
@@ -107,11 +107,16 @@ export default function DashboardView(props: {
   /** Server-owned instant, so the chart window and hydration agree. */
   nowMs: number;
   /**
-   * Free scans already spent today. Omitted in the product, where the view
-   * derives it from the history; the fixture preview pins it to 0 so the
-   * capture never shows a paywall notice.
+   * Completed scans already spent this UTC month. Omitted in the product,
+   * where the view derives it from the history; the fixture preview pins it to
+   * 0 so the capture never shows an allowance notice.
    */
-  scansToday?: number;
+  scansThisMonth?: number;
+  /**
+   * Whether the rail renders the plan/allowance notice. Off in the auth-free
+   * fixture preview, which has no account and no subscription.
+   */
+  showAllowance?: boolean;
   /**
    * Whether the account's Dodo subscription includes live URL scans. Passed
    * down to lock the URL row before the request is even attempted; the API
@@ -134,12 +139,13 @@ export default function DashboardView(props: {
   const allFindings = completed.flatMap((s) => s.findings);
   const sevCounts = countBySeverity(allFindings);
 
-  // The free allowance is a per-day window: only scans completed since 00:00
-  // UTC count, so the rail's notice clears itself when the day turns over.
-  const dayStart = startOfUtcDay(nowMs).getTime();
-  const scansToday =
-    props.scansToday ??
-    completed.filter((s) => s.createdAt.getTime() >= dayStart).length;
+  // The allowance is a per-month window: only scans completed since the 1st
+  // (UTC) count, so the rail's notice clears itself when the month turns over.
+  const monthStart = startOfUtcMonth(nowMs).getTime();
+  const scansThisMonth =
+    props.scansThisMonth ??
+    completed.filter((s) => s.createdAt.getTime() >= monthStart).length;
+  const allowance = scanAllowanceInfo(scansThisMonth, Boolean(props.billing?.isPro));
 
   // A scan that is still going: the live mind map takes the hero slot above
   // the metrics while it runs, then the route refresh swaps in its findings.
@@ -192,8 +198,7 @@ export default function DashboardView(props: {
           riskScore: s.riskScore,
         }))}
         viewer={viewer}
-        paywallExhausted={PAYWALL_ENABLED && scansToday >= FREE_SCANS_PER_DAY}
-        freePerDay={FREE_SCANS_PER_DAY}
+        allowance={props.showAllowance === false ? null : { ...allowance, paywallEnabled: PAYWALL_ENABLED }}
         billing={props.billing ?? null}
         canDelete={props.canDelete ?? false}
       />

@@ -4,6 +4,7 @@ import { data } from "@scrut/db";
 import { clientIp, rateLimit, tooMany } from "@/lib/rate-limit";
 import { arcjetGuard, arcjetSignupGuard } from "@/lib/arcjet";
 import { verifyTurnstile } from "@/lib/turnstile";
+import { trackFunnel } from "@/lib/funnel";
 
 export const runtime = "nodejs";
 
@@ -61,6 +62,9 @@ export async function POST(req: Request) {
       parsed.data.source ?? "paywall"
     );
     position = entry.position;
+    trackFunnel("waitlist_joined", {
+      props: { source: parsed.data.source ?? "paywall" },
+    });
   } catch {
     return NextResponse.json({ error: "Could not save that right now. Try again." }, { status: 503 });
   }
