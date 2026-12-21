@@ -1,0 +1,79 @@
+name: Scan worker
+
+# The scan worker is normally deployed to a long-lived container host. When no
+# such host is configured, this workflow keeps one worker running on GitHub
+# Actions instead: each run works for ~5h20m, then drains and rotates to the
+# pending run queued by the hourly schedule. The concurrency group guarantees
+# there is never more than one active worker and never more than one pending
+# replacement, so coverage is effectively continuous.
+#
+# Secrets required (Settings -> Secrets and variables -> Actions):
+#   CONVEX_URL, CONVEX_ADMIN_KEY, AI_API_KEY
+#
+# The worker image in CI (.github/workflows/ci.yml) remains the artefact for a
+# dedicated host; this workflow is the no-host fallback.
+
+on:
+  schedule:
+    # Hourly. While a run is active, newer scheduled runs replace the pending
+    # one; when the active run drains, the latest pending run starts at once.
+    - cron: "0 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scan-worker
+  cancel-in-progress: false
+
+jobs:
+  worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install production dependencies
+        run: npm ci --omit=dev
+
+      - name: Run scan worker
+        env:
+          CONVEX_URL: ${{ secrets.CONVEX_URL }}
+          CONVEX_ADMIN_KEY: ${{ secrets.CONVEX_ADMIN_KEY }}
+          AI_API_KEY: ${{ secrets.AI_API_KEY }}
+          AI_BASE_URL: https://openrouter.ai/api/v1
+          AI_MODEL_RECON: openai/gpt-oss-120b,openai/gpt-oss-20b,qwen/qwen3.8-27b
+          AI_MODEL_RT: openai/gpt-oss-120b,openai/gpt-oss-20b
+          AI_MODEL_BT: openai/gpt-oss-120b,openai/gpt-oss-20b
+          AI_MODEL_JUDGE: openai/gpt-oss-120b,openai/gpt-oss-20b
+          PANEL_SIZE: "2"
+          MODEL_ALLOW_PRICED: "1"
+          MAX_UPLOAD_MB: "500"
+          UPLOAD_DIR: /tmp/scrut
+          SCAN_WORKER_CONCURRENCY: "1"
+          SCAN_WORKER_POLL_MS: "2000"
+          SCAN_TIMEOUT_MS: "600000"
+          SCAN_WORKER_HEALTH_PORT: "8787"
+          NODE_ENV: production
+          JITI_FS_CACHE: "false"
+        run: |
+          set +e
+          mkdir -p /tmp/scrut
+          # Stop well before the 6h job ceiling so the worker can release any
+          # active lease and the pending run can take over seamlessly.
+          timeout --signal=TERM --kill-after=45s 19200s \
+            node node_modules/jiti/lib/jiti-cli.mjs scripts/scan-worker.ts
+          code=$?
+          if [ "$code" -eq 0 ] || [ "$code" -eq 124 ]; then
+            echo "Worker stopped cleanly for rotation."
+            exit 0
+          fi
+          exit "$code"
