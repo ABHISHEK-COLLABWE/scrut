@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
-import { ClerkProvider } from "@clerk/nextjs";
 import localFont from "next/font/local";
 import "./globals.css";
-import GuideChat from "@/components/GuideChat";
+import LazyGuideChat from "@/components/LazyGuideChat";
 import { ClerkBoundary } from "@/components/ClerkAvailability";
 import { OG_IMAGE, SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL } from "@/lib/seo";
 
@@ -49,6 +48,9 @@ const instrumentSerif = localFont({
   weight: "400",
   variable: "--font-serif",
   display: "swap",
+  // The only serif on the site is the closing footer headline. Preloading it
+  // competes with the hero's two fonts for a face no one sees above the fold.
+  preload: false,
 });
 
 export const metadata: Metadata = {
@@ -115,18 +117,20 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       className={`${refDisplay.variable} ${refSans.variable} ${jetbrains.variable} ${instrumentSerif.variable}`}
     >
       <body>
-        {/* ClerkProvider sits inside <body>, not around <html>: the current
-            SDK reads request data here safely, and it keeps the html element's
-            font classes server-owned. The boundary below it is the net for a
-            CDN blip — see ClerkAvailability. */}
-        <ClerkBoundary>
-          <ClerkProvider>{children}</ClerkProvider>
-        </ClerkBoundary>
+        {/* Clerk is not a site-wide dependency. Its provider lives on the
+            routes that actually render account UI (product, legal, sign-in,
+            sign-up); the landing's account pill loads its own provider only
+            when a session cookie exists, and the scan surfaces never load
+            clerk-js. That keeps ~357 KB of third-party auth JavaScript off the
+            first paint for signed-out visitors. The boundary stays here as the
+            net for a CDN blip — see ClerkAvailability. */}
+        <ClerkBoundary>{children}</ClerkBoundary>
         {/* The app-guide chatbot is a floating leaf on every page: it helps
             people find their way before they sign up and never touches the
-            scan engine. Hidden from screen-reader page flows as a dialog via
-            its own aria plumbing inside the component. */}
-        <GuideChat />
+            scan engine. Mounted after the hero has settled (or on the first
+            interaction) so its bundle and bot image never compete with the
+            first paint. */}
+        <LazyGuideChat />
       </body>
     </html>
   );

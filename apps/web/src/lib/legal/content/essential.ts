@@ -5,6 +5,8 @@ import {
   PRO_MONTHLY_USD,
   PRO_SCANS_PER_MONTH,
   PRO_YEARLY_USD,
+  TRIAL_DAYS,
+  TRIAL_SCANS_PER_DAY,
 } from "@/lib/pricing";
 
 /**
@@ -146,7 +148,7 @@ export const ESSENTIAL_DOCS: Record<
       {
         heading: "Plans and payment",
         paragraphs: [
-          `The service is paid: Pro is a recurring subscription billed through Dodo Payments, our merchant of record, at the price shown at checkout (currently USD ${PRO_MONTHLY_USD} per month for ${PRO_SCANS_PER_MONTH} repo scans, or USD ${PRO_YEARLY_USD} per year) and includes live URL scans. There is no free scan tier; the live demo is open to everyone. Subscription details, renewal, cancellation and price changes are in the Subscription & Billing Terms; refunds are in the Refund & Cancellation Policy.`,
+          `New accounts start with a ${TRIAL_DAYS}-day free trial (${TRIAL_SCANS_PER_DAY} scans a day of any kind — repo, file or live URL). After the trial the app locks until you purchase Pro, a recurring subscription billed through Dodo Payments, our merchant of record, at the price shown at checkout (currently USD ${PRO_MONTHLY_USD} per month for ${PRO_SCANS_PER_MONTH} scans, or USD ${PRO_YEARLY_USD} per year). The live demo is open to everyone. Subscription details, renewal, cancellation and price changes are in the Subscription & Billing Terms; refunds are in the Refund & Cancellation Policy.`,
           "Third-party fees (for example, data charges) are your responsibility.",
         ],
       },

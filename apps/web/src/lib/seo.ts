@@ -174,7 +174,7 @@ export function softwareApplicationNode(): Node {
         name: "Pro — monthly",
         price: PRO_MONTHLY_USD,
         priceCurrency: "USD",
-        description: `${PRO_SCANS_PER_MONTH} repo scans a month plus live URL scans, billed monthly. Cancel any time.`,
+        description: `${PRO_SCANS_PER_MONTH} scans a month — repo, file or live URL — billed monthly. Cancel any time.`,
         priceSpecification: {
           "@type": "UnitPriceSpecification",
           price: PRO_MONTHLY_USD,
@@ -192,7 +192,7 @@ export function softwareApplicationNode(): Node {
               name: "Pro — annual",
               price: PRO_YEARLY_USD,
               priceCurrency: "USD",
-              description: `${PRO_SCANS_PER_MONTH} repo scans a month plus live URL scans, billed yearly. Saves $${PRO_YEARLY_SAVINGS_USD} against monthly. Cancel any time.`,
+              description: `${PRO_SCANS_PER_MONTH} scans a month — repo, file or live URL — billed yearly. Saves $${PRO_YEARLY_SAVINGS_USD} against monthly. Cancel any time.`,
               priceSpecification: {
                 "@type": "UnitPriceSpecification" as const,
                 price: PRO_YEARLY_USD,

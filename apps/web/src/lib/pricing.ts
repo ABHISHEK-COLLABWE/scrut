@@ -18,5 +18,11 @@ export const PRO_YEARLY_SAVINGS_USD = PRO_MONTHLY_USD * 12 - PRO_YEARLY_USD;
 /** Completed repo scans a Pro subscriber gets per calendar month (UTC). */
 export const PRO_SCANS_PER_MONTH = 10;
 
+/** Length of the free trial that starts on the first signed-in touch. */
+export const TRIAL_DAYS = 7;
+
+/** Scans a trial account gets per day (UTC) for any kind of scan. */
+export const TRIAL_SCANS_PER_DAY = 2;
+
 /** Which Dodo subscription product a checkout is for. */
 export type BillingInterval = "month" | "year";

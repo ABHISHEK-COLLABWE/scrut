@@ -33,7 +33,10 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const webDir = join(root, "apps", "web");
+// The Vercel project's Root Directory is "apps/web" relative to the repo root,
+// so the CLI must run from the repo root — running it inside apps/web makes
+// Vercel look for apps/web/apps/web and the build fails.
+const webDir = root;
 const smoke = join(root, "scripts", "smoke-prod.mjs");
 
 const PROD_URL = "https://securoapp.vercel.app";

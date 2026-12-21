@@ -7,6 +7,8 @@ import {
   PRO_SCANS_PER_MONTH,
   PRO_YEARLY_SAVINGS_USD,
   PRO_YEARLY_USD,
+  TRIAL_DAYS,
+  TRIAL_SCANS_PER_DAY,
   type BillingInterval,
 } from "@/lib/pricing";
 
@@ -65,7 +67,11 @@ export default function ProPlanCard({
         )}
       </div>
 
-      <div className="mt-4 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+      {/* The trial leads the card: sign in, use the app free for 7 days. */}
+      <p className="mt-4 inline-flex w-fit items-center rounded-full bg-[#ECF7DF] px-2.5 py-1 text-[11.5px] font-semibold text-[#3E7D1F]">
+        Start with a {TRIAL_DAYS}-day free trial
+      </p>
+      <div className="mt-3 flex flex-wrap items-baseline gap-x-2 gap-y-1">
         <span className="font-display text-[38px] font-extrabold leading-none tracking-[-0.03em] text-[#0A0A0A]">
           ${yearly ? PRO_YEARLY_USD : PRO_MONTHLY_USD}
         </span>
@@ -79,7 +85,9 @@ export default function ProPlanCard({
         )}
       </div>
       <p className="mt-2.5 text-[13.5px] leading-relaxed text-[#6B7280]">
-        For teams shipping AI-built code.
+        Sign in and use the app free for {TRIAL_DAYS} days: {TRIAL_SCANS_PER_DAY}{" "}
+        scans a day — repo, file or live URL — with all AI models included.
+        After the trial the app locks until you purchase Pro.
       </p>
 
       <ul className="mt-6 flex flex-1 flex-col gap-3">
@@ -106,7 +114,10 @@ export default function ProPlanCard({
         ))}
       </ul>
 
-      <div className="mt-7">
+      <p className="mt-3 text-center text-[12px] text-[#71717A]">
+        After the trial, Pro is billed at the price above — cancel any time.
+      </p>
+      <div className="mt-4">
         <UpgradeButton interval={interval} />
       </div>
     </div>

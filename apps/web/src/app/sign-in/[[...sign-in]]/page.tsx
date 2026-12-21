@@ -26,7 +26,7 @@ export default function SignInPage() {
           Clerk's own bundle never arrives. */}
       <ClerkReady>
         <Suspense>
-          <SignIn />
+          <SignIn fallbackRedirectUrl="/dashboard" />
         </Suspense>
       </ClerkReady>
     </div>

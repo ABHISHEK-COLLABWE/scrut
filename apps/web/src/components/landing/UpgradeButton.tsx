@@ -1,42 +1,59 @@
 "use client";
 
 import Link from "next/link";
-import { SignInButton, useAuth } from "@clerk/nextjs";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { BillingInterval } from "@/lib/pricing";
 
 /**
  * The Pro card's action.
  *
- * Signed out, it routes through Clerk first — the checkout endpoint needs an
- * account to attach the subscription to, and the redirect comes back to this
- * pricing section. Signed in, it asks the server for a Dodo checkout URL for
- * the selected interval and hands the browser to Dodo; no payment UI runs in
- * this document.
+ * Deliberately Clerk-free. This button used to be the only reason the landing
+ * booted clerk-js — roughly 357 KB of third-party auth JavaScript for a
+ * control below the fold. The checkout endpoint already owns identity:
  *
- * The plan is read after mount rather than during the render: the landing is
- * prerendered, and asking the server about this visitor would make it dynamic.
+ *   signed out -> POST returns 401, and the browser is sent to /sign-in with
+ *                 the pricing anchor carried along
+ *   signed in  -> POST returns the Dodo checkout URL
+ *   already Pro-> POST returns 409 with the dashboard URL
  *
- * Speed rule: the button is never a dead placeholder while state resolves.
- * The plan read (and Clerk's JS boot) can easily take a second on a cold day;
- * a disabled button in that window reads as "broken — try clicking again".
- * So the button is active from the first paint and corrects itself later:
- * a subscriber who clicks before the plan read lands gets the route's 409
- * "already Pro" redirect to the dashboard, and a signed-out click gets 401
- * and is routed to sign-in with the page carried along.
+ * The plan read is lazy and intersection-gated: a visitor who never reaches
+ * the pricing card never pays for it, and the button is active from the first
+ * paint (the old placeholder-while-Clerk-boots state is gone).
  */
 export default function UpgradeButton({ interval }: { interval: BillingInterval }) {
-  const { isLoaded, isSignedIn } = useAuth();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [near, setNear] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isPro, setIsPro] = useState<boolean | null>(null);
-  const label = interval === "year" ? "Upgrade — annual" : "Upgrade to Pro";
+  const label = interval === "year" ? "Start your trial — annual" : "Start your trial";
+
+  // Only ask the server about the plan when the card is about to be seen.
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    if (typeof IntersectionObserver !== "function") {
+      setNear(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setNear(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "400px 0px" }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
-    if (!isLoaded || !isSignedIn) return;
+    if (!near) return;
     let cancelled = false;
     fetch("/api/billing/plan")
-      .then((res) => res.json())
+      .then((res) => (res.ok ? res.json() : { isPro: false }))
       .then((data: { isPro?: boolean }) => {
         if (!cancelled) setIsPro(Boolean(data.isPro));
       })
@@ -46,7 +63,7 @@ export default function UpgradeButton({ interval }: { interval: BillingInterval 
     return () => {
       cancelled = true;
     };
-  }, [isLoaded, isSignedIn]);
+  }, [near]);
 
   if (isPro) {
     return (
@@ -89,10 +106,10 @@ export default function UpgradeButton({ interval }: { interval: BillingInterval 
         return;
       }
       // The endpoint owns account identity; an unauthenticated call means the
-      // visitor is actually signed out (Clerk state had not resolved yet).
-      // Route them to sign-in and bring them straight back here.
+      // visitor is signed out. Route them to sign-in and bring them straight
+      // back to the pricing card.
       if (res.status === 401) {
-        const here = `${window.location.pathname}${window.location.hash}`;
+        const here = `${window.location.pathname}${window.location.search}${window.location.hash}`;
         window.location.assign(`/sign-in?redirect_url=${encodeURIComponent(here)}`);
         return;
       }
@@ -110,27 +127,11 @@ export default function UpgradeButton({ interval }: { interval: BillingInterval 
     }
   }
 
-  if (isLoaded && !isSignedIn) {
-    return (
-      <SignInButton forceRedirectUrl="/#pricing">
-        <span className="lf-btn lf-btn-dark w-full cursor-pointer">
-          {label}
-        </span>
-      </SignInButton>
-    );
-  }
-
   return (
-    <div>
+    <div ref={rootRef}>
       <button
         type="button"
-        onClick={() => {
-          // Clerk has not finished booting — the click cannot be served yet,
-          // but this window is under a second in production. Never left
-          // disabled long enough to read as broken.
-          if (!isLoaded) return;
-          startCheckout();
-        }}
+        onClick={startCheckout}
         disabled={pending}
         className="lf-btn lf-btn-dark w-full disabled:cursor-wait disabled:opacity-70"
       >

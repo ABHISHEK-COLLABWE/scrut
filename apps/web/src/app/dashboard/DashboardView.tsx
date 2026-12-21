@@ -1,7 +1,7 @@
 import Icon from "@/components/Icon";
 import type { ScanRecord } from "@/lib/scans";
 import type { BillingSummary } from "@/lib/billing";
-import { PAYWALL_ENABLED, scanAllowanceInfo, startOfUtcMonth } from "@/lib/trials";
+import { PAYWALL_ENABLED, scanAllowanceInfo, startOfUtcDay, startOfUtcMonth } from "@/lib/trials";
 import FindingsExplorer from "@/components/FindingsExplorer";
 import LiveScanGraph from "@/components/LiveScanGraph";
 import ScanDisclaimer from "@/components/ScanDisclaimer";
@@ -129,6 +129,12 @@ export default function DashboardView(props: {
    */
   billing?: BillingSummary | null;
   /**
+   * Free-trial state: active for 7 days from the first signed-in touch, with 2
+   * scans per UTC day (repo, single file or live URL share the allowance).
+   * Omitted by the fixture preview.
+   */
+  trial?: { active: boolean; endsAt: number | null } | null;
+  /**
    * Whether findings can be deleted. Off in the auth-free fixture preview,
    * whose rows do not exist in the database.
    */
@@ -139,13 +145,30 @@ export default function DashboardView(props: {
   const allFindings = completed.flatMap((s) => s.findings);
   const sevCounts = countBySeverity(allFindings);
 
-  // The allowance is a per-month window: only scans completed since the 1st
-  // (UTC) count, so the rail's notice clears itself when the month turns over.
+  // The allowance is a per-month window for Pro (scans completed since the
+  // 1st, UTC) and a per-day window for the free trial (any scan kind completed
+  // since 00:00 UTC — repo, single file and live URL all share the 2 slots).
+  const trial = props.trial ?? null;
   const monthStart = startOfUtcMonth(nowMs).getTime();
+  const dayStart = startOfUtcDay(nowMs).getTime();
   const scansThisMonth =
     props.scansThisMonth ??
     completed.filter((s) => s.createdAt.getTime() >= monthStart).length;
-  const allowance = scanAllowanceInfo(scansThisMonth, Boolean(props.billing?.isPro));
+  const scansToday = completed.filter(
+    (s) => s.createdAt.getTime() >= dayStart
+  ).length;
+  const allowance = scanAllowanceInfo(
+    trial?.active ? scansToday : scansThisMonth,
+    Boolean(props.billing?.isPro),
+    trial
+  );
+  // The 7-day trial is the only free window: once it ends without a purchase,
+  // the scanning surface is locked until Pro is bought.
+  const scanningLocked =
+    PAYWALL_ENABLED &&
+    props.showAllowance !== false &&
+    !allowance.isPro &&
+    !allowance.trialActive;
 
   // A scan that is still going: the live mind map takes the hero slot above
   // the metrics while it runs, then the route refresh swaps in its findings.
@@ -215,8 +238,12 @@ export default function DashboardView(props: {
             <h1 className="text-[20px] font-semibold tracking-[-0.02em]">Security Posture</h1>
           </div>
 
-          {/* The run starters live on the page itself: a .zip upload and a live URL. */}
-          <DashboardUploader liveUrlScans={props.liveUrlScans} />
+          {/* The run starters live on the page itself: a .zip upload, a live
+              URL and a single-file check. Locked after the trial until Pro. */}
+          <DashboardUploader
+            liveUrlScans={props.liveUrlScans}
+            locked={scanningLocked}
+          />
 
           {/* The live scan holds the hero slot while a run is in flight. An
               archive still transferring gets its own honest card: the mind

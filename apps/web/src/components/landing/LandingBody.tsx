@@ -7,7 +7,12 @@ import Faq from "@/components/landing/Faq";
 import ProPlanCard from "@/components/landing/ProPlanCard";
 import SiteFooter from "@/components/SiteFooter";
 import { yearlyPlanAvailable } from "@/lib/billing";
-import { PRO_MONTHLY_USD, PRO_SCANS_PER_MONTH } from "@/lib/pricing";
+import {
+  PRO_MONTHLY_USD,
+  PRO_SCANS_PER_MONTH,
+  TRIAL_DAYS,
+  TRIAL_SCANS_PER_DAY,
+} from "@/lib/pricing";
 
 const STACK = [
   { name: "Clerk", role: "auth + sessions", logo: "/logos/clerk.svg" },
@@ -51,8 +56,9 @@ const GUARDRAILS = [
 ];
 
 const PRO_FEATURES = [
-  `${PRO_SCANS_PER_MONTH} repo scans a month`,
-  "Live URL scans of a deployed app",
+  `${TRIAL_DAYS}-day free trial: ${TRIAL_SCANS_PER_DAY} scans a day — repo, file or live URL, all AI models included`,
+  `${PRO_SCANS_PER_MONTH} scans a month after the trial`,
+  "Repo archives, single-file checks and live URL scans",
   "Secrets, SAST and dependency scanners",
   "AI red team, blue team and judge",
 ];
@@ -332,8 +338,8 @@ export default function LandingBody({
       <section id="pricing" className="scroll-mt-24 px-6 pt-28">
         <SectionHead
           kicker="Pricing"
-          title="See a real scan free. Pay only to scan your code."
-          sub={`The live demo is open to everyone. Scanning your own project is Pro: $${PRO_MONTHLY_USD} a month for ${PRO_SCANS_PER_MONTH} scans — cancel any time.`}
+          title="Try it free for 7 days. Pay only if you like it."
+          sub={`Sign in and use the app free for ${TRIAL_DAYS} days: ${TRIAL_SCANS_PER_DAY} scans a day — repo, file or live URL — with all AI models included. After the trial the app locks until you purchase Pro: $${PRO_MONTHLY_USD} a month for ${PRO_SCANS_PER_MONTH} scans — cancel any time.`}
         />
         <div className="mx-auto mt-12 max-w-xl">
           <Reveal>

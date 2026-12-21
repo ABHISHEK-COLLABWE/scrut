@@ -154,3 +154,90 @@ describe("auth mirror: email adoption", () => {
     expect(emailLookup).not.toContain(".unique()");
   });
 });
+
+describe("billing ledger and entitlement holds", () => {
+  const user = flat(tableBody("users"));
+  const ledger = flat(tableBody("billing_webhook_events"));
+  const usersFn = readFileSync(
+    new URL("../convex/functions/users.ts", import.meta.url),
+    "utf8"
+  );
+  const billingFn = readFileSync(
+    new URL("../convex/functions/billing.ts", import.meta.url),
+    "utf8"
+  );
+
+  it("stores account status and refund/dispute holds on the User row", () => {
+    for (const field of [
+      "accountStatus: v.optional(v.string())",
+      "billingHold: v.optional(v.string())",
+      "billingHoldSubscriptionId: v.optional(v.string())",
+      "billingHoldAt: v.optional(v.number())",
+      "billingHoldRef: v.optional(v.string())",
+    ]) {
+      expect(user).toContain(field);
+    }
+    expect(schema).toContain('.index("by_dodo_subscription", ["dodoSubscriptionId"])');
+  });
+
+  it("keeps a durable, indexed webhook ledger keyed by event id", () => {
+    expect(ledger).toContain("eventId: v.string()");
+    expect(ledger).toContain("outcome: v.string()");
+    expect(schema).toContain('.index("by_event_id", ["eventId"])');
+    expect(schema).toContain('.index("by_dispute_id", ["disputeId"])');
+    expect(schema).toContain('.index("by_received", ["receivedAt"])');
+  });
+
+  it("dedupes applyPlan before any patch and records every outcome", () => {
+    const apply = usersFn.slice(
+      usersFn.indexOf("export const applyPlan"),
+      usersFn.indexOf("export const setAccountStatus")
+    );
+    const dupAt = apply.indexOf('withIndex("by_event_id"');
+    const patchAt = apply.indexOf("ctx.db.patch(row._id");
+    expect(dupAt).toBeGreaterThan(-1);
+    expect(dupAt).toBeLessThan(patchAt);
+    expect(apply).toContain("if (seen) return \"duplicate\" as const;");
+    // Subscription-id collision guard runs before the patch.
+    const subGuardAt = apply.indexOf('withIndex("by_dodo_subscription"');
+    expect(subGuardAt).toBeGreaterThan(-1);
+    expect(subGuardAt).toBeLessThan(patchAt);
+    expect(apply).toContain('return "conflict" as const;');
+    // A timestamp-less snapshot must preserve the previous ordering watermark.
+    expect(apply).toContain(
+      "...(a.planEventAt !== undefined ? { planEventAt: a.planEventAt } : {})"
+    );
+  });
+
+  it("rejects linking a Dodo customer already attached to another account", () => {
+    const claim = usersFn.slice(
+      usersFn.indexOf("export const claimCustomer"),
+      usersFn.indexOf("export const clearCustomer")
+    );
+    expect(claim).toContain('withIndex("by_dodo_customer"');
+    expect(claim).toContain("holder._id !== row._id");
+    expect(claim).toContain("return { linked: null, conflict: true }");
+  });
+
+  it("dedupes holds transactionally, scopes releases and blocks stale dispute holds", () => {
+    const hold = billingFn.slice(billingFn.indexOf("export const applyBillingHold"));
+    expect(hold).toContain('withIndex("by_event_id"');
+    expect(hold).toContain('if (seen) return "duplicate" as const;');
+    expect(hold).toContain('withIndex("by_dispute_id"');
+    expect(hold).toContain("e.outcome === \"hold_released\"");
+    expect(hold).toContain('return "stale" as const;');
+    expect(hold).toContain("row.billingHold === a.kind && row.billingHoldRef === a.holdRef");
+    expect(hold).toContain("billingHoldSubscriptionId: a.subscriptionId ?? row.dodoSubscriptionId");
+  });
+
+  it("keeps the webhook ledger out of the publicly callable surface", () => {
+    // Every Convex function is internalMutation/internalQuery — no public
+    // mutation accepts a clerkId or writes plan state from the browser.
+    const code = (src: string) =>
+      src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+    expect(code(billingFn)).not.toMatch(/\bmutation\s*\(/);
+    expect(code(usersFn)).not.toMatch(/\bmutation\s*\(/);
+    expect(code(billingFn)).toContain("internalMutation({");
+    expect(code(usersFn)).toContain("internalMutation({");
+  });
+});

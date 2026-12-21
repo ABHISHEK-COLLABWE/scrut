@@ -86,6 +86,37 @@ describe("getDashboardContext", () => {
     expect(ctx.liveUrlScans).toBe(false);
   });
 
+  it("allows live URL scans during an active trial and locks them after it ends", async () => {
+    h.getByClerk.mockResolvedValue({
+      ...row,
+      plan: "free",
+      planStatus: "inactive",
+      planRenewsAt: null,
+      planEventAt: null,
+      dodoCustomerId: null,
+      dodoSubscriptionId: null,
+      trialStartedAt: new Date(),
+    });
+    const active = await getDashboardContext("user_test");
+    expect(active.liveUrlScans).toBe(true);
+    expect(active.trial.active).toBe(true);
+    expect(active.trial.endsAt).not.toBeNull();
+
+    h.getByClerk.mockResolvedValue({
+      ...row,
+      plan: "free",
+      planStatus: "inactive",
+      planRenewsAt: null,
+      planEventAt: null,
+      dodoCustomerId: null,
+      dodoSubscriptionId: null,
+      trialStartedAt: new Date("2020-01-01T00:00:00Z"),
+    });
+    const ended = await getDashboardContext("user_test");
+    expect(ended.liveUrlScans).toBe(false);
+    expect(ended.trial.active).toBe(false);
+  });
+
   it("reads nothing when signed out", async () => {
     h.state.userId = null;
 
@@ -93,6 +124,11 @@ describe("getDashboardContext", () => {
 
     expect(h.getByClerk).not.toHaveBeenCalled();
     expect(h.currentUser).not.toHaveBeenCalled();
-    expect(ctx).toEqual({ viewer: null, liveUrlScans: false, billing: null });
+    expect(ctx).toEqual({
+      viewer: null,
+      liveUrlScans: false,
+      billing: null,
+      trial: { active: false, endsAt: null },
+    });
   });
 });

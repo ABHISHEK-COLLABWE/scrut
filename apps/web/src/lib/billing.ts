@@ -109,7 +109,13 @@ export function checkoutIdempotencyKey(args: {
   ownerId: string;
   interval: BillingInterval;
 }): string {
-  if (args.requestId) return `checkout:${args.interval}:${args.requestId}`;
+  // The account id rides in EVERY key, including the per-press id branch:
+  // Dodo's idempotency store is scoped to the merchant account, not to our
+  // users, so two accounts sending the same request id must never share a
+  // cache entry (one could otherwise replay the other's checkout session).
+  if (args.requestId) {
+    return `checkout:${args.interval}:${args.ownerId}:${args.requestId.toLowerCase()}`;
+  }
   const bucket = Math.floor(Date.now() / 300_000).toString(36);
   return `checkout:${args.interval}:${args.ownerId}:${bucket}`;
 }
@@ -140,33 +146,40 @@ export type RecentPaymentGate =
 export async function recentPaymentGate(
   client: DodoPayments,
   customerId: string,
-  productId: string
+  productIds: string | readonly string[]
 ): Promise<RecentPaymentGate | null> {
-  try {
-    const page = await client.payments.list({
-      customer_id: customerId,
-      product_id: productId,
-      created_at_gte: new Date(Date.now() - PAID_GATE_WINDOW_MS).toISOString(),
-      page_size: 25,
-    });
-    let pending: RecentPaymentGate | null = null;
-    for await (const payment of page) {
-      const status = payment.status;
-      if (!status) continue;
-      if (status === "succeeded") {
-        // Fresh money it is. The subscription is already live on Dodo's side;
-        // the webhook applies the entitlement within seconds.
-        return { kind: "paid", paymentId: payment.payment_id };
+  const ids = (typeof productIds === "string" ? [productIds] : productIds).filter(Boolean);
+  let pending: RecentPaymentGate | null = null;
+  // Check every Pro product: a customer with a fresh monthly checkout must not
+  // be able to start an annual one (or the reverse) before the webhook lands.
+  for (const productId of ids) {
+    try {
+      const page = await client.payments.list({
+        customer_id: customerId,
+        product_id: productId,
+        created_at_gte: new Date(Date.now() - PAID_GATE_WINDOW_MS).toISOString(),
+        page_size: 25,
+      });
+      for await (const payment of page) {
+        const status = payment.status;
+        if (!status) continue;
+        if (status === "succeeded") {
+          // Fresh money it is. The subscription is already live on Dodo's side;
+          // the webhook applies the entitlement within seconds.
+          return { kind: "paid", paymentId: payment.payment_id };
+        }
+        if (status !== "failed" && status !== "cancelled") {
+          pending = { kind: "pending", paymentId: payment.payment_id, status };
+        }
       }
-      if (status !== "failed" && status !== "cancelled") {
-        pending = { kind: "pending", paymentId: payment.payment_id, status };
-      }
+    } catch (err) {
+      // Fail open per product: availability beats certainty here, the other
+      // product's query still runs, and the rate limit + already-pro + webhook
+      // state machine remain the guards that always run.
+      console.warn("[billing] payment gate could not be read; continuing", err);
     }
-    return pending;
-  } catch (err) {
-    console.warn("[billing] payment gate could not be read; continuing", err);
-    return null;
   }
+  return pending;
 }
 
 /** The subscription product for an interval, created in the Dodo dashboard. */
@@ -176,6 +189,22 @@ export function proProductId(interval: BillingInterval = "month"): string {
       ? process.env.DODO_PRO_YEARLY_PRODUCT_ID
       : process.env.DODO_PRO_PRODUCT_ID;
   return id?.trim() ?? "";
+}
+
+/**
+ * Every product id this app sells Pro for. The webhook allowlist: a Dodo
+ * subscription snapshot names its product, and only subscriptions to one of
+ * OUR Pro products may unlock the plan. Anything else on the same Dodo business
+ * (a one-time product, a future plan) is acknowledged and ignored.
+ */
+export function proProductIds(): string[] {
+  return [proProductId("month"), proProductId("year")].filter(Boolean);
+}
+
+/** True when `productId` is the configured monthly or annual Pro product. */
+export function isProProductId(productId: string | null | undefined): boolean {
+  if (!productId) return false;
+  return proProductIds().includes(productId);
 }
 
 /**
@@ -221,11 +250,22 @@ export function hasProAccess(
   return false;
 }
 
-/** The User-row shape every entitlement check needs. */
+/**
+ * The User-row shape every entitlement check needs.
+ *
+ * The billing-hold fields are optional so callers/tests that build the
+ * minimal plan shape keep working; absent hold/status means an eligible,
+ * unheld account.
+ */
 export interface PlanRow {
   plan: string;
   planStatus: string;
   planRenewsAt: Date | null;
+  accountStatus?: string | null;
+  billingHold?: string | null;
+  billingHoldSubscriptionId?: string | null;
+  billingHoldAt?: Date | null;
+  dodoSubscriptionId?: string | null;
 }
 
 /** The dashboard's billing card, assembled from the same row. */
@@ -239,8 +279,31 @@ export interface BillingSummary {
   cancelled: boolean;
 }
 
-/** Re-check the date, not just the stored flag: a lapsed cancellation is free. */
+/**
+ * Account-level eligibility, independent of the subscription: ops can suspend
+ * or disable an account and that must cut Pro access and new checkouts even
+ * while a paid subscription is still active on Dodo's side.
+ */
+export function accountEligible(row: { accountStatus?: string | null }): boolean {
+  return !row.accountStatus || row.accountStatus === "active";
+}
+
+/**
+ * Re-check the date, not just the stored flag: a lapsed cancellation is free.
+ * Also enforce account eligibility and refund/dispute holds:
+ *   - suspended/disabled accounts never hold Pro;
+ *   - a hold blocks Pro for the subscription it was recorded against.
+ *     A different (new) subscription id supersedes the old hold, and a hold
+ *     with no subscription scope blocks unconditionally until released.
+ */
 export function isProRow(row: PlanRow): boolean {
+  if (!accountEligible(row)) return false;
+  if (row.billingHold) {
+    const scoped = row.billingHoldSubscriptionId;
+    if (!scoped || !row.dodoSubscriptionId || scoped === row.dodoSubscriptionId) {
+      return false;
+    }
+  }
   return row.plan === "pro" && hasProAccess(row.planStatus, row.planRenewsAt);
 }
 

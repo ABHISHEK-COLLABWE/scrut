@@ -5,6 +5,8 @@ import {
   PRO_MONTHLY_USD,
   PRO_SCANS_PER_MONTH,
   PRO_YEARLY_USD,
+  TRIAL_DAYS,
+  TRIAL_SCANS_PER_DAY,
 } from "@/lib/pricing";
 
 /** Documents 7–13: money, retention, AI, security and the practical policies. */
@@ -79,7 +81,7 @@ export const HIGH_DOCS: Record<
             [
               "Pro — monthly",
               `USD ${PRO_MONTHLY_USD} per month`,
-              `${PRO_SCANS_PER_MONTH} repo scans per UTC calendar month, live URL scans, the full report and history.`,
+              `${PRO_SCANS_PER_MONTH} scans per UTC calendar month — repo, file or live URL — the full report and history.`,
             ],
             [
               "Pro — annual",
@@ -396,8 +398,8 @@ export const HIGH_DOCS: Record<
           `Uploads up to ${advertisedUploadMb()} MB; files that cannot be parsed are skipped.`,
           "Scans are subject to per-account and per-IP rate limits to prevent abuse.",
           "AI stages have timeouts and may fall back or fail if a model provider is unavailable.",
-          "Live URL scans are available on Pro and limited to public HTTP(S) targets.",
-          "There is no free scan tier. The live demo is open to everyone; Pro includes a fixed number of repo scans per UTC calendar month.",
+          "Live URL scans are available during the free trial and on Pro, and are limited to public HTTP(S) targets.",
+          `There is no free tier outside the trial: new accounts get a ${TRIAL_DAYS}-day free trial with ${TRIAL_SCANS_PER_DAY} scans a day of any kind (repo, file or live URL); after that the app is locked until Pro is purchased. The live demo is open to everyone; Pro includes a fixed number of scans per UTC calendar month.`,
         ],
       },
       {

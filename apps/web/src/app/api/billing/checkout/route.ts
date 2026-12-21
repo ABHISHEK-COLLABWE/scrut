@@ -1,9 +1,20 @@
 import { NextResponse } from "next/server";
 import { data } from "@scrut/db";
 import { ensureUser, getOwnerId } from "@/lib/auth";
-import { appUrl, billingClient, checkoutIdempotencyKey, customerIdempotencyKey, isProRow, proProductId, recentPaymentGate } from "@/lib/billing";
+import {
+  accountEligible,
+  appUrl,
+  billingClient,
+  checkoutIdempotencyKey,
+  customerIdempotencyKey,
+  isProRow,
+  proProductId,
+  proProductIds,
+  recentPaymentGate,
+} from "@/lib/billing";
 import type { BillingInterval } from "@/lib/pricing";
 import { rateLimit, tooMany } from "@/lib/rate-limit";
+import { arcjetGuard } from "@/lib/arcjet";
 import { trackFunnel } from "@/lib/funnel";
 
 export const runtime = "nodejs";
@@ -28,6 +39,11 @@ export const runtime = "nodejs";
  * changes only when Dodo confirms the money moved.
  */
 export async function POST(req: Request) {
+  // Edge rules first: WAF/bot inspection and a fleet-wide per-IP window that
+  // the per-process limiter below cannot provide.
+  const blocked = await arcjetGuard(req);
+  if (blocked) return blocked;
+
   const ownerId = await getOwnerId();
   if (!ownerId) {
     return NextResponse.json(
@@ -39,6 +55,18 @@ export async function POST(req: Request) {
   const body = (await req.json().catch(() => null)) as
     | { interval?: unknown; requestId?: unknown }
     | null;
+  // Absent (old cached bundles) still means monthly; any other value is a
+  // malformed request and refused instead of silently coerced.
+  if (
+    body?.interval !== undefined &&
+    body.interval !== "month" &&
+    body.interval !== "year"
+  ) {
+    return NextResponse.json(
+      { error: "invalid_interval", message: "Choose monthly or annual billing." },
+      { status: 400 }
+    );
+  }
   const interval: BillingInterval = body?.interval === "year" ? "year" : "month";
   // A per-press id minted by the browser (old cached bundles send none; time
   // bucketing then takes over — see checkoutIdempotencyKey). Format-bounded
@@ -84,6 +112,18 @@ export async function POST(req: Request) {
     );
   }
 
+  // Suspended/disabled accounts cannot start a paid flow, regardless of the
+  // subscription state still mirrored from Dodo.
+  if (!accountEligible(user)) {
+    return NextResponse.json(
+      {
+        error: "account_suspended",
+        message: "This account cannot start a checkout. Please contact support.",
+      },
+      { status: 403 }
+    );
+  }
+
   // A second subscription would bill twice and leave two webhooks updating
   // one row. Send the existing subscriber to the dashboard instead.
   if (isProRow(user)) {
@@ -116,9 +156,20 @@ export async function POST(req: Request) {
       );
       // First writer wins: a concurrent checkout may have linked already. The
       // mutation returns the id it ends up holding — no second read needed.
-      const linked = await data.users.claimCustomer(user.clerkId, customer.customer_id);
-      return linked ?? customer.customer_id;
+      // A conflict means this Dodo customer is already attached to a DIFFERENT
+      // account: never bind or charge it for this one, and never fall through
+      // to an unlinked checkout whose webhook would have to guess the owner.
+      const claim = await data.users.claimCustomer(user.clerkId, customer.customer_id);
+      if (claim.conflict) {
+        console.error(
+          "[billing] Dodo customer already linked to another account:",
+          customer.customer_id
+        );
+        throw new CustomerLinkConflictError(customer.customer_id);
+      }
+      return claim.linked ?? customer.customer_id;
     } catch (err) {
+      if (err instanceof CustomerLinkConflictError) throw err;
       console.warn("[billing] could not pre-create Dodo customer", err);
       return null;
     }
@@ -143,14 +194,20 @@ export async function POST(req: Request) {
       { idempotencyKey: mintKey }
     );
 
-  let customerId = user.dodoCustomerId ?? (await linkCustomer());
+  let customerId: string | null;
+  try {
+    customerId = user.dodoCustomerId ?? (await linkCustomer());
+  } catch (err) {
+    if (err instanceof CustomerLinkConflictError) return billingConflict();
+    throw err;
+  }
 
   // Live double-charge guard. The webhook is the plan's only writer and Dodo
   // refuses to charge a session twice, but the webhook lands seconds late: in
   // that gap `isProRow` still reads free, and a second tab could mint (and pay)
   // another session. Ask Dodo directly whether money moved or is moving.
   if (customerId) {
-    const gate = await recentPaymentGate(client, customerId, productId);
+    const gate = await recentPaymentGate(client, customerId, proProductIds());
     if (gate?.kind === "paid") {
       console.error(
         "[billing] payment succeeded but no webhook has applied yet:",
@@ -193,7 +250,12 @@ export async function POST(req: Request) {
       // key belongs to, and retry once.
       if (!customerId || !isUnknownCustomer(err)) throw err;
       await data.users.clearCustomer(user.clerkId, customerId);
-      customerId = await linkCustomer();
+      try {
+        customerId = await linkCustomer();
+      } catch (linkErr) {
+        if (linkErr instanceof CustomerLinkConflictError) return billingConflict();
+        throw linkErr;
+      }
       session = await startCheckout(customerId);
     }
     if (!session.checkout_url) {
@@ -208,6 +270,25 @@ export async function POST(req: Request) {
       { status: 502 }
     );
   }
+}
+
+/** The Dodo customer minted for this account is already bound elsewhere. */
+class CustomerLinkConflictError extends Error {
+  constructor(customerId: string) {
+    super(`Dodo customer ${customerId} is linked to another account`);
+    this.name = "CustomerLinkConflictError";
+  }
+}
+
+function billingConflict(): Response {
+  return NextResponse.json(
+    {
+      error: "billing_conflict",
+      message:
+        "This billing profile is already linked to another account. Contact support.",
+    },
+    { status: 409 }
+  );
 }
 
 /** A stored customer id from the other Dodo mode (or a deleted customer). */

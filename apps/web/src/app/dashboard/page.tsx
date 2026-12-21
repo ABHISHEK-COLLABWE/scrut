@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { auth } from "@clerk/nextjs/server";
 import { cachedListScans } from "@/lib/scans";
-import { getDashboardContext, getOwnerId } from "@/lib/auth";
+import { ensureUser, getDashboardContext, getOwnerId } from "@/lib/auth";
 import DashboardView from "./DashboardView";
 
 export const metadata: Metadata = {
@@ -19,6 +19,9 @@ export default async function Dashboard() {
   await auth.protect();
 
   const ownerId = await getOwnerId();
+  // First signed-in touch starts the 7-day free trial: the mirror row (with
+  // its trial clock) exists before the allowance is read.
+  await ensureUser();
   const [scans, account] = await Promise.all([
     ownerId ? cachedListScans(ownerId) : Promise.resolve([]),
     getDashboardContext(ownerId),
@@ -34,6 +37,7 @@ export default async function Dashboard() {
       nowMs={Date.now()}
       liveUrlScans={account.liveUrlScans}
       billing={account.billing}
+      trial={account.trial}
       canDelete
     />
   );

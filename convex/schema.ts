@@ -33,7 +33,16 @@ export default defineSchema({
     planEventAt: v.optional(v.number()), // ms epoch; webhook out-of-order guard
     dodoCustomerId: v.optional(v.string()),
     dodoSubscriptionId: v.optional(v.string()),
+    // Account-level eligibility. Absent = active; set server-side by ops.
+    accountStatus: v.optional(v.string()), // active | suspended | disabled
+    // Refund/dispute entitlement hold, scoped to the subscription it concerns.
+    billingHold: v.optional(v.string()), // refund | dispute
+    billingHoldSubscriptionId: v.optional(v.string()),
+    billingHoldAt: v.optional(v.number()),
+    billingHoldRef: v.optional(v.string()), // refund_id | dispute_id
     emailVerifiedAt: v.optional(v.number()),
+    // ms epoch; the 7-day free trial starts on the first signed-in touch.
+    trialStartedAt: v.optional(v.number()),
     createdAt: v.number(),
   })
     .index("by_clerk", ["clerkId"])
@@ -46,7 +55,7 @@ export default defineSchema({
     ownerId: v.string(), // User.clerkId
     status: v.string(), // uploading | queued | running | done | failed
     sourceName: v.string(),
-    sourceKind: v.string(), // zip | folder | url
+    sourceKind: v.string(), // zip | folder | url | file
     archiveKey: v.optional(v.string()), // S3 object key (single-up path)
     archiveStorageId: v.optional(v.id("_storage")), // Convex-side blob
     archiveBytes: v.optional(v.number()),
@@ -174,6 +183,39 @@ export default defineSchema({
     props: v.optional(v.record(v.string(), v.any())),
     createdAt: v.number(),
   }).index("by_created", ["createdAt"]),
+
+  /**
+   * Durable billing webhook ledger / replay guard.
+   *
+   * `eventId` is the Standard Webhooks `webhook-id` header. Every processed
+   * delivery is recorded here — including stale, unmatched and ignored ones —
+   * so a redelivery is a recognized duplicate instead of a second state
+   * transition. Entitlement writes insert this row in the same serializable
+   * mutation as the plan/hold patch, so a crash can never lose the dedupe
+   * marker while keeping the entitlement change (or vice versa). No card data
+   * or email is stored: only provider object ids, type, amount/currency and
+   * processing outcome for audit.
+   */
+  billing_webhook_events: defineTable({
+    eventId: v.string(), // webhook-id header (or derived fallback)
+    eventType: v.string(),
+    providerEventAt: v.optional(v.number()),
+    receivedAt: v.number(),
+    outcome: v.string(), // applied | stale | duplicate | conflict | unmatched | hold_applied | hold_released | ...
+    ownerClerkId: v.optional(v.string()),
+    customerId: v.optional(v.string()),
+    subscriptionId: v.optional(v.string()),
+    paymentId: v.optional(v.string()),
+    refundId: v.optional(v.string()),
+    disputeId: v.optional(v.string()),
+    amount: v.optional(v.number()),
+    currency: v.optional(v.string()),
+  })
+    .index("by_event_id", ["eventId"])
+    // Dispute ordering: a release recorded before its hold (out-of-order
+    // delivery) must stop the late hold from re-locking entitlement.
+    .index("by_dispute_id", ["disputeId"])
+    .index("by_received", ["receivedAt"]),
 
   /**
    * CI access tokens. Only the SHA-256 hash is stored — the raw token is

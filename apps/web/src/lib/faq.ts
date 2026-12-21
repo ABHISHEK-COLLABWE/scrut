@@ -4,6 +4,13 @@
  * One source keeps the answer engines reading exactly the words the page
  * shows — and keeps the plans described here matching the pricing cards.
  */
+import {
+  PRO_MONTHLY_USD,
+  PRO_SCANS_PER_MONTH,
+  TRIAL_DAYS,
+  TRIAL_SCANS_PER_DAY,
+} from "./pricing";
+
 export const FAQ_ITEMS = [
   {
     q: "What does Scrut actually check?",
@@ -19,10 +26,10 @@ export const FAQ_ITEMS = [
   },
   {
     q: "Can I try it before paying?",
-    a: "Yes — the live demo at /scan/demo is a complete report from a real scan, open to everyone with no account and no card. It shows the full instrument stack, the evidence behind each finding, and the fix prompts. Scanning your own project needs Pro.",
+    a: `Yes — sign in and the app is free for ${TRIAL_DAYS} days: ${TRIAL_SCANS_PER_DAY} scans a day, and repo archives, single-file checks and live URL scans all share that allowance, with all AI models included. After the trial the app locks until you purchase Pro. You can also open the live demo at /scan/demo any time — a complete report from a real scan, with no account and no card.`,
   },
   {
     q: "How much does Pro cost?",
-    a: "Pro is $25 a month for 10 repo scans, or $250 a year — two months free. It includes live URL scans of a deployed app, billed through Dodo Payments, and you can cancel any time from the dashboard. There is no free scan tier; the demo is the free showcase.",
+    a: `Pro is $${PRO_MONTHLY_USD} a month for ${PRO_SCANS_PER_MONTH} scans (repo, file or live URL), or $250 a year — two months free. New accounts start with a ${TRIAL_DAYS}-day free trial (${TRIAL_SCANS_PER_DAY} scans a day of any kind). Billed through Dodo Payments, and you can cancel any time from the dashboard.`,
   },
 ];

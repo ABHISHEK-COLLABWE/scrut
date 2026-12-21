@@ -46,9 +46,10 @@ describe("CI tokens", () => {
   });
 
   it("spends the plan allowance instead of granting a second one", () => {
-    // Both CI routes gate on Pro and the monthly window; a token is not a plan.
-    expect(scanRoute).toContain("isProUser");
-    expect(scanRoute).toContain("windowLimit: PRO_SCANS_PER_MONTH");
+    // CI spends the owner's entitlement (Pro monthly or trial daily); a token
+    // is not a plan.
+    expect(scanRoute).toContain("getScanAccess(ownerId)");
+    expect(scanRoute).toContain("windowLimit: access.windowLimit");
     expect(scanRoute).toContain("monthlyLimitBody");
   });
 

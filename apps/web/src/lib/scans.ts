@@ -219,12 +219,13 @@ export async function purgeSupersededRuns(keep: {
 export interface CreateScanInput {
   ownerId: string;
   sourceName: string;
-  sourceKind: "zip" | "folder" | "url";
+  sourceKind: "zip" | "folder" | "url" | "file";
   archive: Uint8Array;
   /**
    * The admission gate, applied inside the same mutation as the insert. Null
    * when the caller already knows the account is unlimited — while the paywall
-   * is switched off.
+   * is switched off. Every scan type (repo, single file, live URL) spends the
+   * same allowance slot.
    */
   gate: { since: Date; windowLimit: number } | null;
 }

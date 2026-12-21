@@ -1,4 +1,5 @@
 import { v } from "convex/values";
+import type { MutationCtx } from "../_generated/server";
 import { internalMutation, internalQuery } from "../_generated/server";
 
 /**
@@ -69,12 +70,26 @@ export const ensureUser = internalMutation({
       imageUrl: a.imageUrl,
       emailVerifiedAt: a.emailVerifiedAt,
     };
+    const now = Date.now();
     const existing = await ctx.db
       .query("users")
       .withIndex("by_clerk", (q) => q.eq("clerkId", a.clerkId))
       .unique();
+    // A row predating the free trial gets its clock started on the first
+    // signed-in touch; Pro rows (and past subscribers) never enter a trial.
+    const startsTrial = (row: {
+      plan?: string;
+      trialStartedAt?: number;
+      dodoSubscriptionId?: string;
+    }) =>
+      row.trialStartedAt === undefined &&
+      row.plan !== "pro" &&
+      !row.dodoSubscriptionId;
     if (existing) {
-      await ctx.db.patch(existing._id, profile);
+      await ctx.db.patch(existing._id, {
+        ...profile,
+        ...(startsTrial(existing) ? { trialStartedAt: now } : {}),
+      });
       return existing.id;
     }
     // Account recovery: the Clerk identity changed but the address is the
@@ -90,7 +105,11 @@ export const ensureUser = internalMutation({
         .collect();
       const match = byEmail.length === 1 ? byEmail[0] : undefined;
       if (match) {
-        await ctx.db.patch(match._id, { ...profile, clerkId: a.clerkId });
+        await ctx.db.patch(match._id, {
+          ...profile,
+          clerkId: a.clerkId,
+          ...(startsTrial(match) ? { trialStartedAt: now } : {}),
+        });
         return match.id;
       }
     }
@@ -104,10 +123,11 @@ export const ensureUser = internalMutation({
       name: a.name,
       imageUrl: a.imageUrl,
       emailVerifiedAt: a.emailVerifiedAt,
+      trialStartedAt: now,
       role: "user",
       plan: "free",
       planStatus: "inactive",
-      createdAt: Date.now(),
+      createdAt: now,
     });
     return id;
   },
@@ -121,10 +141,20 @@ export const claimCustomer = internalMutation({
       .query("users")
       .withIndex("by_clerk", (q) => q.eq("clerkId", clerkId))
       .unique();
-    if (!row) return { linked: null };
-    if (row.dodoCustomerId) return { linked: row.dodoCustomerId };
+    if (!row) return { linked: null, conflict: false };
+    if (row.dodoCustomerId) return { linked: row.dodoCustomerId, conflict: false };
+    // Convex has no unique constraint on dodoCustomerId; a customer already
+    // attached to a different account must not be linked twice (it would make
+    // the webhook's .unique() lookup throw and could cross-wire billing).
+    const holder = await ctx.db
+      .query("users")
+      .withIndex("by_dodo_customer", (q) => q.eq("dodoCustomerId", customerId))
+      .unique();
+    if (holder && holder._id !== row._id) {
+      return { linked: null, conflict: true };
+    }
     await ctx.db.patch(row._id, { dodoCustomerId: customerId });
-    return { linked: customerId };
+    return { linked: customerId, conflict: false };
   },
 });
 
@@ -143,9 +173,42 @@ export const clearCustomer = internalMutation({
 });
 
 /**
+ * Record one billing webhook delivery in the durable ledger. Called only from
+ * inside the same serializable mutation as any entitlement/hold state change,
+ * so dedupe and state can never disagree after a crash.
+ */
+async function recordPlanEvent(
+  ctx: MutationCtx,
+  a: {
+    eventId: string;
+    eventType?: string;
+    eventAt?: number;
+    outcome: string;
+    ownerClerkId?: string;
+    customerId?: string;
+    subscriptionId?: string;
+  }
+): Promise<void> {
+  await ctx.db.insert("billing_webhook_events", {
+    eventId: a.eventId,
+    eventType: a.eventType ?? "subscription",
+    providerEventAt: a.eventAt,
+    receivedAt: Date.now(),
+    outcome: a.outcome,
+    ownerClerkId: a.ownerClerkId,
+    customerId: a.customerId,
+    subscriptionId: a.subscriptionId,
+  });
+}
+
+/**
  * Apply a subscription snapshot only if it is newer than the last applied one.
  * The ordering guard is the read, and the write is in the same serializable
  * transaction — a delayed `active` cannot resurrect a cancelled plan.
+ *
+ * Dedupe by webhook event id is also transactional: a redelivered event is
+ * recognized before any write, and every outcome (applied, stale, conflict,
+ * unmatched) is recorded in `billing_webhook_events`.
  */
 export const applyPlan = internalMutation({
   args: {
@@ -156,15 +219,50 @@ export const applyPlan = internalMutation({
     planEventAt: v.optional(v.number()),
     dodoCustomerId: v.optional(v.string()),
     dodoSubscriptionId: v.optional(v.string()),
+    eventId: v.optional(v.string()),
+    eventType: v.optional(v.string()),
   },
   handler: async (ctx, a) => {
+    if (a.eventId) {
+      const seen = await ctx.db
+        .query("billing_webhook_events")
+        .withIndex("by_event_id", (q) => q.eq("eventId", a.eventId!))
+        .unique();
+      if (seen) return "duplicate" as const;
+    }
     const row = await ctx.db
       .query("users")
       .withIndex("by_clerk", (q) => q.eq("clerkId", a.clerkId))
       .unique();
-    if (!row) return "missing" as const;
+    if (!row) {
+      if (a.eventId) {
+        await recordPlanEvent(ctx, {
+          eventId: a.eventId,
+          eventType: a.eventType,
+          eventAt: a.planEventAt,
+          outcome: "unmatched",
+          ownerClerkId: a.clerkId,
+          customerId: a.dodoCustomerId,
+          subscriptionId: a.dodoSubscriptionId,
+        });
+      }
+      return "missing" as const;
+    }
     if (a.planEventAt !== undefined && row.planEventAt !== undefined) {
-      if (row.planEventAt >= a.planEventAt) return "stale" as const;
+      if (row.planEventAt >= a.planEventAt) {
+        if (a.eventId) {
+          await recordPlanEvent(ctx, {
+            eventId: a.eventId,
+            eventType: a.eventType,
+            eventAt: a.planEventAt,
+            outcome: "stale",
+            ownerClerkId: row.clerkId,
+            customerId: a.dodoCustomerId,
+            subscriptionId: a.dodoSubscriptionId,
+          });
+        }
+        return "stale" as const;
+      }
     }
     // Postgres enforced one customer id per row with a unique index; Convex has
     // no unique constraints, so the conflict is checked here. The customer id
@@ -180,15 +278,93 @@ export const applyPlan = internalMutation({
         .unique();
       if (holder && holder._id !== row._id) customerId = undefined;
     }
+    // Subscription ids must also be globally unique: two rows carrying the
+    // same id would make `getBySubscription` throw for every future webhook.
+    // A conflicting event belongs to the other row; never duplicate it here.
+    if (a.dodoSubscriptionId) {
+      const subHolder = await ctx.db
+        .query("users")
+        .withIndex("by_dodo_subscription", (q) =>
+          q.eq("dodoSubscriptionId", a.dodoSubscriptionId!)
+        )
+        .unique();
+      if (subHolder && subHolder._id !== row._id) {
+        if (a.eventId) {
+          await recordPlanEvent(ctx, {
+            eventId: a.eventId,
+            eventType: a.eventType,
+            eventAt: a.planEventAt,
+            outcome: "conflict",
+            ownerClerkId: a.clerkId,
+            customerId: a.dodoCustomerId,
+            subscriptionId: a.dodoSubscriptionId,
+          });
+        }
+        return "conflict" as const;
+      }
+    }
+    // Holds are scoped to the subscription they were recorded against. A new
+    // subscription id supersedes any hold; and a refund hold (unlike an open
+    // dispute) is cleared by a newer successful billing snapshot for the same
+    // subscription, so a later renewal Dodo actually collected restores Pro.
+    const newSubscription =
+      Boolean(row.billingHoldSubscriptionId) &&
+      Boolean(a.dodoSubscriptionId) &&
+      row.billingHoldSubscriptionId !== a.dodoSubscriptionId;
+    const newerPaidCycle =
+      row.billingHold === "refund" &&
+      a.plan === "pro" &&
+      a.planEventAt !== undefined &&
+      row.billingHoldAt !== undefined &&
+      a.planEventAt > row.billingHoldAt;
+    const clearHold = Boolean(row.billingHold) && (newSubscription || newerPaidCycle);
     await ctx.db.patch(row._id, {
       plan: a.plan,
       planStatus: a.planStatus,
       planRenewsAt: a.planRenewsAt,
-      planEventAt: a.planEventAt,
+      // A snapshot with no provider timestamp must not erase the ordering
+      // watermark: a later late-delivered stale event would then be accepted.
+      ...(a.planEventAt !== undefined ? { planEventAt: a.planEventAt } : {}),
       ...(customerId ? { dodoCustomerId: customerId } : {}),
       ...(a.dodoSubscriptionId ? { dodoSubscriptionId: a.dodoSubscriptionId } : {}),
+      ...(clearHold
+        ? {
+            billingHold: undefined,
+            billingHoldSubscriptionId: undefined,
+            billingHoldAt: undefined,
+            billingHoldRef: undefined,
+          }
+        : {}),
     });
+    if (a.eventId) {
+      await recordPlanEvent(ctx, {
+        eventId: a.eventId,
+        eventType: a.eventType,
+        eventAt: a.planEventAt,
+        outcome: "applied",
+        ownerClerkId: row.clerkId,
+        customerId: customerId ?? a.dodoCustomerId,
+        subscriptionId: a.dodoSubscriptionId,
+      });
+    }
     return "applied" as const;
+  },
+});
+
+/** Ops-only eligibility switch. Absent/active means the account may hold Pro. */
+export const setAccountStatus = internalMutation({
+  args: {
+    clerkId: v.string(),
+    status: v.union(v.literal("active"), v.literal("suspended"), v.literal("disabled")),
+  },
+  handler: async (ctx, { clerkId, status }) => {
+    const row = await ctx.db
+      .query("users")
+      .withIndex("by_clerk", (q) => q.eq("clerkId", clerkId))
+      .unique();
+    if (!row) return false;
+    await ctx.db.patch(row._id, { accountStatus: status });
+    return true;
   },
 });
 

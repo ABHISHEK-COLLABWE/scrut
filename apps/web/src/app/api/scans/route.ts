@@ -1,22 +1,19 @@
 import { statfs } from "node:fs/promises";
 import { NextResponse } from "next/server";
 import { revalidateTag } from "next/cache";
-import { createScan, countCompletedScans, scanListTag } from "@/lib/scans";
+import { createScan, scanListTag } from "@/lib/scans";
 import { ArchiveStoreError } from "@/lib/archive-store";
 import { dispatchInlineScan } from "@/lib/scan-dispatch";
 import {
   PAYWALL_ENABLED,
   monthlyLimitBody,
-  startOfUtcMonth,
-  upgradeRequiredBody,
+  trialDailyLimitBody,
 } from "@/lib/trials";
-import { PRO_SCANS_PER_MONTH } from "@/lib/pricing";
 import {
   getOwnerId,
   ensureUser,
   refreshUserProfile,
-  hasProPlan,
-  hasLiveUrlScans,
+  getScanAccess,
 } from "@/lib/auth";
 import { buildZip, shouldSkipPath, safeEntryPath, topFolderName, ZipError } from "@/lib/zip";
 import { preflightZip, UnsafeArchiveError } from "@/lib/pipeline/extract";
@@ -135,27 +132,22 @@ export async function POST(req: Request) {
   // Refuse before reading a body when the worker is already behind.
   if (await queueIsFull()) return queueBusyResponse();
 
-  // There is no free scan tier: a signed-in account without Pro is refused
-  // before any upload bytes are read, and the live demo stays the free
-  // showcase. Pro gets a fixed number of completed repo scans per UTC month.
-  // Enforced server-side: a client-side check is decoration, and a loop of
-  // POSTs would bypass it. While PAYWALL_ENABLED is false this gate is skipped.
-  const monthStart = startOfUtcMonth();
-  const isPro = PAYWALL_ENABLED ? await hasProPlan() : true;
-  if (PAYWALL_ENABLED && !isPro) {
-    return NextResponse.json(upgradeRequiredBody(), { status: 402 });
-  }
-  const usedThisMonth = await countCompletedScans(ownerId, monthStart);
-  if (PAYWALL_ENABLED && isPro && usedThisMonth >= PRO_SCANS_PER_MONTH) {
-    return NextResponse.json(monthlyLimitBody(), { status: 402 });
+  // Entitlement: Pro gets the monthly scan allowance; an active 7-day trial
+  // gets 2 scans per UTC day; everyone else is locked and refused before any
+  // upload bytes are read. Every scan type — repo archive, single file
+  // (?kind=file) and live URL — shares that same allowance. Enforced
+  // server-side: a client-side check is decoration, and a loop of POSTs would
+  // bypass it. While PAYWALL_ENABLED is false this gate is skipped.
+  const access = await getScanAccess(ownerId);
+  if (!access.ok) {
+    return NextResponse.json(access.body, { status: 402 });
   }
   // The check above is the cheap exit — it refuses before any upload bytes are
   // read. Admission itself is decided inside the insert: this gate rides the
   // create mutation, so parallel requests cannot all pass a separate count.
-  const gate =
-    PAYWALL_ENABLED && isPro
-      ? { since: monthStart, windowLimit: PRO_SCANS_PER_MONTH }
-      : null;
+  const gate = PAYWALL_ENABLED
+    ? { since: access.since, windowLimit: access.windowLimit }
+    : null;
 
   let form: FormData;
   try {
@@ -176,6 +168,7 @@ export async function POST(req: Request) {
   const single = form.get("file");
   const many = form.getAll("files").filter((f): f is File => f instanceof File);
   const pastedUrl = form.get("url");
+  const kind = String(form.get("kind") ?? "");
 
   // The IP window above cannot bound a single account (shared NAT/proxies),
   // so the durable per-account budget takes over here — after the shape is
@@ -190,19 +183,9 @@ export async function POST(req: Request) {
   // Validated here AND re-validated in the pipeline — a private address must
   // fail before a scan row is ever created, not only when the work starts.
   if (!(single instanceof File) && many.length === 0 && pastedUrl) {
-    // Live URL scans are a Pro entitlement. Enforced before the target is even
-    // validated so a free account cannot use the endpoint as a probe; the
-    // dashboard locks the row from the same database plan check.
-    const liveUrls = PAYWALL_ENABLED ? await hasLiveUrlScans() : true;
-    if (!liveUrls) {
-      return NextResponse.json(
-        {
-          error: "pro_required",
-          message: "Live URL scans are a Pro feature. Upgrade to attack a running app.",
-        },
-        { status: 403 }
-      );
-    }
+    // Live URL scans are allowed during the trial and on Pro; both are already
+    // checked by getScanAccess above, and the scan spends one allowance slot
+    // through the same gate. Locked accounts never reach this branch.
     let target: URL;
     try {
       target = validateTargetUrl(String(pastedUrl));
@@ -230,7 +213,10 @@ export async function POST(req: Request) {
       if (created.reason === "active_limit") {
         return tooMany(60, "A scan is already running for this account. Wait for it to finish.");
       }
-      return NextResponse.json(monthlyLimitBody(), { status: 402 });
+      return NextResponse.json(
+        access.trialActive ? trialDailyLimitBody() : monthlyLimitBody(),
+        { status: 402 }
+      );
     }
     const scan = created.scan;
     trackFunnel("scan_started", { ownerId, props: { kind: "url" } });
@@ -243,19 +229,48 @@ export async function POST(req: Request) {
       scanId: scan.id,
       sourceName,
       sourceKind: "url",
-      scansLeft: Math.max(0, PRO_SCANS_PER_MONTH - usedThisMonth - 1),
+      scansLeft: Math.max(0, access.scansLeft - 1),
     });
   }
 
   let archive: Buffer;
   let sourceName: string;
-  let sourceKind: "zip" | "folder";
+  let sourceKind: "zip" | "folder" | "file";
 
   try {
     if (single instanceof File) {
-      if (!single.name.toLowerCase().endsWith(".zip")) {
+      if (kind === "file") {
+        // Single-file vulnerability check: the worker scans archives, so one
+        // source file is packed as a one-entry zip under its own name. It is
+        // a scan like any other and spends one slot of the daily/monthly
+        // allowance through the same gate.
+        if (single.size > MAX_BYTES) {
+          return badRequest(`File too large (max ${MAX_UPLOAD_MB} MB).`, 413);
+        }
+        if (single.size === 0) return badRequest("That file is empty.");
+        const bytes = new Uint8Array(await single.arrayBuffer());
+        if (bytes.includes(0)) {
+          return badRequest(
+            "Upload a source or text file. Binary files cannot be checked one file at a time — zip the project to scan it."
+          );
+        }
+        // No text content guard here, for the same reason the .zip path has
+        // none: the file is packed into the archive and the pipeline treats
+        // it as untrusted data. The LIVE prompt-injection rule would reject
+        // legitimate source files that contain injection-shaped text (for
+        // example an SQL dump storing AI prompts) — exactly what this check
+        // exists to scan.
+        const entryPath = safeEntryPath(single.name) ?? "file";
+        const built = buildZip([{ path: entryPath, data: bytes }]);
+        if (built.archive.byteLength > MAX_BYTES) {
+          return badRequest(`File too large (max ${MAX_UPLOAD_MB} MB).`, 413);
+        }
+        archive = built.archive;
+        sourceName = single.name.slice(0, 80) || "file";
+        sourceKind = "file";
+      } else if (!single.name.toLowerCase().endsWith(".zip")) {
         return badRequest("Upload a .zip of your project, or paste the folder itself.");
-      }
+      } else {
       if (single.size > MAX_BYTES) {
         return badRequest(`Archive too large (max ${MAX_UPLOAD_MB} MB).`, 413);
       }
@@ -285,6 +300,7 @@ export async function POST(req: Request) {
       }
       sourceName = single.name.replace(/\.zip$/i, "").slice(0, 80) || "upload";
       sourceKind = "zip";
+      }
     } else if (many.length > 0) {
       const rawPaths = form.getAll("paths").map((p) => String(p));
       const entries = await Promise.all(
@@ -352,7 +368,10 @@ export async function POST(req: Request) {
     if (created.reason === "active_limit") {
       return tooMany(60, "A scan is already running for this account. Wait for it to finish.");
     }
-    return NextResponse.json(monthlyLimitBody(), { status: 402 });
+    return NextResponse.json(
+      access.trialActive ? trialDailyLimitBody() : monthlyLimitBody(),
+      { status: 402 }
+    );
   }
   const scan = created.scan;
   trackFunnel("scan_started", { ownerId, props: { kind: sourceKind } });
@@ -368,6 +387,6 @@ export async function POST(req: Request) {
     scanId: scan.id,
     sourceName,
     sourceKind,
-    scansLeft: Math.max(0, PRO_SCANS_PER_MONTH - usedThisMonth - 1),
+    scansLeft: Math.max(0, access.scansLeft - 1),
   });
 }

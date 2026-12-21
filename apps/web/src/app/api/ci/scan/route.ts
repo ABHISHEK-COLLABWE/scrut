@@ -1,17 +1,11 @@
 import { NextResponse } from "next/server";
 import { revalidateTag } from "next/cache";
 import { data } from "@scrut/db";
-import { createScan, countCompletedScans, scanListTag } from "@/lib/scans";
+import { createScan, scanListTag } from "@/lib/scans";
 import { dispatchInlineScan } from "@/lib/scan-dispatch";
-import { isProUser } from "@/lib/auth";
+import { getScanAccess } from "@/lib/auth";
 import { bearerToken, hashCiToken } from "@/lib/ci-token";
-import { PRO_SCANS_PER_MONTH } from "@/lib/pricing";
-import {
-  PAYWALL_ENABLED,
-  monthlyLimitBody,
-  startOfUtcMonth,
-  upgradeRequiredBody,
-} from "@/lib/trials";
+import { monthlyLimitBody, PAYWALL_ENABLED, trialDailyLimitBody } from "@/lib/trials";
 import { preflightZip, UnsafeArchiveError } from "@/lib/pipeline/extract";
 import { queueBusyResponse, queueIsFull } from "@/lib/queue";
 import { rateLimit, tooMany } from "@/lib/rate-limit";
@@ -73,20 +67,16 @@ export async function POST(req: Request) {
     );
   }
 
-  // No free scans: a token spends the same Pro allowance as the dashboard.
-  const isPro = PAYWALL_ENABLED ? await isProUser(ownerId) : true;
-  if (PAYWALL_ENABLED && !isPro) {
-    return NextResponse.json(upgradeRequiredBody(), { status: 402 });
+  // A token is not a second plan: it spends the same entitlement as the
+  // dashboard (Pro monthly allowance, or the trial's 2 scans a day of any
+  // kind).
+  const access = await getScanAccess(ownerId);
+  if (!access.ok) {
+    return NextResponse.json(access.body, { status: 402 });
   }
-  const monthStart = startOfUtcMonth();
-  const usedThisMonth = await countCompletedScans(ownerId, monthStart);
-  if (PAYWALL_ENABLED && isPro && usedThisMonth >= PRO_SCANS_PER_MONTH) {
-    return NextResponse.json(monthlyLimitBody(), { status: 402 });
-  }
-  const gate =
-    PAYWALL_ENABLED && isPro
-      ? { since: monthStart, windowLimit: PRO_SCANS_PER_MONTH }
-      : null;
+  const gate = PAYWALL_ENABLED
+    ? { since: access.since, windowLimit: access.windowLimit }
+    : null;
 
   if (await queueIsFull()) return queueBusyResponse();
 
@@ -185,7 +175,10 @@ export async function POST(req: Request) {
     if (created.reason === "active_limit") {
       return tooMany(60, "A scan is already running for this account. Wait for it to finish.");
     }
-    return NextResponse.json(monthlyLimitBody(), { status: 402 });
+    return NextResponse.json(
+      access.trialActive ? trialDailyLimitBody() : monthlyLimitBody(),
+      { status: 402 }
+    );
   }
 
   const scan = created.scan;
@@ -199,7 +192,7 @@ export async function POST(req: Request) {
       ok: true,
       scanId: scan.id,
       sourceName,
-      scansLeft: Math.max(0, PRO_SCANS_PER_MONTH - usedThisMonth - 1),
+      scansLeft: Math.max(0, access.scansLeft - 1),
       pollUrl: `/api/ci/scan/${scan.id}`,
       dashboardUrl: `/scan/${scan.id}`,
     },

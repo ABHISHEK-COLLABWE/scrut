@@ -32,6 +32,12 @@ import {
  */
 const MOTION_BOOTSTRAP = `try{(function(){if(window.matchMedia("(prefers-reduced-motion: reduce)").matches)return;var d=document.documentElement;d.classList.add("motion-pending");window.__veprocMotionFallback=setTimeout(function(){d.classList.remove("motion-pending")},3500)})()}catch(e){}`;
 
+// Runs before the hero parses. A Clerk session cookie means the header should
+// show the account pill, not Sign Up; the hint hides the Sign Up label on the
+// very first paint while the account island chunk loads. HeroClerkAccount
+// removes the attribute if Clerk then resolves signed-out or never arrives.
+const SESSION_BOOTSTRAP = `try{(function(){var c=document.cookie||"";var m=c.match(/(?:^|;\\s*)__client_uat=([^;]*)/);if((m&&m[1]!=="0")||/(?:^|;\\s*)__session=[^;]/.test(c)){document.documentElement.setAttribute("data-clerk-session","1")}})()}catch(e){}`;
+
 export const metadata: Metadata = pageMetadata({
   path: "/",
   title: SITE_TITLE,
@@ -57,6 +63,7 @@ export default function Landing() {
   return (
     <>
       <script dangerouslySetInnerHTML={{ __html: MOTION_BOOTSTRAP }} />
+      <script dangerouslySetInnerHTML={{ __html: SESSION_BOOTSTRAP }} />
       {/* `.landing` carries the tokens the reused sections below need; the
           hero scopes itself under .veproc2 and is unaffected. `isolate` is
           what lets the column rules paint over the white ground and under the

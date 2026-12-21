@@ -28,7 +28,7 @@ function renewalLine(billing: BillingSummary): string {
   if (billing.cancelled) {
     return date ? `Pro until ${date}, then back to Free.` : "Cancellation scheduled.";
   }
-  return date ? `Renews ${date}.` : "10 repo scans and live URL scans.";
+  return date ? `Renews ${date}.` : "10 scans a month — repo, file or live URL.";
 }
 
 /** Clerk accounts can carry no image; the fallback is a letter, not a blank. */
@@ -67,6 +67,8 @@ export function DashboardSidebar(props: {
     used: number;
     exhausted: boolean;
     isPro: boolean;
+    trialActive?: boolean;
+    trialEndsAt?: number | null;
     paywallEnabled: boolean;
   } | null;
   /** The account's Dodo subscription state; null on the fixture preview. */
@@ -140,32 +142,69 @@ export function DashboardSidebar(props: {
         </div>
       )}
 
-      {/* The plan notice. There is no free scan tier: an unpaid account is
-          told scanning is a Pro feature and pointed at the demo, while a Pro
-          account only sees the card once this month's scans are used. Upgrade
-          lands on the landing's pricing section. */}
-      {props.allowance && props.allowance.paywallEnabled && !props.allowance.isPro && (
-        <div className="mx-3 mb-3 rounded-xl border border-[#E3E3DE] bg-white p-3">
-          <p className="text-[12px] font-medium">Scanning is a Pro feature</p>
-          <p className="mt-1 text-[11.5px] leading-relaxed text-[#6B6B66]">
-            Pro includes {props.allowance.limit} repo scans a month. The live
-            demo is free.
-          </p>
-          <Link
-            href="/#pricing"
-            className="mt-2 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12px] font-semibold text-white"
-            style={{ background: GREEN }}
-          >
-            Upgrade to Pro
-          </Link>
-        </div>
-      )}
+      {/* The plan notice. A trial account sees what is left today and when
+          the 7-day trial ends; an account whose trial has ended is told
+          scanning is locked until Pro is purchased and pointed at the free
+          demo; a Pro account only sees the card once this month's scans are
+          used. Upgrade lands on the landing's pricing section. */}
+      {props.allowance &&
+        props.allowance.paywallEnabled &&
+        !props.allowance.isPro &&
+        props.allowance.trialActive && (
+          <div className="mx-3 mb-3 rounded-xl border border-[#E3E3DE] bg-white p-3">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[12px] font-medium">Free trial</p>
+              <span
+                className="rounded-full px-1.5 py-[1px] text-[10px] font-bold tracking-[0.08em]"
+                style={{ background: GREEN_SOFT, color: "#3E7D1F" }}
+              >
+                TRIAL
+              </span>
+            </div>
+            <p className="mt-1 text-[11.5px] leading-relaxed text-[#6B6B66]">
+              {props.allowance.left} of {props.allowance.limit} scans left today
+              — repo, file or live URL. All AI models are included.
+              {props.allowance.trialEndsAt
+                ? ` Trial ends ${new Date(props.allowance.trialEndsAt).toLocaleDateString(
+                    "en-US",
+                    { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }
+                  )}.`
+                : ""}
+            </p>
+            <Link
+              href="/#pricing"
+              className="mt-2 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12px] font-semibold text-white"
+              style={{ background: GREEN }}
+            >
+              Start your trial
+            </Link>
+          </div>
+        )}
+      {props.allowance &&
+        props.allowance.paywallEnabled &&
+        !props.allowance.isPro &&
+        !props.allowance.trialActive && (
+          <div className="mx-3 mb-3 rounded-xl border border-[#E3E3DE] bg-white p-3">
+            <p className="text-[12px] font-medium">Scanning is locked</p>
+            <p className="mt-1 text-[11.5px] leading-relaxed text-[#6B6B66]">
+              Your free trial has ended. Purchase Pro to start scanning again —
+              repo, file and live URL scans are included. The live demo is free.
+            </p>
+            <Link
+              href="/#pricing"
+              className="mt-2 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12px] font-semibold text-white"
+              style={{ background: GREEN }}
+            >
+              Purchase Pro
+            </Link>
+          </div>
+        )}
       {props.allowance && props.allowance.paywallEnabled && props.allowance.isPro && props.allowance.exhausted && (
         <div className="mx-3 mb-3 rounded-xl border border-[#E3E3DE] bg-white p-3">
           <p className="text-[12px] font-medium">This month&apos;s scans are used</p>
           <p className="mt-1 text-[11.5px] leading-relaxed text-[#6B6B66]">
-            Pro includes {props.allowance.limit} repo scans a month. The
-            allowance resets on the 1st (UTC).
+            Pro includes {props.allowance.limit} scans a month — repo, file or
+            live URL. The allowance resets on the 1st (UTC).
           </p>
         </div>
       )}

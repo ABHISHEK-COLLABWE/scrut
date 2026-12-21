@@ -134,6 +134,8 @@ export const createGated = internalMutation({
       )
       .order("desc")
       .take(200);
+    // Every scan type counts the same: repo archives, single-file checks and
+    // live URL scans all spend one slot of the day's or month's allowance.
     const used = started.filter((row) => row.status !== "failed").length;
     if (used >= limit) {
       return { ok: false as const, used, reason: "free_limit" as const };
@@ -222,10 +224,14 @@ export const listByOwnerWithChildren = internalQuery({
 });
 
 export const countCompleted = internalQuery({
-  args: { ownerId: v.string(), since: v.optional(v.number()) },
+  args: {
+    ownerId: v.string(),
+    since: v.optional(v.number()),
+  },
   handler: async (ctx, { ownerId, since }) => {
     // The index narrows the scan to this owner's `done` rows (and, when a
     // window is given, only those created inside it) before anything is read.
+    // All scan types count: repo, single file and live URL share one allowance.
     const rows = await ctx.db
       .query("scans")
       .withIndex("by_owner_status_created", (q) =>

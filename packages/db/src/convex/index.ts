@@ -31,7 +31,13 @@ export interface UserRow {
   planEventAt: Date | null;
   dodoCustomerId: string | null;
   dodoSubscriptionId: string | null;
+  accountStatus: string | null;
+  billingHold: string | null;
+  billingHoldSubscriptionId: string | null;
+  billingHoldAt: Date | null;
+  billingHoldRef: string | null;
   emailVerifiedAt: Date | null;
+  trialStartedAt: Date | null;
   createdAt: Date;
 }
 
@@ -128,7 +134,13 @@ function toUser(doc: Doc<"users">): UserRow {
     planEventAt: ms(doc.planEventAt),
     dodoCustomerId: doc.dodoCustomerId ?? null,
     dodoSubscriptionId: doc.dodoSubscriptionId ?? null,
+    accountStatus: doc.accountStatus ?? null,
+    billingHold: doc.billingHold ?? null,
+    billingHoldSubscriptionId: doc.billingHoldSubscriptionId ?? null,
+    billingHoldAt: ms(doc.billingHoldAt),
+    billingHoldRef: doc.billingHoldRef ?? null,
     emailVerifiedAt: ms(doc.emailVerifiedAt),
+    trialStartedAt: ms(doc.trialStartedAt),
     createdAt: msOrNow(doc.createdAt),
   };
 }
@@ -353,12 +365,15 @@ export const data = {
         emailVerifiedAt: input.emailVerifiedAt?.getTime(),
       });
     },
-    async claimCustomer(clerkId: string, customerId: string): Promise<string | null> {
+    async claimCustomer(
+      clerkId: string,
+      customerId: string
+    ): Promise<{ linked: string | null; conflict: boolean }> {
       const res = await m(internal.functions.users.claimCustomer, {
         clerkId,
         customerId,
       });
-      return res.linked;
+      return { linked: res.linked, conflict: res.conflict };
     },
     async clearCustomer(clerkId: string, customerId: string): Promise<boolean> {
       const res = await m(internal.functions.users.clearCustomer, {
@@ -375,7 +390,9 @@ export const data = {
       planEventAt?: Date | null;
       dodoCustomerId?: string | null;
       dodoSubscriptionId?: string | null;
-    }): Promise<"applied" | "stale" | "missing"> {
+      eventId?: string | null;
+      eventType?: string | null;
+    }): Promise<"applied" | "stale" | "missing" | "duplicate" | "conflict"> {
       return m(internal.functions.users.applyPlan, {
         clerkId: input.clerkId,
         plan: input.plan,
@@ -384,6 +401,79 @@ export const data = {
         planEventAt: input.planEventAt?.getTime(),
         dodoCustomerId: input.dodoCustomerId ?? undefined,
         dodoSubscriptionId: input.dodoSubscriptionId ?? undefined,
+        eventId: input.eventId ?? undefined,
+        eventType: input.eventType ?? undefined,
+      });
+    },
+  },
+
+  /**
+   * Billing event ledger and entitlement holds (refunds, disputes). Separate
+   * from `users` because these never rewrite the plan snapshot — `applyPlan`
+   * stays the only plan writer, and these mutations dedupe by the same
+   * webhook-id key in the same ledger.
+   */
+  billing: {
+    async recordEvent(input: {
+      eventId: string;
+      eventType: string;
+      eventAt?: Date | null;
+      outcome: string;
+      ownerClerkId?: string | null;
+      customerId?: string | null;
+      subscriptionId?: string | null;
+      paymentId?: string | null;
+      refundId?: string | null;
+      disputeId?: string | null;
+      amount?: number | null;
+      currency?: string | null;
+    }): Promise<"recorded" | "duplicate"> {
+      return m(internal.functions.billing.recordEvent, {
+        eventId: input.eventId,
+        eventType: input.eventType,
+        eventAt: input.eventAt?.getTime(),
+        outcome: input.outcome,
+        ownerClerkId: input.ownerClerkId ?? undefined,
+        customerId: input.customerId ?? undefined,
+        subscriptionId: input.subscriptionId ?? undefined,
+        paymentId: input.paymentId ?? undefined,
+        refundId: input.refundId ?? undefined,
+        disputeId: input.disputeId ?? undefined,
+        amount: input.amount ?? undefined,
+        currency: input.currency ?? undefined,
+      });
+    },
+    async applyHold(input: {
+      eventId: string;
+      eventType: string;
+      eventAt?: Date | null;
+      clerkId: string;
+      kind: "refund" | "dispute";
+      action: "hold" | "release";
+      holdRef: string;
+      subscriptionId?: string | null;
+      customerId?: string | null;
+      paymentId?: string | null;
+      refundId?: string | null;
+      disputeId?: string | null;
+      amount?: number | null;
+      currency?: string | null;
+    }): Promise<"applied" | "duplicate" | "missing" | "stale"> {
+      return m(internal.functions.billing.applyBillingHold, {
+        eventId: input.eventId,
+        eventType: input.eventType,
+        eventAt: input.eventAt?.getTime(),
+        clerkId: input.clerkId,
+        kind: input.kind,
+        action: input.action,
+        holdRef: input.holdRef,
+        subscriptionId: input.subscriptionId ?? undefined,
+        customerId: input.customerId ?? undefined,
+        paymentId: input.paymentId ?? undefined,
+        refundId: input.refundId ?? undefined,
+        disputeId: input.disputeId ?? undefined,
+        amount: input.amount ?? undefined,
+        currency: input.currency ?? undefined,
       });
     },
   },
@@ -402,7 +492,11 @@ export const data = {
      */
     async createGated(
       input: ScanCreateInput,
-      gate: { since: Date; windowLimit: number; activeLimit?: number }
+      gate: {
+        since: Date;
+        windowLimit: number;
+        activeLimit?: number;
+      }
     ): Promise<
       | { ok: true; scan: ScanRow }
       | { ok: false; used: number; reason: "active" | "free_limit" }

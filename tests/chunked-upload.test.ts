@@ -111,7 +111,7 @@ describe("chunked route wiring", () => {
       idx("arcjetGuard(req)"),
       idx("getOwnerId()"),
       idx("ensureUser()"),
-      idx("countCompletedScans(ownerId"),
+      idx("getScanAccess(ownerId"),
       idx("arcjetUserGuard(req"),
       // Admission is the insert itself: the daily gate rides createGated, so
       // parallel starts cannot all pass a separate count.
@@ -121,7 +121,7 @@ describe("chunked route wiring", () => {
     for (let i = 1; i < order.length; i++) {
       expect(order[i]).toBeGreaterThan(order[i - 1]);
     }
-    expect(route).toContain("windowLimit: PRO_SCANS_PER_MONTH");
+    expect(route).toContain("windowLimit: access.windowLimit");
     expect(route).toContain("activeLimit: 1");
     // The row opens as "uploading" — chunks land only while it says so.
     expect(route).toContain('status: "uploading",');
@@ -423,7 +423,9 @@ describe("a stalled upload ends honestly", () => {
     expect(block).toContain('finalized.reason === "not-uploading"');
     // Any other reason (gap/empty/missing) rejects and retires the row — the
     // old `return ok` sent the user to a scan that could never run.
-    expect(block.indexOf("await dropUpload();")).toBeLessThan(block.indexOf("const monthStart"));
+    expect(block.indexOf("await dropUpload();")).toBeLessThan(
+      block.indexOf("getScanAccess(ownerId)")
+    );
     expect(block).toContain("Pieces of the upload are missing");
   });
 

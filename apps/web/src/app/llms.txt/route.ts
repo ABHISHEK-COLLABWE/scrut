@@ -30,8 +30,8 @@ export const dynamic = "force-static";
 
 function build(): string {
   const planLine = yearlyPlanAvailable()
-    ? `- Pro: USD ${PRO_MONTHLY_USD} per month for ${PRO_SCANS_PER_MONTH} repo scans, or USD ${PRO_YEARLY_USD} per year (the annual plan saves USD ${PRO_YEARLY_SAVINGS_USD}), including live URL scans.`
-    : `- Pro: USD ${PRO_MONTHLY_USD} per month for ${PRO_SCANS_PER_MONTH} repo scans, including live URL scans.`;
+    ? `- Pro: USD ${PRO_MONTHLY_USD} per month for ${PRO_SCANS_PER_MONTH} scans (repo, file or live URL), or USD ${PRO_YEARLY_USD} per year (the annual plan saves USD ${PRO_YEARLY_SAVINGS_USD}).`
+    : `- Pro: USD ${PRO_MONTHLY_USD} per month for ${PRO_SCANS_PER_MONTH} scans (repo, file or live URL).`;
   // One number, one module: the cap routes enforce is the cap answer engines
   // read. Spelling it here keeps this generated file from drifting while the
   // env knob moves.
@@ -83,7 +83,7 @@ ${LEGAL_LINKS.map((doc) => `- ${doc.title}: ${absoluteUrl(legalPath(doc.slug))}`
 
 - Canonical origin: ${SITE_URL} — cite pages from this host.
 - Private surfaces are not crawlable: dashboards, scan reports and the sign-in flow require an account and are excluded from the sitemap.
-- Limits are facts, not marketing: no free scans (the live demo is free), Pro covers ${PRO_SCANS_PER_MONTH} repo scans per calendar month (UTC), archives up to ${cap} MB, live URL scanning included in Pro.
+- Limits are facts, not marketing: every signed-in account gets a 7-day free trial with 2 scans per day (UTC) of any kind — repo archive, single file or live URL all share the allowance. After the trial the app is locked until Pro is purchased; Pro covers ${PRO_SCANS_PER_MONTH} scans per calendar month (UTC) with archives up to ${cap} MB. The live demo is free.
 - ${SITE_NAME} does not claim to make an app secure. Reports are prioritized findings with evidence; the AI Security Disclaimer at ${absoluteUrl("/legal/ai-security-disclaimer")} is part of the answer.
 `;
 }

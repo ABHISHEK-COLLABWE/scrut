@@ -13,9 +13,28 @@
  */
 
 import { useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import BrandMark from "@/components/BrandMark";
 import HoverPrefetchLink from "@/components/HoverPrefetchLink";
+import { hasClerkSessionCookie } from "@/lib/clerk-availability";
+
+/* The signed-in account pill (Clerk avatar + menu). Loaded as a separate
+   client chunk only when the visitor carries a session cookie, so the landing
+   stays Clerk-free for signed-out visitors. The loading placeholder keeps the
+   white pill's footprint while that chunk arrives; the pre-paint session hint
+   already hides its label, so no Sign Up text flashes. */
+const HeroClerkAccount = dynamic(() => import("./HeroClerkAccount"), {
+  ssr: false,
+  loading: () => (
+    <span className="sign-up" aria-hidden="true">
+      <span className="roll-label">
+        <span className="roll-text">Sign Up</span>
+        <span className="roll-text roll-text-ghost">Sign Up</span>
+      </span>
+    </span>
+  ),
+});
 
 /* Mirrors the CSS collapse rules: tablet, and portrait tablets. Mobile is
    included by the max-width arm. */
@@ -57,9 +76,21 @@ function RollingLabel({ text }: { text: string }) {
   );
 }
 
+/* The signed-out header pill. Rendered on the server so crawlers and no-JS
+   visitors see it; the pre-paint session hint hides its label for signed-in
+   visitors until the account island swaps it out. */
+function SignUpLink() {
+  return (
+    <Link className="sign-up" href="/sign-up">
+      <RollingLabel text="Sign Up" />
+    </Link>
+  );
+}
+
 export default function LandingHero() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [narrow, setNarrow] = useState(false);
+  const [hasSession, setHasSession] = useState(false);
   const [now, setNow] = useState(() => new Date());
   const headerRef = useRef<HTMLElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -67,6 +98,13 @@ export default function LandingHero() {
   const ctasRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const [videoReady, setVideoReady] = useState(false);
+
+  /* A session cookie flips the header from Sign Up to the Clerk account pill.
+     Read after mount only: the server has no business rendering per-visitor
+     auth state on a cacheable landing. */
+  useEffect(() => {
+    setHasSession(hasClerkSessionCookie());
+  }, []);
 
   /* The backdrop is a decorative clip. Paint its poster immediately and attach
      the source only after the page has loaded and the browser is idle, so the
@@ -231,9 +269,6 @@ export default function LandingHero() {
               <a className="nav-link" href="#faqs">
                 <RollingLabel text="FAQs" />
               </a>
-              <Link className="nav-link" href="/waitlist">
-                <RollingLabel text="Waitlist" />
-              </Link>
             </nav>
 
             <div className="time-panel">
@@ -248,9 +283,11 @@ export default function LandingHero() {
               </span>
             </div>
 
-            <Link className="sign-up" href="/sign-up">
-              <RollingLabel text="Sign Up" />
-            </Link>
+            {hasSession ? (
+              <HeroClerkAccount fallback={<SignUpLink />} />
+            ) : (
+              <SignUpLink />
+            )}
           </div>
 
           <button
@@ -287,9 +324,11 @@ export default function LandingHero() {
             </p>
 
             <div ref={ctasRef} className="hero-ctas">
-              {/* Auth-gated: an in-viewport prefetch only earns a redirect to
-                  sign-in, so let the click do the work. */}
-              <HoverPrefetchLink href="/#pricing" prefetch={false} className="primary-cta">
+              {/* Signed-out visitors land on the sign-in page (Clerk's
+                  fallback sends them on to the dashboard). It is an auth
+                  route, so the hover intent prefetch stays off and the click
+                  does the work. */}
+              <HoverPrefetchLink href="/sign-in" prefetch={false} className="primary-cta">
                 <span className="label">
                   <RollingLabel text="Get started" />
                 </span>
@@ -318,11 +357,6 @@ export default function LandingHero() {
                 </span>
               </HoverPrefetchLink>
             </div>
-
-            <Link href="/waitlist" className="hero-waitlist">
-              Join the founding beta — locked early price
-              <span aria-hidden="true">→</span>
-            </Link>
           </div>
         </section>
       </section>

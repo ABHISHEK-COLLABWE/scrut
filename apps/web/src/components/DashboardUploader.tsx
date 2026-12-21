@@ -6,11 +6,32 @@ import Link from "next/link";
 import Icon from "./Icon";
 import { GREEN } from "./DashboardSidebar";
 import { CHUNK_SIZE_BYTES, SLICE_ATTEMPTS, uploadWorkers } from "@/lib/upload-limit";
+import { PRO_SCANS_PER_MONTH, TRIAL_DAYS } from "@/lib/pricing";
 
 const INK = "#17181C";
 const RED_TEXT = "#B3261E";
 
-type Busy = "file" | "url" | null;
+/**
+ * How long the scan-start request may wait before the UI gives up and tells
+ * the user the scan failed. A start that hangs leaves the button spinning
+ * forever; the timeout turns that into an honest error the user can retry.
+ */
+const SCAN_START_TIMEOUT_MS = 5000;
+const SCAN_START_FAILED =
+  "The scan failed to start — the server did not answer in 5 seconds. Try again.";
+
+/** Fetch with an abort timer for scan-start requests. */
+async function fetchScanStart(url: string, init: RequestInit): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), SCAN_START_TIMEOUT_MS);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+type Busy = "file" | "url" | "single" | null;
 
 /**
  * The dashboard's run starters: drop the project's .zip here (or click to
@@ -18,9 +39,17 @@ type Busy = "file" | "url" | null;
  * re-validated server-side — magic bytes, size, URL scope, the free-scan cap —
  * and the run's id in the answer is the door to the live map.
  */
-export default function DashboardUploader({ liveUrlScans }: { liveUrlScans: boolean }) {
+export default function DashboardUploader({
+  liveUrlScans,
+  locked = false,
+}: {
+  liveUrlScans: boolean;
+  /** True once the 7-day trial has ended without Pro: scanning is locked. */
+  locked?: boolean;
+}) {
   const router = useRouter();
   const [file, setFile] = useState<File | null>(null);
+  const [singleFile, setSingleFile] = useState<File | null>(null);
   const [url, setUrl] = useState("");
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState<Busy>(null);
@@ -40,17 +69,49 @@ export default function DashboardUploader({ liveUrlScans }: { liveUrlScans: bool
     setError(null);
   }
 
+  function acceptSingle(candidate: File | null) {
+    if (!candidate) return;
+    if (candidate.size === 0) {
+      setSingleFile(null);
+      setError("That file is empty.");
+      return;
+    }
+    if (candidate.size > CHUNK_SIZE_BYTES) {
+      setSingleFile(null);
+      setError(
+        `Single-file checks are limited to ${Math.floor(CHUNK_SIZE_BYTES / (1024 * 1024))} MB — zip the project instead.`
+      );
+      return;
+    }
+    setSingleFile(candidate);
+    setError(null);
+  }
+
+  function startSingle() {
+    if (!singleFile || busy) return;
+    const body = new FormData();
+    body.append("kind", "file");
+    body.append("file", singleFile);
+    void launch("single", body, "?kind=file");
+  }
+
   function onDrop(e: DragEvent<HTMLLabelElement>) {
     e.preventDefault();
     setDragging(false);
     accept(e.dataTransfer.files?.[0] ?? null);
   }
 
-  async function launch(kind: Exclude<Busy, null>, body: FormData) {
+  async function launch(kind: Exclude<Busy, null>, body: FormData, query = "") {
     setBusy(kind);
     setError(null);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), SCAN_START_TIMEOUT_MS);
     try {
-      const res = await fetch("/api/scans", { method: "POST", body });
+      // Keep the plain endpoint literal for every normal start; only the
+      // single-file check carries a query flag.
+      const res = query
+        ? await fetch(`/api/scans${query}`, { method: "POST", body, signal: controller.signal })
+        : await fetch("/api/scans", { method: "POST", body, signal: controller.signal });
       const data = (await res.json().catch(() => null)) as
         | { ok?: boolean; scanId?: string; error?: string; message?: string }
         | null;
@@ -61,9 +122,15 @@ export default function DashboardUploader({ liveUrlScans }: { liveUrlScans: bool
       }
       // Accepted: the mind map takes it from here and streams this run live.
       router.push(`/scan/${data.scanId}`);
-    } catch {
+    } catch (err) {
       setBusy(null);
-      setError("Network error — the scan never started. Try again.");
+      setError(
+        controller.signal.aborted
+          ? SCAN_START_FAILED
+          : "Network error — the scan never started. Try again."
+      );
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -104,11 +171,23 @@ export default function DashboardUploader({ liveUrlScans }: { liveUrlScans: bool
     setError(null);
     setPct(0);
     try {
-      const initRes = await fetch("/api/scans/chunked?step=init", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: whole.name, size: whole.size }),
-      });
+      let initRes: Response;
+      try {
+        initRes = await fetchScanStart("/api/scans/chunked?step=init", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: whole.name, size: whole.size }),
+        });
+      } catch (err) {
+        setBusy(null);
+        setPct(null);
+        setError(
+          err instanceof DOMException && err.name === "AbortError"
+            ? SCAN_START_FAILED
+            : "Network error — the scan never started. Try again."
+        );
+        return;
+      }
       const initData = (await initRes.json().catch(() => null)) as {
         ok?: boolean;
         scanId?: string;
@@ -386,10 +465,14 @@ export default function DashboardUploader({ liveUrlScans }: { liveUrlScans: bool
       // already reported the transfer dead, which is exactly the case above.
       setError(null);
       router.push(`/scan/${scanId}`);
-    } catch {
+    } catch (err) {
       setBusy(null);
       setPct(null);
-      setError("Network error — the scan never started. Try again.");
+      setError(
+        err instanceof DOMException && err.name === "AbortError"
+          ? SCAN_START_FAILED
+          : "Network error — the scan never started. Try again."
+      );
     }
   }
 
@@ -424,6 +507,32 @@ export default function DashboardUploader({ liveUrlScans }: { liveUrlScans: bool
     const body = new FormData();
     body.append("url", target.toString());
     void launch("url", body);
+  }
+
+  if (locked) {
+    return (
+      <section className="mb-4 rounded-xl border border-[#E7E7E3] bg-white p-5 shadow-[0_1px_2px_rgba(20,20,15,0.04)]">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <p className="text-[14px] font-semibold text-[#18181B]">
+              Your {TRIAL_DAYS}-day free trial has ended
+            </p>
+            <p className="mt-1 text-[12.5px] leading-relaxed text-[#6B6B66]">
+              Scanning is locked until you purchase Pro. Pro unlocks repo,
+              single-file and live URL scans — {PRO_SCANS_PER_MONTH} scans a
+              month.
+            </p>
+          </div>
+          <Link
+            href="/#pricing"
+            className="inline-flex shrink-0 items-center justify-center rounded-lg px-4 py-2 text-[13px] font-semibold text-white transition-opacity hover:opacity-90"
+            style={{ background: GREEN }}
+          >
+            Purchase Pro
+          </Link>
+        </div>
+      </section>
+    );
   }
 
   return (
@@ -527,10 +636,48 @@ export default function DashboardUploader({ liveUrlScans }: { liveUrlScans: bool
             className="inline-flex shrink-0 items-center justify-center rounded-lg px-4 py-2 text-[13px] font-semibold text-white transition-opacity hover:opacity-90"
             style={{ background: GREEN }}
           >
-            Upgrade to Pro
+            Start your trial
           </Link>
         )}
       </form>
+
+      {/* The third door: check one source file on its own. Packed as a
+          one-file archive server-side; allowed during the trial and on Pro,
+          and it spends one slot of the same daily/monthly allowance as every
+          other scan. */}
+      <div className="mt-3 flex flex-col gap-3 border-t border-[#EFEFEB] pt-3 sm:flex-row sm:items-center">
+        <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg border border-[#E7E7E3] px-4 py-3 transition-colors hover:border-[#B9B9B2]">
+          <input
+            type="file"
+            className="sr-only"
+            onChange={(e) => {
+              acceptSingle(e.target.files?.[0] ?? null);
+              e.target.value = "";
+            }}
+          />
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-[#E7E7E3] text-[#4B4B47]">
+            <Icon name="file" size={14} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[13.5px] font-semibold text-[#18181B]">
+              {singleFile ? singleFile.name : "Check one file"}
+            </span>
+            <span className="block text-[12px] text-[#8A8A83]">
+              {singleFile
+                ? `${(singleFile.size / 1024).toFixed(1)} KB — set to check`
+                : "is this particular file vulnerable? choose a source file"}
+            </span>
+          </span>
+        </label>
+        <button
+          type="button"
+          onClick={startSingle}
+          disabled={!singleFile || busy !== null}
+          className="shrink-0 rounded-lg border border-[#DCDCD6] px-4 py-2 text-[13px] font-semibold text-[#18181B] transition-colors hover:border-[#B9B9B2] disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          {busy === "single" ? "Checking…" : "Check file"}
+        </button>
+      </div>
 
       {error && (
         <p className="mt-3 text-[12.5px] font-medium" style={{ color: RED_TEXT }} role="alert">

@@ -33,22 +33,33 @@ describe("checkout idempotency keys", () => {
     vi.useRealTimers();
   });
 
-  it("is stable per press id and forks per interval", () => {
+  it("is stable per press id and forks per interval and per account", () => {
+    const requestId = "11111111-2222-3333-4444-555555555555";
     const month = checkoutIdempotencyKey({
-      requestId: "11111111-2222-3333-4444-555555555555",
+      requestId,
       ownerId: "clerk_a",
       interval: "month",
     });
+    // Same account + press reuses one mint; header-format case is normalized.
     expect(
       checkoutIdempotencyKey({
-        requestId: "11111111-2222-3333-4444-555555555555",
-        ownerId: "clerk_zzzz",
+        requestId: requestId.toUpperCase(),
+        ownerId: "clerk_a",
         interval: "month",
       })
     ).toBe(month);
+    // A different account MUST NOT share Dodo's idempotency cache entry: a
+    // colliding request id from another user must never replay a checkout.
     expect(
       checkoutIdempotencyKey({
-        requestId: "11111111-2222-3333-4444-555555555555",
+        requestId,
+        ownerId: "clerk_zzzz",
+        interval: "month",
+      })
+    ).not.toBe(month);
+    expect(
+      checkoutIdempotencyKey({
+        requestId,
         ownerId: "clerk_a",
         interval: "year",
       })
@@ -118,6 +129,46 @@ describe("recentPaymentGate", () => {
         productId
       )
     ).toBeNull();
+  });
+
+  it("checks every Pro product so payment on the other interval still blocks", async () => {
+    const seen: string[] = [];
+    const client = {
+      payments: {
+        list: (params: { product_id?: string }) => {
+          seen.push(params.product_id ?? "");
+          return (async function* () {
+            if (params.product_id === "pr_year") {
+              yield { payment_id: "pay_year", status: "succeeded" };
+            }
+          })();
+        },
+      },
+    } as unknown as GateClient;
+
+    const gate = await recentPaymentGate(client, "cus_1", ["pr_month", "pr_year"]);
+
+    expect(gate).toEqual({ kind: "paid", paymentId: "pay_year" });
+    expect(seen).toEqual(["pr_month", "pr_year"]);
+  });
+
+  it("keeps a pending payment found when another product query fails", async () => {
+    const spy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const client = {
+      payments: {
+        list: (params: { product_id?: string }) => {
+          if (params.product_id === "pr_year") throw new Error("partial outage");
+          return (async function* () {
+            yield { payment_id: "pay_1", status: "processing" };
+          })();
+        },
+      },
+    } as unknown as GateClient;
+
+    const gate = await recentPaymentGate(client, "cus_1", ["pr_month", "pr_year"]);
+
+    expect(gate).toEqual({ kind: "pending", paymentId: "pay_1", status: "processing" });
+    spy.mockRestore();
   });
 
   it("fails open when Dodo is unreachable — availability beats certainty", async () => {

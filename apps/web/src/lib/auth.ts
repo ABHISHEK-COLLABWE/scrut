@@ -11,6 +11,17 @@
 import { auth, currentUser } from "@clerk/nextjs/server";
 import { data } from "@scrut/db";
 import { isProRow, type BillingSummary } from "./billing";
+import { PRO_SCANS_PER_MONTH, TRIAL_SCANS_PER_DAY } from "./pricing";
+import {
+  PAYWALL_ENABLED,
+  isTrialActive,
+  monthlyLimitBody,
+  startOfUtcDay,
+  startOfUtcMonth,
+  trialDailyLimitBody,
+  trialEndsAt,
+  upgradeRequiredBody,
+} from "./trials";
 
 export type { BillingSummary };
 
@@ -39,9 +50,94 @@ export async function hasProPlan(): Promise<boolean> {
   return isProUser(userId);
 }
 
-/** Pro may attack a live URL; unpaid accounts see the locked starter row. */
+/** Pro and active trials may attack a live URL; locked accounts see the upgrade row. */
 export async function hasLiveUrlScans(): Promise<boolean> {
-  return hasProPlan();
+  if (!PAYWALL_ENABLED) return true;
+  const { userId } = await auth();
+  if (!userId) return false;
+  const row = await data.users.getByClerk(userId);
+  if (!row) return false;
+  return isProRow(row) || isTrialActive(row.trialStartedAt);
+}
+
+/**
+ * What the account may scan right now.
+ *
+ *   - Pro: the monthly scan allowance (repo, single file or live URL).
+ *   - Active 7-day trial: 2 scans per UTC day of any kind — repo archive,
+ *     single file or live URL all share the same daily allowance.
+ *   - Otherwise the app is locked and refused with the 402 body that explains
+ *     why; purchasing Pro unlocks scanning again.
+ *
+ * One reader for every intake path (dashboard, chunked upload, live URL, CI)
+ * so the trial and the paywall cannot drift between them.
+ */
+export type ScanAccess =
+  | {
+      ok: true;
+      isPro: boolean;
+      trialActive: boolean;
+      trialEndsAt: number | null;
+      since: Date;
+      windowLimit: number;
+      used: number;
+      scansLeft: number;
+    }
+  | {
+      ok: false;
+      body: ReturnType<typeof upgradeRequiredBody>;
+    }
+  | {
+      ok: false;
+      body: ReturnType<typeof monthlyLimitBody> | ReturnType<typeof trialDailyLimitBody>;
+    };
+
+export async function getScanAccess(clerkId: string): Promise<ScanAccess> {
+  if (!PAYWALL_ENABLED) {
+    return {
+      ok: true,
+      isPro: true,
+      trialActive: false,
+      trialEndsAt: null,
+      since: new Date(0),
+      windowLimit: Number.MAX_SAFE_INTEGER,
+      used: 0,
+      scansLeft: Number.MAX_SAFE_INTEGER,
+    };
+  }
+  const row = await data.users.getByClerk(clerkId);
+  const now = Date.now();
+  if (row && isProRow(row)) {
+    const since = startOfUtcMonth(now);
+    const used = await data.scans.countCompleted(clerkId, since);
+    if (used >= PRO_SCANS_PER_MONTH) return { ok: false, body: monthlyLimitBody() };
+    return {
+      ok: true,
+      isPro: true,
+      trialActive: false,
+      trialEndsAt: null,
+      since,
+      windowLimit: PRO_SCANS_PER_MONTH,
+      used,
+      scansLeft: Math.max(0, PRO_SCANS_PER_MONTH - used),
+    };
+  }
+  if (row?.trialStartedAt && isTrialActive(row.trialStartedAt, now)) {
+    const since = startOfUtcDay(now);
+    const used = await data.scans.countCompleted(clerkId, since);
+    if (used >= TRIAL_SCANS_PER_DAY) return { ok: false, body: trialDailyLimitBody() };
+    return {
+      ok: true,
+      isPro: false,
+      trialActive: true,
+      trialEndsAt: trialEndsAt(row.trialStartedAt),
+      since,
+      windowLimit: TRIAL_SCANS_PER_DAY,
+      used,
+      scansLeft: Math.max(0, TRIAL_SCANS_PER_DAY - used),
+    };
+  }
+  return { ok: false, body: upgradeRequiredBody() };
 }
 
 /**
@@ -57,12 +153,13 @@ export async function getDashboardContext(ownerId?: string | null): Promise<{
   viewer: { firstName: string | null; email: string | null; imageUrl: string | null } | null;
   liveUrlScans: boolean;
   billing: BillingSummary | null;
+  trial: { active: boolean; endsAt: number | null };
 }> {
   // The dashboard already has the owner from its own auth() check. Accepting it
   // avoids a second Clerk request-context lookup on the hottest signed-in page.
   const id = ownerId === undefined ? await getOwnerId() : ownerId;
   if (!id) {
-    return { viewer: null, liveUrlScans: false, billing: null };
+    return { viewer: null, liveUrlScans: false, billing: null, trial: { active: false, endsAt: null } };
   }
 
   // The User row is a mirror of the Clerk profile, written by ensureUser() on
@@ -73,13 +170,18 @@ export async function getDashboardContext(ownerId?: string | null): Promise<{
   const row = await data.users.getByClerk(id);
   if (row) {
     const pro = isProRow(row);
+    const trialActive = !pro && isTrialActive(row.trialStartedAt);
+    const trialEnd = trialEndsAt(row.trialStartedAt);
     return {
       viewer: {
         firstName: row.firstName ?? row.name?.split(" ")[0] ?? null,
         email: row.email,
         imageUrl: row.imageUrl,
       },
-      liveUrlScans: pro,
+      // Live URL scans are part of the trial too: during the 7 days every
+      // scan type shares the same 2-a-day allowance. After the trial the app
+      // is locked until Pro is purchased.
+      liveUrlScans: pro || trialActive,
       billing: {
         isPro: pro,
         // The portal is keyed by Dodo's customer id, written when the first
@@ -88,6 +190,10 @@ export async function getDashboardContext(ownerId?: string | null): Promise<{
         renewsAt: row.planRenewsAt?.getTime() ?? null,
         cancelled: row.planStatus === "cancelled",
       },
+      trial: {
+        active: trialActive,
+        endsAt: pro ? null : trialEnd,
+      },
     };
   }
 
@@ -95,7 +201,7 @@ export async function getDashboardContext(ownerId?: string | null): Promise<{
   // dashboard honest for that one request rather than showing a blank identity.
   const user = await currentUser();
   if (!user) {
-    return { viewer: null, liveUrlScans: false, billing: null };
+    return { viewer: null, liveUrlScans: false, billing: null, trial: { active: false, endsAt: null } };
   }
   return {
     viewer: {
@@ -105,6 +211,7 @@ export async function getDashboardContext(ownerId?: string | null): Promise<{
     },
     liveUrlScans: false,
     billing: { isPro: false, canManage: false, renewsAt: null, cancelled: false },
+    trial: { active: false, endsAt: null },
   };
 }
 
@@ -124,7 +231,17 @@ export async function getDashboardContext(ownerId?: string | null): Promise<{
 export async function ensureUser(): Promise<void> {
   const { userId } = await auth();
   if (!userId) return;
-  if (await data.users.getByClerk(userId)) return;
+  const row = await data.users.getByClerk(userId);
+  // An existing row needs the ensure mutation only when it predates the free
+  // trial: the mutation starts its 7-day clock on this first signed-in touch.
+  // Pro rows and past subscribers never enter a trial; an active or ended
+  // trial already has a clock, so the common case stays one indexed read.
+  if (
+    row &&
+    (row.trialStartedAt != null || isProRow(row) || row.dodoSubscriptionId)
+  ) {
+    return;
+  }
   await refreshUserProfile();
 }
 

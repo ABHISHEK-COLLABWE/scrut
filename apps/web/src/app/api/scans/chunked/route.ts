@@ -6,16 +6,10 @@ import {
   getOwnerId,
   ensureUser,
   refreshUserProfile,
-  hasProPlan,
+  getScanAccess,
 } from "@/lib/auth";
-import { scanListTag, countCompletedScans } from "@/lib/scans";
-import {
-  PAYWALL_ENABLED,
-  monthlyLimitBody,
-  startOfUtcMonth,
-  upgradeRequiredBody,
-} from "@/lib/trials";
-import { PRO_SCANS_PER_MONTH } from "@/lib/pricing";
+import { scanListTag } from "@/lib/scans";
+import { monthlyLimitBody, PAYWALL_ENABLED, trialDailyLimitBody } from "@/lib/trials";
 import { clientIp, rateLimit, tooMany } from "@/lib/rate-limit";
 import { queueBusyResponse, queueIsFull } from "@/lib/queue";
 import { arcjetGuard, arcjetUserGuard } from "@/lib/arcjet";
@@ -133,19 +127,18 @@ async function init(req: Request) {
   }
   if (await queueIsFull()) return queueBusyResponse();
 
-  // Same gate as the single-archive path: no free scans, and Pro is capped at
-  // a fixed number of completed repo scans per UTC month. Paid at the moment
-  // the row is created — an upload that never completes still burned its slot,
-  // like any abandoned start.
-  const monthStart = startOfUtcMonth();
-  const isPro = PAYWALL_ENABLED ? await hasProPlan() : true;
-  if (PAYWALL_ENABLED && !isPro) {
-    return NextResponse.json(upgradeRequiredBody(), { status: 402 });
+  // Same entitlement as the single-archive path: Pro gets the monthly scan
+  // allowance, an active 7-day trial gets 2 scans per UTC day (any kind),
+  // everyone else is locked. Paid at the moment the row is created — an
+  // upload that never completes still burned its slot, like any abandoned
+  // start.
+  const access = await getScanAccess(ownerId);
+  if (!access.ok) {
+    return NextResponse.json(access.body, { status: 402 });
   }
-  const usedThisMonth = await countCompletedScans(ownerId, monthStart);
-  if (PAYWALL_ENABLED && isPro && usedThisMonth >= PRO_SCANS_PER_MONTH) {
-    return NextResponse.json(monthlyLimitBody(), { status: 402 });
-  }
+  const gate = PAYWALL_ENABLED
+    ? { since: access.since, windowLimit: access.windowLimit }
+    : null;
 
   let declared: { name?: unknown; size?: unknown };
   try {
@@ -196,16 +189,15 @@ async function init(req: Request) {
     archiveStorageId: null,
     archiveBytes: 0,
   };
-  const created = await data.scans.createGated(fresh, {
-    since: monthStart,
-    windowLimit: PRO_SCANS_PER_MONTH,
-    activeLimit: 1,
-  });
+  const created = await data.scans.createGated(fresh, gate ? { ...gate, activeLimit: 1 } : { since: new Date(0), windowLimit: Number.MAX_SAFE_INTEGER, activeLimit: 1 });
   if (!created.ok) {
     if (created.reason === "active") {
       return tooMany(60, "A scan is already running for this account. Wait for it to finish.");
     }
-    return NextResponse.json(monthlyLimitBody(), { status: 402 });
+    return NextResponse.json(
+      access.trialActive ? trialDailyLimitBody() : monthlyLimitBody(),
+      { status: 402 }
+    );
   }
   const scan = created.scan;
   trackFunnel("scan_started", { ownerId, props: { kind: "zip_chunked" } });
@@ -220,7 +212,7 @@ async function init(req: Request) {
     // network a second time. The kill switch keeps the old multipart route
     // usable if a deployment's storage CORS policy blocks the PUT.
     directUpload: process.env.CHUNK_DIRECT_UPLOAD !== "0",
-    scansLeft: Math.max(0, PRO_SCANS_PER_MONTH - usedThisMonth - 1),
+    scansLeft: Math.max(0, access.scansLeft - 1),
   });
 }
 
@@ -473,8 +465,8 @@ async function finalize(req: Request) {
     return badRequest("Pieces of the upload are missing — start the scan again.");
   }
 
-  const monthStart = startOfUtcMonth();
-  const usedThisMonth = await countCompletedScans(ownerId, monthStart);
+  const access = await getScanAccess(ownerId);
+  const scansLeft = access.ok ? Math.max(0, access.scansLeft - 1) : 0;
 
   revalidateTag(scanListTag(ownerId));
   dispatchInlineScan(scanId, () => revalidateTag(scanListTag(ownerId)));
@@ -484,6 +476,6 @@ async function finalize(req: Request) {
     scanId,
     sourceName: scan.sourceName,
     sourceKind: "zip",
-    scansLeft: Math.max(0, PRO_SCANS_PER_MONTH - usedThisMonth - 1),
+    scansLeft,
   });
 }

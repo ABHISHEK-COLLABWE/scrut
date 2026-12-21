@@ -24,7 +24,7 @@ export default function SignUpPage() {
       </div>
       <ClerkReady>
         <Suspense>
-          <SignUp />
+          <SignUp fallbackRedirectUrl="/dashboard" />
         </Suspense>
       </ClerkReady>
     </div>
