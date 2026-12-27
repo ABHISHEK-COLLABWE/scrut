@@ -1,13 +1,23 @@
 import BrandMark from "@/components/BrandMark";
 import Icon from "@/components/Icon";
+import {
+  PRO_MONTHLY_USD,
+  PRO_SCANS_PER_MONTH,
+  TRIAL_DAYS,
+  TRIAL_SCANS_PER_DAY,
+} from "@/lib/pricing";
 
 /**
- * The hook: a real admission pass, built from markup so it stays sharp.
+ * The hook: an admission pass, built from markup so it stays sharp.
  *
- * The stub shows the honest next number in line (the live `WaitlistEntry`
+ * The stub shows the honest next number on the list (the live `WaitlistEntry`
  * count + 1), passed in from the server. When the form on this page succeeds,
  * the stub flips to the visitor's own place — the one piece of motion on the
  * page that carries actual information.
+ *
+ * The pass advertises the product as it actually is today (free trial, then
+ * Pro) rather than an old beta-access promise: access is already open to
+ * everyone, and the list is only for product updates.
  */
 export default function BetaPass({
   next,
@@ -19,7 +29,7 @@ export default function BetaPass({
   position?: number | null;
 }) {
   const number = String(joined && position ? position : next).padStart(3, "0");
-  const stubLabel = joined ? "Your spot" : "Next invite";
+  const stubLabel = joined ? "Your spot" : "Next in line";
 
   return (
     <div className="relative mx-auto w-full max-w-[440px]">
@@ -39,21 +49,21 @@ export default function BetaPass({
                 </span>
               </span>
               <span className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-white/35">
-                Founding beta
+                Early access
               </span>
             </div>
 
             <p className="mt-10 font-mono text-[10px] uppercase tracking-[0.2em] text-white/35">
-              Pro access
+              Available now
             </p>
             <p className="mt-2 font-display text-[30px] font-extrabold leading-[1.02] tracking-[-0.035em] sm:text-[36px]">
-              Founding price, locked.
+              Try it free for {TRIAL_DAYS} days.
             </p>
 
             <ul className="mt-6 space-y-2.5 text-[13.5px] text-white/70">
               {[
-                "10 repo scans a month",
-                "Live URL attacks",
+                `${TRIAL_SCANS_PER_DAY} scans a day during the trial`,
+                `${PRO_SCANS_PER_MONTH} scans a month on Pro — $${PRO_MONTHLY_USD}`,
                 "Every finding, with a fix",
               ].map((item) => (
                 <li key={item} className="flex items-center gap-2.5">
@@ -68,7 +78,7 @@ export default function BetaPass({
             </ul>
 
             <div className="mt-8 flex items-center justify-between border-t border-dashed border-white/15 pt-4 font-mono text-[9.5px] uppercase tracking-[0.16em] text-white/35">
-              <span>{joined ? "Invite reserved" : "No card"}</span>
+              <span>{joined ? "On the list" : "No card"}</span>
               <span>Orpe 2026</span>
             </div>
           </div>

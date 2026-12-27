@@ -8,6 +8,7 @@ import {
   SITE_DESCRIPTION,
   SITE_TITLE,
   faqPageNode,
+  founderNode,
   graph,
   organizationNode,
   pageMetadata,
@@ -48,6 +49,7 @@ export const metadata: Metadata = pageMetadata({
 // this page, and the FAQ in the words the accordion actually renders.
 const HOME_GRAPH = graph(
   organizationNode(),
+  founderNode(),
   websiteNode(),
   softwareApplicationNode(),
   webPageNode({

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { SUPPORT_EMAIL } from "@/lib/seo";
 import BrandMark from "./BrandMark";
 import LazyVideo from "./landing/LazyVideo";
 
@@ -12,6 +13,7 @@ const COLUMNS: { title: string; links: FooterLink[] }[] = [
   {
     title: "Product",
     links: [
+      { label: "How Orpe works", href: "/product" },
       { label: "The report", href: "/#product" },
       { label: "Pricing", href: "/#pricing" },
       { label: "FAQs", href: "/#faqs" },
@@ -21,8 +23,8 @@ const COLUMNS: { title: string; links: FooterLink[] }[] = [
     title: "Try it",
     links: [
       { label: "Live demo", href: "/scan/demo" },
+      { label: "Early access", href: "/waitlist" },
       { label: "Dashboard", href: "/dashboard" },
-      { label: "See the live demo", href: "/scan/demo" },
     ],
   },
 ];
@@ -134,47 +136,20 @@ export default function SiteFooter({ minimal = false }: { minimal?: boolean }) {
           <div className="orpe-footer-bottom">
             <p className="orpe-footer-copy">
               © 2026 Orpe. All rights reserved.{" "}
+              <Link href="/about" className="orpe-footer-legal-link">
+                About
+              </Link>
+              {" · "}
               <Link href="/legal" className="orpe-footer-legal-link">
                 Legal
               </Link>
             </p>
             <div className="orpe-footer-socials">
-              {/* Profile URLs are placeholders until the accounts exist —
-                  swap each "#" for the real handle in one place. */}
-              <a href="#" aria-label="Orpe on X">
-                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                  <path d="M17.53 3h3.02l-6.6 7.54L21.75 21h-6.06l-4.75-6.2L5.5 21H2.47l7.06-8.07L2.25 3h6.2l4.29 5.67L17.53 3zm-1.06 16.2h1.67L7.6 4.72H5.8l10.67 14.48z" />
-                </svg>
-              </a>
+              {/* No placeholder social profiles: an icon that goes nowhere is
+                  worse than no icon. Add real accounts here (and to
+                  Organization.sameAs) once they exist. */}
               <a
-                href="#"
-                className="orpe-footer-socials--stroke"
-                aria-label="Orpe on Instagram"
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  aria-hidden="true"
-                  focusable="false"
-                  strokeWidth="1.7"
-                >
-                  <rect x="3" y="3" width="18" height="18" rx="5.2" />
-                  <circle cx="12" cy="12" r="4.1" />
-                  <circle
-                    cx="17.3"
-                    cy="6.7"
-                    r="1.15"
-                    fill="currentColor"
-                    stroke="none"
-                  />
-                </svg>
-              </a>
-              <a href="#" aria-label="Orpe on Facebook">
-                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                  <path d="M13.5 21v-8h2.7l.4-3.1h-3.1V7.9c0-.9.25-1.5 1.55-1.5h1.65V3.6c-.3-.04-1.3-.13-2.47-.13-2.45 0-4.13 1.5-4.13 4.25v2.37H7.4V13h2.7v8h3.4z" />
-                </svg>
-              </a>
-              <a
-                href="mailto:abhishekchoudhary1807@gmail.com"
+                href={`mailto:${SUPPORT_EMAIL}`}
                 className="orpe-footer-socials--stroke"
                 aria-label="Email Orpe"
               >

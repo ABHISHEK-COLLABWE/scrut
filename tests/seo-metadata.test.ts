@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { readFile, stat } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
 
 /**
  * SEO/AEO/GEO is a growth channel here, and every piece of it fails quietly:
@@ -41,6 +41,7 @@ describe("per-page metadata", () => {
       "src/app/page.tsx",
       "src/app/product/page.tsx",
       "src/app/scan/demo/page.tsx",
+      "src/app/about/page.tsx",
       "src/app/legal/page.tsx",
       "src/app/legal/[slug]/page.tsx",
       "src/app/waitlist/page.tsx",
@@ -56,6 +57,7 @@ describe("per-page metadata", () => {
       "src/app/page.tsx",
       "src/app/product/page.tsx",
       "src/app/scan/demo/page.tsx",
+      "src/app/about/page.tsx",
       "src/app/legal/page.tsx",
       "src/app/legal/[slug]/page.tsx",
       "src/app/waitlist/page.tsx",
@@ -90,17 +92,33 @@ describe("structured data", () => {
     expect(seo).not.toContain("String(PRO_YEARLY_USD)");
   });
 
-  it("gives every indexable page a node graph, including the waitlist", async () => {
+  it("gives every indexable page a node graph, including the waitlist and about", async () => {
     for (const page of [
       "src/app/page.tsx",
       "src/app/product/page.tsx",
       "src/app/scan/demo/page.tsx",
+      "src/app/about/page.tsx",
       "src/app/legal/page.tsx",
       "src/app/legal/[slug]/page.tsx",
       "src/app/waitlist/page.tsx",
     ]) {
       expect(await src(page)).toContain("<JsonLd");
     }
+  });
+
+  it("defines the founder once and links it from the organization and /about", async () => {
+    const seo = await src("src/lib/seo.ts");
+    expect(seo).toContain('export function founderNode()');
+    expect(seo).toContain('"@type": "Person"');
+    expect(seo).toContain("founder: FOUNDER_REF");
+    expect(seo).toContain('url: absoluteUrl("/icon-512.png")');
+    const about = await src("src/app/about/page.tsx");
+    expect(about).toContain("founderNode()");
+    expect(about).toContain("organizationNode()");
+    expect(about).toContain('type: "AboutPage"');
+    expect(await exists("public/icon-512.png")).toBe(true);
+    expect(await exists("public/apple-touch-icon.png")).toBe(true);
+    expect(await exists("public/favicon.ico")).toBe(true);
   });
 
   it("keeps the private surfaces out of the index", async () => {
@@ -124,7 +142,82 @@ describe("llms.txt", () => {
     expect(route).toContain("PRO_MONTHLY_USD");
     expect(route).toContain("PRO_YEARLY_USD");
     expect(route).toContain("LEGAL_LINKS");
+    expect(route).toContain('absoluteUrl("/about")');
     expect(await exists("public/llms.txt")).toBe(false);
+  });
+});
+
+describe("crawl surface", () => {
+  it("lists /about in the sitemap with a stable lastModified", async () => {
+    const sitemap = await src("src/app/sitemap.ts");
+    expect(sitemap).toContain('absoluteUrl("/about")');
+    expect(sitemap).toContain("CONTENT_MODIFIED");
+    expect(sitemap).not.toContain("new Date()");
+    const seo = await src("src/lib/seo.ts");
+    expect(seo).toMatch(/CONTENT_MODIFIED = "\d{4}-\d{2}-\d{2}T/);
+  });
+
+  it("welcomes the answer-engine crawlers and keeps /landing-v2 out", async () => {
+    const robots = await src("src/app/robots.ts");
+    for (const bot of [
+      "GPTBot",
+      "OAI-SearchBot",
+      "ChatGPT-User",
+      "ClaudeBot",
+      "Claude-User",
+      "Claude-SearchBot",
+      "PerplexityBot",
+      "Perplexity-User",
+      "Google-Extended",
+      "Google-NotebookLM",
+      "Applebot",
+      "Bingbot",
+      "DuckAssistBot",
+      "meta-externalagent",
+      "Amazonbot",
+    ]) {
+      expect(robots).toContain(`"${bot}"`);
+    }
+    expect(robots).toContain('"/landing-v2"');
+  });
+
+  it("ships an IndexNow key file and the post-deploy ping", async () => {
+    const publicDir = new URL("../apps/web/public/", import.meta.url);
+    const entries = await readdir(publicDir);
+    const keys = entries.filter((name) => /^[a-f0-9]{32}\.txt$/.test(name));
+    expect(keys).toHaveLength(1);
+    const key = keys[0]!.replace(/\.txt$/, "");
+    expect(await src(`public/${keys[0]}`)).toBe(key);
+    const script = await readFile(new URL("../scripts/indexnow.mjs", import.meta.url), "utf8");
+    expect(script).toContain("api.indexnow.org/indexnow");
+    expect(script).toContain("keyLocation");
+  });
+
+  it("wires optional verification meta tags and privacy-friendly analytics", async () => {
+    const layout = await src("src/app/layout.tsx");
+    expect(layout).toContain("NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION");
+    expect(layout).toContain("NEXT_PUBLIC_BING_SITE_VERIFICATION");
+    expect(layout).toContain("msvalidate.01");
+    expect(layout).toContain("<Analytics />");
+    expect(layout).toContain("/icon-512.png");
+    expect(layout).toContain("/apple-touch-icon.png");
+  });
+
+  it("does not leave the retired founding-beta promise on /waitlist", async () => {
+    for (const file of [
+      "src/app/waitlist/page.tsx",
+      "src/components/waitlist/WaitlistHero.tsx",
+      "src/components/waitlist/BetaPass.tsx",
+      "src/components/waitlist/WaitlistForm.tsx",
+    ]) {
+      const text = await src(file);
+      expect(text).not.toMatch(/founding beta/i);
+      expect(text).not.toMatch(/founding price/i);
+      expect(text).not.toMatch(/locked Pro price/i);
+    }
+    const smoke = await readFile(new URL("../scripts/smoke-prod.mjs", import.meta.url), "utf8");
+    expect(smoke).toContain("Orpe early access");
+    expect(smoke).toContain('path: "/about"');
   });
 });
 

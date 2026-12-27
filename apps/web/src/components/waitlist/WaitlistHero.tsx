@@ -23,7 +23,7 @@ export default function WaitlistHero({ next }: { next: number }) {
         <div>
           <Reveal>
             <p className="font-mono text-[10.5px] uppercase tracking-[0.2em] text-[#A1A1AA]">
-              Founding beta · early access
+              Early access · product updates
             </p>
           </Reveal>
 

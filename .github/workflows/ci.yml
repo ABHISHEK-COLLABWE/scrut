@@ -133,3 +133,8 @@ jobs:
           node-version: "22"
       - name: Smoke production
         run: node scripts/smoke-prod.mjs "${{ vars.PROD_URL }}"
+      # Courtesy ping to Bing/Copilot's IndexNow endpoint; a third-party blip
+      # must not turn the post-deploy smoke job red.
+      - name: Ping IndexNow
+        continue-on-error: true
+        run: node scripts/indexnow.mjs "${{ vars.PROD_URL }}"

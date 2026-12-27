@@ -38,6 +38,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 // Vercel look for apps/web/apps/web and the build fails.
 const webDir = root;
 const smoke = join(root, "scripts", "smoke-prod.mjs");
+const indexnow = join(root, "scripts", "indexnow.mjs");
 
 const PROD_URL = "https://orpe.xyz";
 
@@ -81,6 +82,12 @@ console.log("deploy: smoke-testing the new deployment…");
 const check = spawnSync(process.execPath, [smoke, alias], { stdio: "inherit" });
 if (check.status === 0) {
   console.log("\ndeploy: smoke passed — new deployment is live.");
+  // IndexNow is a courtesy ping to Bing/Copilot, not a health gate: a failure
+  // here must never roll back a healthy deploy.
+  const ping = spawnSync(process.execPath, [indexnow, PROD_URL], { stdio: "inherit" });
+  if (ping.status !== 0) {
+    console.warn("deploy: IndexNow ping failed (non-fatal; Bing will still crawl via the sitemap).");
+  }
   process.exit(0);
 }
 

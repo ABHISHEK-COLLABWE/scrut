@@ -24,7 +24,7 @@ export default function BrandMark({
     >
       {/* The loop. */}
       <path
-        d="M37.84 19.77A16 16 0 1 1 36.73 28.25"
+        d="M37.84 19.77A16 16 0 1 0 36.73 28.25"
         fill="none"
         stroke="currentColor"
         strokeWidth="6.5"

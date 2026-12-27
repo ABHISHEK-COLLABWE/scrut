@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
+import { Analytics } from "@vercel/analytics/next";
 import "./globals.css";
 import LazyGuideChat from "@/components/LazyGuideChat";
 import { ClerkBoundary } from "@/components/ClerkAvailability";
@@ -78,7 +79,23 @@ export const metadata: Metadata = {
     "AI red team",
     "Next.js security scanner",
   ],
-  icons: { icon: "/favicon-monochrome.svg" },
+  icons: {
+    icon: [
+      { url: "/favicon.ico", sizes: "any" },
+      { url: "/favicon-monochrome.svg", type: "image/svg+xml" },
+      { url: "/icon-512.png", type: "image/png", sizes: "512x512" },
+    ],
+    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+  },
+  // Search-engine ownership proof. DNS TXT verification (the preferred method)
+  // needs no code; setting these env vars adds the HTML-tag alternative for
+  // Google Search Console and Bing Webmaster Tools.
+  verification: {
+    google: process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION,
+    other: process.env.NEXT_PUBLIC_BING_SITE_VERIFICATION
+      ? { "msvalidate.01": process.env.NEXT_PUBLIC_BING_SITE_VERIFICATION }
+      : {},
+  },
   // Private surfaces opt out per page; everything else is indexable, with the
   // long-snippet / large-image previews answer engines read from.
   robots: {
@@ -131,6 +148,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             interaction) so its bundle and bot image never compete with the
             first paint. */}
         <LazyGuideChat />
+        {/* Cookieless page-view analytics served first-party from /_vercel/*
+            (same-origin, so the CSP connect-src 'self' already covers it). */}
+        <Analytics />
       </body>
     </html>
   );

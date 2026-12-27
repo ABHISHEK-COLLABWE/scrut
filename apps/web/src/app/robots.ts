@@ -12,21 +12,34 @@ const PRIVATE_PATHS = [
   "/dashboard",
   "/dashboard-preview",
   "/graph-preview",
+  "/landing-v2",
   "/sign-in",
   "/sign-up",
 ];
 
 const ANSWER_ENGINE_BOTS = [
+  // OpenAI / ChatGPT
   "GPTBot",
   "OAI-SearchBot",
   "ChatGPT-User",
+  // Anthropic / Claude
   "ClaudeBot",
+  "Claude-User",
   "Claude-SearchBot",
+  // Perplexity
   "PerplexityBot",
+  "Perplexity-User",
+  // Google (Gemini / AI Overviews / NotebookLM) — consent tokens, not crawlers
   "Google-Extended",
+  "Google-NotebookLM",
+  // Apple, Meta, Amazon, DuckDuckGo, Microsoft, Common Crawl
+  "Applebot",
   "Applebot-Extended",
-  "CCBot",
+  "meta-externalagent",
+  "Amazonbot",
+  "DuckAssistBot",
   "Bingbot",
+  "CCBot",
 ];
 
 export default function robots(): MetadataRoute.Robots {

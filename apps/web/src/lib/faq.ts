@@ -7,9 +7,15 @@
 import {
   PRO_MONTHLY_USD,
   PRO_SCANS_PER_MONTH,
+  PRO_YEARLY_SAVINGS_USD,
+  PRO_YEARLY_USD,
   TRIAL_DAYS,
   TRIAL_SCANS_PER_DAY,
 } from "./pricing";
+
+const YEARLY_MONTHS_FREE = Math.round(
+  PRO_YEARLY_SAVINGS_USD / PRO_MONTHLY_USD,
+);
 
 export const FAQ_ITEMS = [
   {
@@ -30,6 +36,6 @@ export const FAQ_ITEMS = [
   },
   {
     q: "How much does Pro cost?",
-    a: `Pro is $${PRO_MONTHLY_USD} a month for ${PRO_SCANS_PER_MONTH} scans (repo, file or live URL), or $250 a year — two months free. New accounts start with a ${TRIAL_DAYS}-day free trial (${TRIAL_SCANS_PER_DAY} scans a day of any kind). Billed through Dodo Payments, and you can cancel any time from the dashboard.`,
+    a: `Pro is $${PRO_MONTHLY_USD} a month for ${PRO_SCANS_PER_MONTH} scans (repo, file or live URL), or $${PRO_YEARLY_USD} a year — ${YEARLY_MONTHS_FREE} months free. New accounts start with a ${TRIAL_DAYS}-day free trial (${TRIAL_SCANS_PER_DAY} scans a day of any kind). Billed through Dodo Payments, and you can cancel any time from the dashboard.`,
   },
 ];

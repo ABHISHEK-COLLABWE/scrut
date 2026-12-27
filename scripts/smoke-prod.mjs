@@ -19,8 +19,10 @@ const TIMEOUT_MS = 15_000;
 
 const CHECKS = [
   { name: "landing", path: "/", titleIncludes: "Orpe" },
+  { name: "product", path: "/product", titleIncludes: "Security scanning for AI-built apps" },
   { name: "demo report", path: "/scan/demo", titleIncludes: "Live scan report" },
-  { name: "waitlist", path: "/waitlist", titleIncludes: "Orpe founding beta" },
+  { name: "waitlist", path: "/waitlist", titleIncludes: "Orpe early access" },
+  { name: "about", path: "/about", titleIncludes: "About Orpe" },
 ];
 
 function findUrlStrings(value, found = []) {

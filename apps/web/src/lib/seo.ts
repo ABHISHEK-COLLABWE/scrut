@@ -30,6 +30,8 @@ const FALLBACK_SITE_URL = "https://orpe.xyz";
 export const SITE_URL = (
   process.env.NEXT_PUBLIC_SITE_URL || FALLBACK_SITE_URL
 ).replace(/\/+$/, "");
+/** Last substantive copy change across the public marketing pages (UTC). */
+export const CONTENT_MODIFIED = "2026-12-27T00:00:00.000Z";
 export const SITE_NAME = "Orpe";
 export const SITE_TITLE = "Orpe — security review for vibe-coded apps";
 export const SITE_DESCRIPTION =
@@ -100,12 +102,32 @@ export function pageMetadata({
 const ORGANIZATION_ID = `${SITE_URL}/#organization`;
 const WEBSITE_ID = `${SITE_URL}/#website`;
 const APPLICATION_ID = `${SITE_URL}/#app`;
+const FOUNDER_ID = `${SITE_URL}/about#founder`;
 
 export const ORGANIZATION_REF = { "@id": ORGANIZATION_ID } as const;
 export const WEBSITE_REF = { "@id": WEBSITE_ID } as const;
 export const APPLICATION_REF = { "@id": APPLICATION_ID } as const;
+export const FOUNDER_REF = { "@id": FOUNDER_ID } as const;
+
+/** The person behind Orpe — one definition, linked from the graph and /about. */
+export const FOUNDER = {
+  name: "Abhishek Choudhary",
+  github: "https://github.com/ABHISHEK-COLLABWE",
+} as const;
 
 type Node = Record<string, unknown>;
+
+export function founderNode(): Node {
+  return {
+    "@type": "Person",
+    "@id": FOUNDER_ID,
+    name: FOUNDER.name,
+    url: absoluteUrl("/about"),
+    jobTitle: "Founder",
+    worksFor: ORGANIZATION_REF,
+    sameAs: [FOUNDER.github],
+  };
+}
 
 export function organizationNode(): Node {
   return {
@@ -115,9 +137,12 @@ export function organizationNode(): Node {
     url: `${SITE_URL}/`,
     logo: {
       "@type": "ImageObject",
-      url: absoluteUrl("/favicon-monochrome.svg"),
+      url: absoluteUrl("/icon-512.png"),
+      width: 512,
+      height: 512,
     },
     description: SITE_DESCRIPTION,
+    founder: FOUNDER_REF,
     // `sameAs` stays empty until there is a public profile to point at: a
     // 404 in the entity graph is a worse signal than no profile at all.
     contactPoint: [
@@ -218,7 +243,7 @@ export function webPageNode({
   path: string;
   name: string;
   description: string;
-  type?: "WebPage" | "CollectionPage";
+  type?: "WebPage" | "CollectionPage" | "AboutPage";
   aboutApplication?: boolean;
   dateModified?: string;
 }): Node {
@@ -250,10 +275,13 @@ export function breadcrumbNode(
   };
 }
 
-export function faqPageNode(items: { q: string; a: string }[]): Node {
+export function faqPageNode(
+  items: { q: string; a: string }[],
+  path = "/"
+): Node {
   return {
     "@type": "FAQPage",
-    "@id": `${SITE_URL}/#faq`,
+    "@id": `${absoluteUrl(path)}#faq`,
     mainEntity: items.map((item) => ({
       "@type": "Question",
       name: item.q,

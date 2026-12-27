@@ -9,12 +9,14 @@ import TurnstileWidget from "./TurnstileWidget";
 const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() ?? "";
 
 /**
- * The only action on the page: an email in, a place in line out.
+ * The only action on the page: an email in, a place on the early access list
+ * out.
  *
  * No name, company or "how did you hear about us" — every extra field is a
  * reason to leave. The API is idempotent, so a second submission from the same
  * address lands on the same row, and the position it returns is the real count
- * of people ahead.
+ * of people ahead. The list promises product updates only; signing up and
+ * buying Pro never require joining it.
  */
 export default function WaitlistForm({
   source,
@@ -101,10 +103,13 @@ export default function WaitlistForm({
         </span>
         <div className="min-w-0">
           <p className="font-display text-[15px] font-semibold text-[#0A0A0A]">
-            {position ? `You're #${position} in line.` : "You're on the list."}
+            {position
+              ? `You're #${position} on the early access list.`
+              : "You're on the early access list."}
           </p>
           <p className="mt-1 text-[13.5px] leading-relaxed text-[#4B4B47]">
-            One email when your invite is ready — no card, no newsletter.
+            One email when there&apos;s something new worth sharing — no card,
+            no newsletter.
           </p>
         </div>
       </div>
@@ -147,7 +152,7 @@ export default function WaitlistForm({
             "Joining…"
           ) : (
             <>
-              Join the waitlist
+              Join early access
               <Icon name="arrow-right" size={15} />
             </>
           )}
@@ -163,7 +168,7 @@ export default function WaitlistForm({
       />
 
       <p className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[10.5px] uppercase tracking-[0.14em] text-[#A1A1AA]">
-        <span>Founding price locked</span>
+        <span>Product updates only</span>
         <span aria-hidden="true">·</span>
         <span>No card</span>
         <span aria-hidden="true">·</span>

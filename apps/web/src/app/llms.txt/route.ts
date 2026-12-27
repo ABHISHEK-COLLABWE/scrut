@@ -50,7 +50,7 @@ function build(): string {
 
 ## Inputs and privacy
 
-- Upload a project zip up to ${cap} MB; node_modules, build output and binary assets are skipped automatically. Pro also scans a deployed URL.
+- Upload a project zip up to ${cap} MB, check a single file, or point Orpe at a deployed URL you own. node_modules, build output and binary assets are skipped automatically, and all three scan types share the same allowance.
 - The uploaded archive is deleted as soon as the scan finishes. The report (findings, evidence, events) is kept until the scan or the account is deleted, and deleting either from the dashboard is immediate.
 - AI findings are probabilistic. A clean scan is not proof that an app is secure; see the AI Security Disclaimer below.
 
@@ -65,7 +65,8 @@ ${planLine}
 - Home: ${absoluteUrl("/")}
 - Product: ${absoluteUrl("/product")}
 - Live demo report: ${absoluteUrl("/scan/demo")}
-- Founding beta waitlist: ${absoluteUrl("/waitlist")}
+- About Orpe: ${absoluteUrl("/about")}
+- Early access & product updates: ${absoluteUrl("/waitlist")}
 - Legal index: ${absoluteUrl("/legal")}
 - Sitemap: ${absoluteUrl("/sitemap.xml")}
 
@@ -90,6 +91,11 @@ ${LEGAL_LINKS.map((doc) => `- ${doc.title}: ${absoluteUrl(legalPath(doc.slug))}`
 
 export function GET() {
   return new Response(build(), {
-    headers: { "content-type": "text/plain; charset=utf-8" },
+    headers: {
+      "content-type": "text/plain; charset=utf-8",
+      // Static output cached at the edge so answer engines and crawlers do not
+      // pay for a cold function on every fetch.
+      "cache-control": "public, max-age=0, s-maxage=3600, stale-while-revalidate=86400",
+    },
   });
 }
