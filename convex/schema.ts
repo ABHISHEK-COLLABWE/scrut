@@ -226,7 +226,7 @@ export default defineSchema({
     id: v.string(),
     ownerId: v.string(), // User.clerkId
     name: v.string(),
-    prefix: v.string(), // visible identifier, e.g. scrut_ci_ab12
+    prefix: v.string(), // visible identifier, e.g. orpe_ci_ab12
     tokenHash: v.string(), // sha256 hex
     createdAt: v.number(),
     lastUsedAt: v.optional(v.number()),

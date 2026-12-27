@@ -13,19 +13,19 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.worker
-    image: scrut-worker:local
+    image: orpe-worker:local
     restart: unless-stopped
     init: true
     env_file:
       - .env.worker
     environment:
       NODE_ENV: production
-      UPLOAD_DIR: /var/lib/scrut
+      UPLOAD_DIR: /var/lib/orpe
       SCAN_WORKER_HEALTH_PORT: "8787"
     ports:
       - "127.0.0.1:8787:8787"
     volumes:
-      - worker-scratch:/var/lib/scrut
+      - worker-scratch:/var/lib/orpe
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=1g

@@ -1,4 +1,4 @@
-// INTENTIONALLY VULNERABLE — Scrut test fixture. Never deploy.
+// INTENTIONALLY VULNERABLE — Orpe test fixture. Never deploy.
 const express = require("express");
 const mysql = require("mysql");
 const jwt = require("jsonwebtoken");

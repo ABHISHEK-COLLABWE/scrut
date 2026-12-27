@@ -36,7 +36,7 @@ describe("worker container", () => {
     expect(compose).toContain("- ALL");
     expect(compose).toContain("stop_grace_period: 45s");
     expect(compose).toContain("restart: unless-stopped");
-    expect(compose).toContain("worker-scratch:/var/lib/scrut");
+    expect(compose).toContain("worker-scratch:/var/lib/orpe");
   });
 
   it("keeps the template while ignoring the real worker env file", () => {

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { createHash, randomBytes } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { z } from "zod";
-import type { Finding, RepoMap } from "@scrut/core";
+import type { Finding, RepoMap } from "@orpe/core";
 import {
   BlueTeamAssessmentSchema,
   JudgeReportSchema,
@@ -12,7 +12,7 @@ import {
   isPrivateIp,
   normalizeRaw,
   riskScore,
-} from "@scrut/core";
+} from "@orpe/core";
 import type { Analyst, AnalystContext, AnalystResult } from "./interface.js";
 import { BT_SYSTEM, JUDGE_SYSTEM, buddySystem, untrusted } from "./prompts.js";
 import { isSecretBearingPath } from "./digest-scope.js";
@@ -88,7 +88,7 @@ export class BuddyAgentAnalyst implements Analyst {
       emit({ agent: "RT-01", level: "info", message: `remote target accepted — probing ${targetUrl}` });
     } else if (process.env.ENABLE_LIVE_DAST === "1") {
       try {
-        const { bootLiveTarget, killLiveTarget } = await import("@scrut/scanners");
+        const { bootLiveTarget, killLiveTarget } = await import("@orpe/scanners");
         const t = await bootLiveTarget(repoPath);
         if (t) {
           targetUrl = t.url;
@@ -446,7 +446,7 @@ export async function runTool(
             method,
             redirect: "manual",
             signal: AbortSignal.timeout(4000),
-            headers: { "user-agent": "scrut-buddy-agent/0.1" },
+            headers: { "user-agent": "orpe-buddy-agent/0.1" },
           });
           if (res.status < 300 || res.status >= 400) break;
           const location = res.headers.get("location");

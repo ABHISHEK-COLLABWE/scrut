@@ -1,17 +1,17 @@
 <div align="center">
 
-<img src="docs/screenshots/landing.jpg" alt="Scrut landing page: security review for vibe-coded apps" width="100%" />
+<img src="docs/screenshots/landing.jpg" alt="Orpe landing page: security review for vibe-coded apps" width="100%" />
 
-# Scrut
+# Orpe
 
 **Security review for vibe-coded apps.** Paste a project folder (or drop a zip)
 and a real pipeline scans it: deterministic scanners plus an AI red team, blue
 team and judge produce a risk score, a verdict, and a fix for every finding in
 plain English.
 
-[**Live demo**](https://securoapp.vercel.app/scan/demo) ·
-[**Join the waitlist**](https://securoapp.vercel.app/waitlist) ·
-[**Website**](https://securoapp.vercel.app) ·
+[**Live demo**](https://orpe.xyz/scan/demo) ·
+[**Join the waitlist**](https://orpe.xyz/waitlist) ·
+[**Website**](https://orpe.xyz) ·
 [**Security audit**](SECURITY.md)
 
 [![CI](https://github.com/ABHISHEK-COLLABWE/scrut/actions/workflows/ci.yml/badge.svg)](https://github.com/ABHISHEK-COLLABWE/scrut/actions/workflows/ci.yml)
@@ -20,14 +20,14 @@ plain English.
 
 </div>
 
-Scrut is open source under the **GNU AGPL-3.0**. The hosted product at
-[securoapp.vercel.app](https://securoapp.vercel.app) is the paid service; the
+Orpe is open source under the **GNU AGPL-3.0**. The hosted product at
+[orpe.xyz](https://orpe.xyz) is the paid service; the
 whole pipeline can also be run yourself. A scan belongs to the signed-in Clerk
 account that started it, and every read re-checks ownership, so a scan id cannot
 be used to enumerate someone else's report.
 
 > **Founding beta.** Pro is paid from day one: $25/month for 10 repo scans.
-> Leave an email on the [waitlist](https://securoapp.vercel.app/waitlist) to
+> Leave an email on the [waitlist](https://orpe.xyz/waitlist) to
 > lock the early price — and you get the real next place in line, not a
 > made-up number.
 
@@ -39,7 +39,7 @@ be used to enumerate someone else's report.
 
 The demo is a real report rendered by the same UI a scan produces. Open it
 without an account at
-[/scan/demo](https://securoapp.vercel.app/scan/demo), or point Scrut at
+[/scan/demo](https://orpe.xyz/scan/demo), or point Orpe at
 [`fixtures/vuln-app`](fixtures/vuln-app) to watch a fresh pipeline run.
 
 ## Quickstart
@@ -63,11 +63,11 @@ Vercel notes are below.
 - **This repository** is the product: landing page, demo report, scanner
   pipeline, analyst prompts, worker and data layer. AGPL-3.0.
 - **The hosted service** is paid: Pro is $25/month for 10 repo scans. There is
-  no free scan tier — the [live demo](https://securoapp.vercel.app/scan/demo) is
-  the free showcase. The [waitlist](https://securoapp.vercel.app/waitlist) is
+  no free scan tier — the [live demo](https://orpe.xyz/scan/demo) is
+  the free showcase. The [waitlist](https://orpe.xyz/waitlist) is
   for the founding beta, which locks the early price.
 - **Self-hosting** is free under the AGPL. You bring your own Convex, Clerk and
-  optional model key. Nothing in this repository needs a Scrut-owned secret.
+  optional model key. Nothing in this repository needs an Orpe-owned secret.
 
 ## Layout
 
@@ -477,7 +477,7 @@ request. Tokens are stored as a SHA-256 digest — the raw value is shown once, 
 creation — and spend the same monthly allowance as the dashboard, so CI is a
 second way to use Pro, not a second plan.
 
-- `POST /api/ci/scan` (`Authorization: Bearer scrut_ci_…`, multipart `file`)
+- `POST /api/ci/scan` (`Authorization: Bearer orpe_ci_…`, multipart `file`)
   queues a scan and returns `{ scanId, pollUrl }` with 202. On Vercel the
   single request inherits the platform's ~4.5 MB body ceiling; zip only the
   source, or use the dashboard's chunked upload for a larger tree.
@@ -485,7 +485,7 @@ second way to use Pro, not a second plan.
   findings, scoped to the token's owner. A failed run reports `failed: true`; it
   is never rendered as a pass.
 - A copy-ready GitHub Actions workflow lives at
-  [`docs/github-actions/scrut.yml`](docs/github-actions/scrut.yml). It fails the
+  [`docs/github-actions/orpe.yml`](docs/github-actions/orpe.yml). It fails the
   check on a failed run or on any critical/high finding.
 
 First-party funnel counts (`waitlist_joined`, `scan_started`, `scan_completed`,
@@ -607,15 +607,15 @@ Convex holds the data, so backups come from Convex. On-demand snapshots work on
 any plan:
 
 ```bash
-npx convex export --path scrut-$(date +%F).zip
+npx convex export --path orpe-$(date +%F).zip
 ```
 
 The zip carries every table as JSONL plus the `_storage` objects. Restore it into
 a **scratch** deployment (never production) with `npx convex import`:
 
 ```bash
-npx convex deployment create scrut-restore-drill   # or a dev deployment
-npx convex import --path scrut-2026-10-31.zip
+npx convex deployment create orpe-restore-drill   # or a dev deployment
+npx convex import --path orpe-2026-10-31.zip
 ```
 
 Treat the export like the production database: it holds account emails, findings

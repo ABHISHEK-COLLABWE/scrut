@@ -66,6 +66,7 @@ describe("per-page metadata", () => {
     for (const file of files) {
       expect(await src(file)).not.toContain("https://securoapp.vercel.app");
     }
+    expect(await src("src/lib/seo.ts")).toContain('const FALLBACK_SITE_URL = "https://orpe.xyz"');
   });
 
   it("emits the OG block the social crawlers need on every page", async () => {

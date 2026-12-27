@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { data } from "@scrut/db";
+import { data } from "@orpe/db";
 import { getOwnerId, hasProPlan } from "@/lib/auth";
 import { upgradeRequiredBody } from "@/lib/trials";
 import { mintCiToken } from "@/lib/ci-token";

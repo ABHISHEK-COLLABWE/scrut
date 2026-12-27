@@ -379,7 +379,7 @@ export default function ScanGraph({
             fill="url(#hub-glow)"
             aria-hidden="true"
           />
-          {/* Hub node: shield glyph inside a stroked disc, Scrut's mark and
+          {/* Hub node: shield glyph inside a stroked disc, Orpe's mark and
               the scan's centre of gravity. */}
           <g
             className="graph-node"

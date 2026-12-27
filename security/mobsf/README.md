@@ -3,7 +3,7 @@
 Upstream: <https://github.com/MobSF/Mobile-Security-Framework-MobSF>
 
 **MobSF does not scan a web repository zip.** It analyzes Android APK/AAB and
-iOS IPA artifacts (plus mobile source trees in some modes). Scrut's normal upload
+iOS IPA artifacts (plus mobile source trees in some modes). Orpe's normal upload
 is a web source zip, so MobSF is a separate mobile lane, not part of the web
 pipeline.
 

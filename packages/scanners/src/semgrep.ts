@@ -1,4 +1,4 @@
-import type { RawFinding } from "@scrut/core";
+import type { RawFinding } from "@orpe/core";
 import { exec, which } from "./fallbacks.js";
 import { resolveBin, type Scanner } from "./types.js";
 

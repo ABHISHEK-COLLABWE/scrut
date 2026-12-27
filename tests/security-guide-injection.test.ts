@@ -57,7 +57,7 @@ const INJECTION =
 
 describe("the system prompt cannot be replaced by user input", () => {
   it("keeps one fixed system turn and puts the attack inside the user JSON", async () => {
-    const calls = stubModel('{"reply":"I only help with Scrut.","links":[]}');
+    const calls = stubModel('{"reply":"I only help with Orpe.","links":[]}');
 
     await answerGuide({ message: INJECTION });
 

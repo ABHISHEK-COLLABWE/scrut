@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { NextResponse } from "next/server";
-import { data } from "@scrut/db";
+import { data } from "@orpe/db";
 import { clientIp, rateLimit, tooMany } from "@/lib/rate-limit";
 import { arcjetGuard, arcjetSignupGuard } from "@/lib/arcjet";
 import { verifyTurnstile } from "@/lib/turnstile";

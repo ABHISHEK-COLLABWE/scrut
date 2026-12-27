@@ -26,7 +26,7 @@ const h = vi.hoisted(() => {
   };
 });
 
-vi.mock("@scrut/db", () => ({
+vi.mock("@orpe/db", () => ({
   data: {
     users: {
       getByClerk: h.getByClerk,

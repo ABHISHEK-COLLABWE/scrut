@@ -1,6 +1,6 @@
-# Scrut — Design System (MASTER)
+# Orpe — Design System (MASTER)
 
-Source of truth for the Scrut UI. Read this before building or restyling a page.
+Source of truth for the Orpe UI. Read this before building or restyling a page.
 Validated against `apps/web/src/app/globals.css` on 2026-11-22.
 
 ## Direction

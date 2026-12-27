@@ -1,4 +1,4 @@
-import type { RawFinding } from "@scrut/core";
+import type { RawFinding } from "@orpe/core";
 import { GitleaksScanner, regexSecretScanAvailable } from "./fallbacks.js";
 import { SemgrepScanner } from "./semgrep.js";
 import { EslintSastScanner } from "./eslint-sast.js";

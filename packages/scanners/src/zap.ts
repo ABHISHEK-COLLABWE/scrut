@@ -1,4 +1,4 @@
-import type { RawFinding } from "@scrut/core";
+import type { RawFinding } from "@orpe/core";
 
 /**
  * OWASP ZAP (Zed Attack Proxy) — live DAST for a public target URL.
@@ -59,7 +59,7 @@ function envInt(raw: string | undefined, fallback: number, min: number, max: num
   return Math.min(max, Math.max(min, Math.trunc(n)));
 }
 
-/** Translate one ZAP alert into Scrut's raw-finding shape. Pure for tests. */
+/** Translate one ZAP alert into Orpe's raw-finding shape. Pure for tests. */
 export function mapZapAlert(
   alert: ZapAlert,
   targetOrigin?: string

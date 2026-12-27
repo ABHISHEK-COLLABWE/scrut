@@ -13,7 +13,7 @@
  * .env files are loaded so this runs beside the app without extra flags.
  */
 import { config } from "dotenv";
-import { data } from "@scrut/db";
+import { data } from "@orpe/db";
 
 const loadEnv = (options: { path: string }) => config({ ...options, quiet: true });
 loadEnv({ path: ".env" });

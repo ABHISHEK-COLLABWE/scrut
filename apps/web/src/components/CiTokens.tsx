@@ -24,7 +24,7 @@ type Token = {
 const INK = "#17181C";
 
 function workflowYaml(origin: string): string {
-  return `name: Scrut
+  return `name: Orpe
 on:
   pull_request:
   workflow_dispatch:
@@ -39,21 +39,21 @@ jobs:
       - name: Start the scan
         id: start
         env:
-          SCRUT_TOKEN: \${{ secrets.SCRUT_TOKEN }}
+          ORPE_TOKEN: \${{ secrets.ORPE_TOKEN }}
         run: |
           curl -sS -X POST "${origin}/api/ci/scan" \\
-            -H "Authorization: Bearer \$SCRUT_TOKEN" \\
+            -H "Authorization: Bearer \$ORPE_TOKEN" \\
             -F "file=@../project.zip" > start.json
           cat start.json
           echo "id=\$(jq -r .scanId start.json)" >> "$GITHUB_OUTPUT"
       - name: Wait for the verdict
         env:
-          SCRUT_TOKEN: \${{ secrets.SCRUT_TOKEN }}
+          ORPE_TOKEN: \${{ secrets.ORPE_TOKEN }}
         run: |
           id="\${{ steps.start.outputs.id }}"
           for i in \$(seq 1 60); do
             curl -sS "${origin}/api/ci/scan/\$id" \\
-              -H "Authorization: Bearer \$SCRUT_TOKEN" > report.json
+              -H "Authorization: Bearer \$ORPE_TOKEN" > report.json
             if [ "\$(jq -r .done report.json)" = "true" ]; then break; fi
             sleep 10
           done
@@ -237,9 +237,9 @@ export default function CiTokens({ origin }: { origin: string }) {
           </button>
         </div>
         <p className="mt-1 text-[13px] leading-relaxed text-[#6B6B66]">
-          Save the token as the <code className="font-mono">SCRUT_TOKEN</code>{" "}
+          Save the token as the <code className="font-mono">ORPE_TOKEN</code>{" "}
           repository secret, then add{" "}
-          <code className="font-mono">.github/workflows/scrut.yml</code>:
+          <code className="font-mono">.github/workflows/orpe.yml</code>:
         </p>
         <pre className="mt-3 max-h-[420px] overflow-auto rounded-xl border border-[#EFEFEA] bg-[#FAFAF7] p-3 font-mono text-[11.5px] leading-relaxed text-[#3A3A36]">
           {yaml}

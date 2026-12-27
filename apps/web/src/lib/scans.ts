@@ -5,7 +5,7 @@ import {
   type FindingRow,
   type ScanRow,
   type ScanWithChildren,
-} from "@scrut/db";
+} from "@orpe/db";
 import { reviveScanDates } from "./scan-dates";
 import {
   archiveKey,
@@ -13,7 +13,7 @@ import {
   deleteArchive,
   putArchive,
 } from "./archive-store";
-import { enrichFinding, type Finding as CoreFinding, type Severity, type Source } from "@scrut/core";
+import { enrichFinding, type Finding as CoreFinding, type Severity, type Source } from "@orpe/core";
 
 /**
  * Convex-backed scan store — the replacement for the in-memory mock store.
@@ -161,7 +161,7 @@ function toScan(scan: ScanWithChildren): ScanRecord {
 
     "Same project" is the source name, lightly normalized — browsers append
     " (1)" when a file is saved twice and the copy and its original are one
-    project; "scrut-live" and "scrut-live2" are two projects. Only terminal
+    project; "orpe-live" and "orpe-live2" are two projects. Only terminal
     runs (done / failed) are removable, so a sweep never severs a worker still
     writing into a live run, and only runs older than the keeper die, so an
     interleaved pair of live runs can never delete the newer one. */

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { data } from "@scrut/db";
+import { data } from "@orpe/db";
 
 /**
  * Soft backpressure for the scan queue.

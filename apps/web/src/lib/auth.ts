@@ -9,7 +9,7 @@
  * mutations that read `ownerId` each refuse a null owner.
  */
 import { auth, currentUser } from "@clerk/nextjs/server";
-import { data } from "@scrut/db";
+import { data } from "@orpe/db";
 import { isProRow, type BillingSummary } from "./billing";
 import { PRO_SCANS_PER_MONTH, TRIAL_SCANS_PER_DAY } from "./pricing";
 import {

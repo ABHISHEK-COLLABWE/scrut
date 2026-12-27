@@ -1,12 +1,12 @@
-# Scrut on every pull request.
+# Orpe on every pull request.
 #
-# Copy this to .github/workflows/scrut.yml in your repository, then add a
-# repository secret named SCRUT_TOKEN with a token minted at
-# https://securoapp.vercel.app/dashboard/continuous
+# Copy this to .github/workflows/orpe.yml in your repository, then add a
+# repository secret named ORPE_TOKEN with a token minted at
+# https://orpe.xyz/dashboard/continuous
 #
 # The check fails on a failed run, or on any critical or high finding. Adjust
 # the threshold at the bottom if you want warnings instead.
-name: Scrut
+name: Orpe
 
 on:
   pull_request:
@@ -27,10 +27,10 @@ jobs:
       - name: Start the scan
         id: start
         env:
-          SCRUT_TOKEN: ${{ secrets.SCRUT_TOKEN }}
+          ORPE_TOKEN: ${{ secrets.ORPE_TOKEN }}
         run: |
-          curl -sS -X POST "https://securoapp.vercel.app/api/ci/scan" \
-            -H "Authorization: Bearer $SCRUT_TOKEN" \
+          curl -sS -X POST "https://orpe.xyz/api/ci/scan" \
+            -H "Authorization: Bearer $ORPE_TOKEN" \
             -F "file=@../project.zip" > start.json
           cat start.json
           test "$(jq -r .ok start.json)" = "true"
@@ -38,12 +38,12 @@ jobs:
 
       - name: Wait for the verdict
         env:
-          SCRUT_TOKEN: ${{ secrets.SCRUT_TOKEN }}
+          ORPE_TOKEN: ${{ secrets.ORPE_TOKEN }}
         run: |
           id="${{ steps.start.outputs.id }}"
           for i in $(seq 1 60); do
-            curl -sS "https://securoapp.vercel.app/api/ci/scan/$id" \
-              -H "Authorization: Bearer $SCRUT_TOKEN" > report.json
+            curl -sS "https://orpe.xyz/api/ci/scan/$id" \
+              -H "Authorization: Bearer $ORPE_TOKEN" > report.json
             if [ "$(jq -r .done report.json)" = "true" ]; then break; fi
             sleep 10
           done

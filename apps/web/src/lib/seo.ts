@@ -13,7 +13,7 @@ import {
  *
  * Search engines and answer engines both need absolute URLs, one stable
  * description of the product, and pages that reference the same entities
- * instead of re-declaring them. The graph describes Scrut once here; every
+ * instead of re-declaring them. The graph describes Orpe once here; every
  * crawlable page contributes its own WebPage and Breadcrumb and points back
  * at the same Organization / WebSite / SoftwareApplication nodes.
  */
@@ -25,13 +25,13 @@ import {
  * actually resolves, because a canonical pointing at a dead deployment takes
  * the whole page out of the index.
  */
-const FALLBACK_SITE_URL = "https://securoapp.vercel.app";
+const FALLBACK_SITE_URL = "https://orpe.xyz";
 
 export const SITE_URL = (
   process.env.NEXT_PUBLIC_SITE_URL || FALLBACK_SITE_URL
 ).replace(/\/+$/, "");
-export const SITE_NAME = "Scrut";
-export const SITE_TITLE = "Scrut — security review for vibe-coded apps";
+export const SITE_NAME = "Orpe";
+export const SITE_TITLE = "Orpe — security review for vibe-coded apps";
 export const SITE_DESCRIPTION =
   "Upload your AI-built project. Deterministic scanners and an AI red team find what the code generator left open — evidence and a fix for every finding.";
 export const SUPPORT_EMAIL = LEGAL_PROFILE.supportEmail;
@@ -53,7 +53,7 @@ export const OG_IMAGE = {
   type: "image/jpeg",
   width: 1200,
   height: 630,
-  alt: "Scrut — security review built for the way you vibe-code",
+  alt: "Orpe — security review built for the way you vibe-code",
 };
 
 /**

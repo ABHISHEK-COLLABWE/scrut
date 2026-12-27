@@ -1,14 +1,14 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import type { Finding, RawFinding, RepoMap } from "@scrut/core";
+import type { Finding, RawFinding, RepoMap } from "@orpe/core";
 import {
   BlueTeamAssessmentSchema,
   JudgeReportSchema,
   SEVERITY_ORDER,
   normalizeRaw,
   riskScore,
-} from "@scrut/core";
+} from "@orpe/core";
 import type { Analyst, AnalystContext, AnalystResult } from "./interface.js";
 import { BT_SYSTEM, JUDGE_SYSTEM, untrusted } from "./prompts.js";
 import { isSecretBearingPath } from "./digest-scope.js";

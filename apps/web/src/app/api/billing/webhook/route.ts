@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import type DodoPayments from "dodopayments";
-import { data } from "@scrut/db";
+import { data } from "@orpe/db";
 import {
   billingClient,
   isProProductId,

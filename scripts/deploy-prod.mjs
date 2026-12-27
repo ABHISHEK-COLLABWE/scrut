@@ -39,7 +39,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const webDir = root;
 const smoke = join(root, "scripts", "smoke-prod.mjs");
 
-const PROD_URL = "https://securoapp.vercel.app";
+const PROD_URL = "https://orpe.xyz";
 
 function run(cmd, args, opts = {}) {
   return execFileSync(cmd, args, { cwd: webDir, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], ...opts });

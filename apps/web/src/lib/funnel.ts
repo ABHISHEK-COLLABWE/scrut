@@ -1,4 +1,4 @@
-import { data } from "@scrut/db";
+import { data } from "@orpe/db";
 
 /**
  * First-party funnel tracking.

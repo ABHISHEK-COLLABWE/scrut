@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { data } from "@scrut/db";
+import { data } from "@orpe/db";
 import { getOwnerId } from "@/lib/auth";
 import { appUrl, billingClient } from "@/lib/billing";
 import { arcjetGuard } from "@/lib/arcjet";

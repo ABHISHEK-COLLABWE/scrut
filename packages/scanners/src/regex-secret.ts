@@ -1,6 +1,6 @@
 import { readFile, readdir, stat } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
-import type { RawFinding } from "@scrut/core";
+import type { RawFinding } from "@orpe/core";
 
 /**
  * Offline fallback secret scanner. Used when the gitleaks binary is not

@@ -172,10 +172,10 @@ export default function LandingBody({
                     <div className="lf-shot-front">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
-                        src="/dashboard-live-1600.webp?v=light10"
-                        srcSet="/dashboard-live-1600.webp?v=light10 1333w, /dashboard-live.webp?v=light10 2132w"
+                        src="/dashboard-live-1600.webp?v=light11"
+                        srcSet="/dashboard-live-1600.webp?v=light11 1333w, /dashboard-live.webp?v=light11 2132w"
                         sizes="(max-width: 768px) 100vw, 1200px"
-                        alt="Scrut dashboard with live scan"
+                        alt="Orpe dashboard with live scan"
                         loading="lazy"
                         decoding="async"
                         fetchPriority="low"
@@ -197,7 +197,7 @@ export default function LandingBody({
                     <i className="h-2 w-2 rounded-full bg-[#E0E0E0] sm:h-2.5 sm:w-2.5" />
                   </span>
                   <span className="min-w-0 flex-1 truncate rounded-md border border-[#EAEAEA] bg-white px-2.5 py-[3px] font-mono text-[10px] text-[#9A9AA2] sm:flex-none sm:px-3 sm:py-1 sm:text-[11px]">
-                    app.scrut.app/dashboard
+                    app.orpe.xyz/dashboard
                   </span>
                 </div>
 
@@ -206,10 +206,10 @@ export default function LandingBody({
                 <div className="relative">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
-                    src="/dashboard-live-1600.webp?v=light10"
-                    srcSet="/dashboard-live-1600.webp?v=light10 1333w, /dashboard-live.webp?v=light10 2132w"
+                    src="/dashboard-live-1600.webp?v=light11"
+                    srcSet="/dashboard-live-1600.webp?v=light11 1333w, /dashboard-live.webp?v=light11 2132w"
                     sizes="(max-width: 768px) 100vw, 1200px"
-                    alt="The Scrut dashboard: recent scans, their findings and the report for each one"
+                    alt="The Orpe dashboard: recent scans, their findings and the report for each one"
                     className="block aspect-[16/10] w-full object-cover object-top"
                     loading="lazy"
                     decoding="async"
@@ -261,7 +261,7 @@ export default function LandingBody({
                       src="/scan-demo.mp4?v=4"
                       type="video/mp4"
                       poster="/scan-demo-poster.jpg?v=4"
-                      ariaLabel="A Scrut scan, from the zip drop to the finished report"
+                      ariaLabel="A Orpe scan, from the zip drop to the finished report"
                     />
                   </div>
                   {/* eslint-disable-next-line @next/next/no-img-element */}

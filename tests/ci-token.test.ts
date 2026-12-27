@@ -11,7 +11,7 @@ const pollRoute = read("../apps/web/src/app/api/ci/scan/[id]/route.ts");
 describe("CI tokens", () => {
   it("mints a prefixed token whose label cannot be used as a secret", () => {
     const minted = mintCiToken();
-    expect(minted.token.startsWith("scrut_ci_")).toBe(true);
+    expect(minted.token.startsWith("orpe_ci_")).toBe(true);
     expect(minted.hash).toMatch(/^[0-9a-f]{64}$/);
     expect(minted.label).toContain("…");
     expect(minted.label.length).toBeLessThan(minted.token.length);
@@ -29,7 +29,7 @@ describe("CI tokens", () => {
       });
     const good = mintCiToken().token;
     expect(bearerToken(req(`Bearer ${good}`))).toBe(good);
-    expect(bearerToken(req("Bearer not-a-scrut-token"))).toBeNull();
+    expect(bearerToken(req("Bearer not-a-orpe-token"))).toBeNull();
     expect(bearerToken(req(`Basic ${good}`))).toBeNull();
     expect(bearerToken(req())).toBeNull();
     // Query parameters are not a fallback: a token in a URL leaks through logs.

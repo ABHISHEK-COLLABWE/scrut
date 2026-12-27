@@ -1,6 +1,6 @@
-# Scrut security stack
+# Orpe security stack
 
-Scrut has two different jobs, and the tools below belong to different ones:
+Orpe has two different jobs, and the tools below belong to different ones:
 
 | Lane | Tool | What it actually checks | How it runs here |
 |---|---|---|---|
@@ -49,16 +49,17 @@ the app's ZIP validation still runs. If WAF body inspection is mandatory, set
 ### Cloudflare WAF and Turnstile (optional)
 
 Cloudflare WAF is edge infrastructure like SafeLine: it needs a custom domain in
-a Cloudflare zone. The current `securoapp.vercel.app` hostname belongs to Vercel
-and cannot be proxied by a Cloudflare zone.
+a Cloudflare zone. `orpe.xyz` is served directly by Vercel's nameservers today,
+not a Cloudflare zone, so Cloudflare WAF is not in front of it; proxying the
+domain through Cloudflare would require moving its DNS into Cloudflare.
 
 Turnstile is the Cloudflare control that *can* be installed in the app. It is
 wired into the public waitlist and stays inactive until both Turnstile keys and
 `TURNSTILE_HOSTNAMES` are set. The server verifies the token with Siteverify and
 checks the returned action and hostname; it fails closed on a missing allowlist
 or a Siteverify outage. See [`cloudflare/README.md`](cloudflare/README.md) for
-the full topology, the environment variables, and the WAF rules to apply after a
-custom domain exists.
+the full topology, the environment variables, and the WAF rules to apply if the
+domain is moved into Cloudflare.
 
 ### MobSF (mobile)
 

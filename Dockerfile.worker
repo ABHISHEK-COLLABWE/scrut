@@ -6,7 +6,7 @@
 # claims them, assembles uploads, extracts untrusted archives, and writes the
 # report back to Convex. It is deliberately separate from the Vercel deploy.
 #
-# Build:  docker build -f Dockerfile.worker -t scrut-worker .
+# Build:  docker build -f Dockerfile.worker -t orpe-worker .
 # Run:    docker compose -f docker-compose.worker.yml up -d --build
 #
 # Production dependencies only: the worker runs TypeScript through jiti, so no
@@ -37,18 +37,18 @@ WORKDIR /app
 # read-only. JITI_FS_CACHE is disabled because the image has no writable
 # node_modules cache and the default tmp cache buys little for long scans.
 ENV NODE_ENV=production \
-    UPLOAD_DIR=/var/lib/scrut \
+    UPLOAD_DIR=/var/lib/orpe \
     SCAN_WORKER_HEALTH_PORT=8787 \
     JITI_FS_CACHE=false
 
-RUN mkdir -p /var/lib/scrut && chown node:node /var/lib/scrut
+RUN mkdir -p /var/lib/orpe && chown node:node /var/lib/orpe
 
 COPY --from=deps --chown=node:node /app/node_modules ./node_modules
 COPY --chown=node:node package.json package-lock.json ./
 COPY --chown=node:node apps ./apps
 COPY --chown=node:node packages ./packages
 
-# @scrut/db imports the generated Convex API at runtime, so this directory is
+# @orpe/db imports the generated Convex API at runtime, so this directory is
 # part of the application, not a build-only artefact.
 COPY --chown=node:node convex/_generated ./convex/_generated
 COPY --chown=node:node scripts/scan-worker.ts ./scripts/scan-worker.ts

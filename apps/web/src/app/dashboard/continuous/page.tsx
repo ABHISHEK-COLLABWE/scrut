@@ -6,7 +6,7 @@ import { SITE_URL } from "@/lib/seo";
 import CiTokens from "@/components/CiTokens";
 
 export const metadata: Metadata = {
-  title: "Continuous scanning — Scrut",
+  title: "Continuous scanning — Orpe",
   robots: { index: false, follow: false },
 };
 

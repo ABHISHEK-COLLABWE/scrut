@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { data } from "@scrut/db";
-import { describeAnalystConfig } from "@scrut/analyst";
+import { data } from "@orpe/db";
+import { describeAnalystConfig } from "@orpe/analyst";
 import { describeBillingConfig } from "@/lib/billing";
 import { queueDepthLimit } from "@/lib/queue";
 

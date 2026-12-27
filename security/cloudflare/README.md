@@ -1,4 +1,4 @@
-# Cloudflare protection for Scrut
+# Cloudflare protection for Orpe
 
 There are three different things people mean by "the Cloudflare skill". They do
 not do the same job:
@@ -6,17 +6,18 @@ not do the same job:
 | Thing | What it is | Can this app install it? |
 |---|---|---|
 | [cloudflare/security-audit-skill](https://github.com/cloudflare/security-audit-skill) | An agent workflow that audits source code for vulnerabilities. It does not sit in the request path. | It audits the repo; it protects nothing at runtime. |
-| [Cloudflare WAF](https://developers.cloudflare.com/waf/) | Managed/custom rules at Cloudflare's edge. | Only for a **custom domain in a Cloudflare zone** you own. It cannot front `securoapp.vercel.app`. |
+| [Cloudflare WAF](https://developers.cloudflare.com/waf/) | Managed/custom rules at Cloudflare's edge. | Only for a **custom domain in a Cloudflare zone** you own. It cannot front `orpe.xyz` while its DNS stays on Vercel's nameservers. |
 | [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/) | A bot-verification widget plus server-side Siteverify. | **Yes.** It is wired into the public waitlist in this repo. |
 
 ## What this app is
 
 - Next.js 15 App Router on Vercel, with Convex as the datastore and Clerk for
   authentication.
-- The public hostname in code is `https://securoapp.vercel.app`.
-- `*.vercel.app` is Vercel-owned. Cloudflare cannot create a zone for it, so a
-  Cloudflare WAF cannot be put in front of the current hostname. A custom domain
-  is a prerequisite, not a code change.
+- The public hostname is `https://orpe.xyz`, served by Vercel.
+- `orpe.xyz` currently uses Vercel's nameservers (`ns1.vercel-dns.com` /
+  `ns2.vercel-dns.com`), so Cloudflare cannot create a zone for it unless DNS is
+  moved to Cloudflare. A Cloudflare-fronted zone is a DNS change, not a code
+  change.
 - The app already has its own layers: CSP/security headers in
   `apps/web/src/middleware.ts`, per-IP and per-account limits in
   `lib/rate-limit.ts` and `lib/arcjet.ts`, and optional SafeLine WAF
@@ -50,13 +51,13 @@ Files:
 ### Enable it
 
 Create a widget in **Cloudflare dashboard → Turnstile → Add widget**. Add every
-hostname the form is served from (for example `securoapp.vercel.app`; add
+hostname the form is served from (for example `orpe.xyz`; add
 `localhost` only for local development). Then set:
 
 ```bash
 NEXT_PUBLIC_TURNSTILE_SITE_KEY=0x4AAAA...
 TURNSTILE_SECRET_KEY=0x4AAAA...
-TURNSTILE_HOSTNAMES=securoapp.vercel.app
+TURNSTILE_HOSTNAMES=orpe.xyz
 ```
 
 The site key is public and is inlined at build time. The secret is server-only;
@@ -77,17 +78,18 @@ action, wrong hostname, unsuccessful verdict, network failure and non-2xx.
 A real end-to-end check needs a real widget and token; use Cloudflare's test
 keys only for wiring checks, never in production.
 
-## WAF: what to do once there is a custom domain
+## WAF: what to do if you move the domain into Cloudflare
 
 Cloudflare WAF is the layer that protects every route from SQLi/XSS/bad bots and
 volumetric abuse. It is configured in the Cloudflare zone, not imported into
-Next.js.
+Next.js. `orpe.xyz` is already on the Vercel project and its canonical URLs are
+set; the remaining work is a DNS move.
 
-1. Add a custom domain to the Vercel project (for example `scrut.example.com`)
-   and update `APP_URL`, Clerk allowed origins/redirects, and `SITE_URL` in
-   `apps/web/src/lib/seo.ts`.
-2. Add the domain as a zone in Cloudflare, point its nameservers at Cloudflare,
-   and proxy the Vercel DNS target (orange cloud).
+1. Confirm `APP_URL` is `https://orpe.xyz` and that Clerk allows the origin.
+2. Add `orpe.xyz` as a zone in Cloudflare, point its nameservers at Cloudflare
+   (replacing Vercel's), and recreate the Vercel DNS target (apex A records and
+   `www` CNAME from `vercel domains verify orpe.xyz`) with the orange cloud
+   proxy enabled.
 3. Set SSL/TLS to **Full (strict)**. Vercel's certificate must be valid for the
    custom domain.
 4. Enable the **Cloudflare Managed Ruleset** and the **OWASP Core Ruleset** in
@@ -110,17 +112,17 @@ Next.js.
 
 ### Why not point WAF at the Vercel hostname?
 
-Cloudflare only proxies hostnames in a zone you control. `vercel.app` belongs to
-Vercel. You can put a custom domain in front of Vercel and proxy that, but the
-underlying `*.vercel.app` hostname remains directly reachable unless you also
-restrict it at Vercel. That is the same origin-bypass problem described by
-Cloudflare's origin-protection guidance; this app's Vercel deployment has no
-origin server or firewall for this repo to configure.
+Cloudflare only proxies hostnames in a zone you control. `orpe.xyz` uses
+Vercel's nameservers today, and the underlying `*.vercel.app` deployment aliases
+belong to Vercel and remain directly reachable unless you also restrict them at
+Vercel. That is the same origin-bypass problem described by Cloudflare's
+origin-protection guidance; this app's Vercel deployment has no origin server or
+firewall for this repo to configure.
 
 ## What is deliberately not claimed
 
 - No Cloudflare WAF rule has been applied. There is no Cloudflare zone or API
-  token in this workspace, and the app is still on `securoapp.vercel.app`.
+  token in this workspace; `orpe.xyz` is served directly by Vercel.
 - Turnstile is wired and unit-tested, but it is inactive until the two keys and
   the hostname allowlist are set in the deployment environment.
 - The Cloudflare `security-audit-skill` is an audit workflow, not a runtime

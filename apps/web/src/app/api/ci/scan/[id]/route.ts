@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { data } from "@scrut/db";
+import { data } from "@orpe/db";
 import { getScan } from "@/lib/scans";
 import { bearerToken, hashCiToken } from "@/lib/ci-token";
 
@@ -9,7 +9,7 @@ export const runtime = "nodejs";
  * CI poll: report one scan's progress and verdict.
  *
  *   GET /api/ci/scan/:id
- *   Authorization: Bearer scrut_ci_…
+ *   Authorization: Bearer orpe_ci_…
  *
  * The token's owner is the only account that can read the scan, so a leaked
  * scan id is not a leak of the report. Answer shape is stable for the GitHub

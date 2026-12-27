@@ -1,4 +1,4 @@
-import type { Finding, RawFinding, RepoMap } from "@scrut/core";
+import type { Finding, RawFinding, RepoMap } from "@orpe/core";
 
 export interface AnalystEvent {
   agent: "SYSTEM" | "RT-01" | "BT-02" | "JUDGE";

@@ -5,7 +5,7 @@ import { ensureUser, getDashboardContext, getOwnerId } from "@/lib/auth";
 import DashboardView from "./DashboardView";
 
 export const metadata: Metadata = {
-  title: "Dashboard — Scrut",
+  title: "Dashboard — Orpe",
   robots: { index: false, follow: false },
 };
 

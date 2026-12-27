@@ -1,4 +1,4 @@
-# Scrut — Pre-Launch Security Audit
+# Orpe — Pre-Launch Security Audit
 
 > **Historical record.** This audit was written before the Clerk + Convex
 > migration. It documents the threat model and the bugs that were found and
@@ -104,7 +104,7 @@ was the single most dangerous thing in the codebase.
 |---|---|---|
 | Untrusted child can't read our secrets | ✅ fixed | `live-target.ts` spawned with `env: { ...process.env, PORT, NODE_ENV }`. An uploaded `server.js` could read `CONVEX_ADMIN_KEY`, `AI_API_KEY`, and `SMTP_PASS`, and could also call the backend's internal functions and read, alter, or delete every customer row. Replaced with `sandboxEnv()` — an explicit allowlist of `PATH`, `HOME`, `TMPDIR`, `LANG`, `PORT`, `NODE_ENV` only. |
 | Process isolation for untrusted code | ✅ guarded | Still shares the host with the worker when run in-process — so **production now refuses to start live DAST at all** unless `DAST_SANDBOX_URL` points at the disposable sandbox worker (`sandbox/README.md`, one-shot Fly Machine per scan, no secrets mounted, no route to internal services) or `DAST_ALLOW_INSECURE=1` accepts the risk explicitly. The guard (`assertLiveDastIsolation` in `live-target.ts`) is tested in `tests/dast-guard.test.ts`. A malicious upload also can no longer hide: the malware lens (`packages/scanners/src/malware.ts`) statically flags persistence, credential theft, destructive payloads and obfuscation, rendered as the report's "Suspicious code — flagged, never executed" section. |
-| Non-root container user | ✅ | The runtime stage creates and switches to `scrut` via `adduser`/`USER scrut` (image does `USER scrut`). Good — it limits the blast radius of the above. |
+| Non-root container user | ✅ | The runtime stage creates and switches to `orpe` via `adduser`/`USER orpe` (image does `USER orpe`). Good — it limits the blast radius of the above. |
 | `npm start` runs the upload's own script | ⚠️ | Booting via `npm start` executes the uploaded `package.json`'s start script and any npm lifecycle hooks. Same trust problem as above, same fix (container per scan, no secrets, no network). |
 
 ## 6. Auth and session handling

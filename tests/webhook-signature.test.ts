@@ -11,7 +11,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
  * window is enforced, and that a bad signature never reaches the database.
  */
 
-const KEY_BYTES = Buffer.from("scrut-webhook-test-secret-32-byte!!");
+const KEY_BYTES = Buffer.from("orpe-webhook-test-secret-32-byte!!");
 const SECRET = `whsec_${KEY_BYTES.toString("base64")}`;
 
 const h = vi.hoisted(() => ({
@@ -27,7 +27,7 @@ const h = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("@scrut/db", () => ({ data: h }));
+vi.mock("@orpe/db", () => ({ data: h }));
 
 const saved = {
   apiKey: process.env.DODO_PAYMENTS_API_KEY,

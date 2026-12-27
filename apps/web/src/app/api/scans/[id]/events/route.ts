@@ -1,4 +1,4 @@
-import { data } from "@scrut/db";
+import { data } from "@orpe/db";
 import { getOwnerId, ownsResource } from "@/lib/auth";
 import { rateLimit, tooMany } from "@/lib/rate-limit";
 

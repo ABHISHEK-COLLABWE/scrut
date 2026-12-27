@@ -2212,36 +2212,36 @@ body {
 }
 
 /* ------------------------------------------------------------------ */
-/* Scrut widget — the guide bot's thinking dots. The thoughtful pose  */
+/* Orpe widget — the guide bot's thinking dots. The thoughtful pose  */
 /* already says "at work"; these three beads echo it, rising and       */
 /* settling in a staggered wave so "Thinking" reads as alive.          */
 /* Compositor-only (transform + opacity); reduced-motion readers get   */
 /* calm static beads instead.                                          */
 /* ------------------------------------------------------------------ */
-@keyframes scrut-think {
+@keyframes orpe-think {
   0%, 80%, 100% { transform: translateY(0); opacity: 0.4; }
   40% { transform: translateY(-4px); opacity: 1; }
 }
 
-.scrut-think-dot {
+.orpe-think-dot {
   width: 5px;
   height: 5px;
   border-radius: 999px;
   background: currentColor;
-  animation: scrut-think 1.15s ease-in-out infinite;
+  animation: orpe-think 1.15s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .scrut-think-dot { animation: none; opacity: 0.55; }
+  .orpe-think-dot { animation: none; opacity: 0.55; }
 }
 
 /* The launcher's ambient speech bubble: each greeting fades in, rises a
    little and settles (keying the element per message replays the entrance).
    Compositor-only; the global reduced-motion killer flattens the entrance. */
-.scrut-bubble-in {
-  animation: scrut-bubble-in 0.4s cubic-bezier(0.32, 0.72, 0, 1) both;
+.orpe-bubble-in {
+  animation: orpe-bubble-in 0.4s cubic-bezier(0.32, 0.72, 0, 1) both;
 }
-@keyframes scrut-bubble-in {
+@keyframes orpe-bubble-in {
   from { opacity: 0; transform: translateY(6px) scale(0.97); }
   to { opacity: 1; transform: none; }
 }
@@ -2256,7 +2256,7 @@ body {
 /* glass: the panel is opaque, so the links keep their contrast        */
 /* whatever frame the video is on.                                     */
 /* ------------------------------------------------------------------ */
-.scrut-footer {
+.orpe-footer {
   position: relative;
   display: flex;
   flex-direction: column;
@@ -2268,12 +2268,12 @@ body {
   color: #fff;
 }
 
-.scrut-footer--minimal {
+.orpe-footer--minimal {
   min-height: 0;
 }
 
 /* ------------------------------------------------------------------ stage */
-.scrut-footer-stage {
+.orpe-footer-stage {
   position: relative;
   isolation: isolate;
   display: flex;
@@ -2283,7 +2283,7 @@ body {
   background: #0a1b28;
 }
 
-.scrut-footer-media {
+.orpe-footer-media {
   position: absolute;
   inset: 0;
   z-index: 0;
@@ -2291,7 +2291,7 @@ body {
   pointer-events: none;
 }
 
-.scrut-footer-media video {
+.orpe-footer-media video {
   position: absolute;
   inset: 0;
   display: block;
@@ -2304,7 +2304,7 @@ body {
 
 /* Light hand on the grade: the eyebrow and headline sit on open sky, so the
    scrim only needs to hold the left edge and the seam into the black panel. */
-.scrut-footer-scrim {
+.orpe-footer-scrim {
   position: absolute;
   inset: 0;
   background:
@@ -2322,7 +2322,7 @@ body {
     );
 }
 
-.scrut-footer-hero {
+.orpe-footer-hero {
   position: relative;
   z-index: 1;
   display: flex;
@@ -2337,7 +2337,7 @@ body {
     clamp(64px, 9vh, 120px);
 }
 
-.scrut-footer-eyebrow {
+.orpe-footer-eyebrow {
   margin: 0;
   font-size: 12.5px;
   font-weight: 500;
@@ -2347,7 +2347,7 @@ body {
   color: rgba(255, 255, 255, 0.9);
 }
 
-.scrut-footer-headline {
+.orpe-footer-headline {
   margin: 18px 0 0;
   max-width: 16em;
   font-family: var(--font-serif), ui-serif, Georgia, "Times New Roman", serif;
@@ -2359,7 +2359,7 @@ body {
   text-wrap: balance;
 }
 
-.scrut-footer-lede {
+.orpe-footer-lede {
   margin: 22px 0 0;
   max-width: 46ch;
   font-size: 15.5px;
@@ -2369,7 +2369,7 @@ body {
   color: rgba(255, 255, 255, 0.88);
 }
 
-.scrut-footer-cta {
+.orpe-footer-cta {
   display: inline-flex;
   align-items: center;
   margin-top: clamp(26px, 2.6vw, 36px);
@@ -2385,14 +2385,14 @@ body {
   transition: background-color 0.18s ease;
 }
 
-.scrut-footer-cta:hover {
+.orpe-footer-cta:hover {
   background: rgba(255, 255, 255, 0.88);
 }
 
 /* Rolling label: the current text lifts out while its twin rises into the
    same grid cell. The link keeps one accessible label; the twin is hidden
    from assistive technology. */
-.scrut-footer-roll {
+.orpe-footer-roll {
   position: relative;
   display: inline-grid;
   overflow: hidden;
@@ -2402,30 +2402,30 @@ body {
   vertical-align: middle;
 }
 
-.scrut-footer-roll-text {
+.orpe-footer-roll-text {
   grid-area: 1 / 1;
   display: block;
   transition: transform 520ms cubic-bezier(0.16, 1, 0.3, 1);
   will-change: transform;
 }
 
-.scrut-footer-roll-ghost {
+.orpe-footer-roll-ghost {
   transform: translateY(125%);
 }
 
-.scrut-footer-cta:hover .scrut-footer-roll-text:not(.scrut-footer-roll-ghost),
-.scrut-footer-cta:focus-visible
-  .scrut-footer-roll-text:not(.scrut-footer-roll-ghost) {
+.orpe-footer-cta:hover .orpe-footer-roll-text:not(.orpe-footer-roll-ghost),
+.orpe-footer-cta:focus-visible
+  .orpe-footer-roll-text:not(.orpe-footer-roll-ghost) {
   transform: translateY(-125%);
 }
 
-.scrut-footer-cta:hover .scrut-footer-roll-ghost,
-.scrut-footer-cta:focus-visible .scrut-footer-roll-ghost {
+.orpe-footer-cta:hover .orpe-footer-roll-ghost,
+.orpe-footer-cta:focus-visible .orpe-footer-roll-ghost {
   transform: translateY(0);
 }
 
 /* ------------------------------------------------------------------ panel */
-.scrut-footer-panel {
+.orpe-footer-panel {
   position: relative;
   z-index: 1;
   flex: none;
@@ -2435,20 +2435,20 @@ body {
     clamp(24px, 2.4vw, 36px);
 }
 
-.scrut-footer-panel-inner {
+.orpe-footer-panel-inner {
   width: 100%;
   max-width: 1600px;
   margin: 0 auto;
 }
 
-.scrut-footer-top {
+.orpe-footer-top {
   display: grid;
   grid-template-columns: minmax(0, 1.9fr) minmax(0, 3fr);
   gap: clamp(30px, 4.6vw, 84px);
   align-items: start;
 }
 
-.scrut-footer-lockup {
+.orpe-footer-lockup {
   display: inline-flex;
   align-items: center;
   gap: 10px;
@@ -2456,13 +2456,13 @@ body {
   text-decoration: none;
 }
 
-.scrut-footer-mark {
+.orpe-footer-mark {
   width: 30px;
   height: 30px;
   flex: none;
 }
 
-.scrut-footer-wordmark {
+.orpe-footer-wordmark {
   font-family: var(--font-serif), ui-serif, Georgia, "Times New Roman", serif;
   font-size: clamp(30px, 2.3vw, 40px);
   font-weight: 400;
@@ -2471,7 +2471,7 @@ body {
   white-space: nowrap;
 }
 
-.scrut-footer-tagline {
+.orpe-footer-tagline {
   margin: 14px 0 0;
   max-width: 38ch;
   font-size: 15px;
@@ -2481,13 +2481,13 @@ body {
   color: rgba(255, 255, 255, 0.58);
 }
 
-.scrut-footer-nav {
+.orpe-footer-nav {
   display: flex;
   justify-content: flex-end;
   gap: clamp(48px, 13vw, 240px);
 }
 
-.scrut-footer-col h3 {
+.orpe-footer-col h3 {
   margin: 0;
   font-size: 12.5px;
   font-weight: 500;
@@ -2498,7 +2498,7 @@ body {
   white-space: nowrap;
 }
 
-.scrut-footer-col ul {
+.orpe-footer-col ul {
   margin: 18px 0 0;
   padding: 0;
   list-style: none;
@@ -2507,7 +2507,7 @@ body {
   gap: 10px;
 }
 
-.scrut-footer-col a {
+.orpe-footer-col a {
   font-size: 15px;
   font-weight: 400;
   line-height: 1.3;
@@ -2517,18 +2517,18 @@ body {
   transition: opacity 0.18s ease;
 }
 
-.scrut-footer-col a:hover {
+.orpe-footer-col a:hover {
   opacity: 0.62;
 }
 
-.scrut-footer-rule {
+.orpe-footer-rule {
   width: 100%;
   height: 1px;
   margin-top: clamp(30px, 3vw, 46px);
   background: rgba(255, 255, 255, 0.18);
 }
 
-.scrut-footer-bottom {
+.orpe-footer-bottom {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2536,17 +2536,17 @@ body {
   margin-top: clamp(24px, 2.6vw, 38px);
 }
 
-.scrut-footer-legal-link {
+.orpe-footer-legal-link {
   color: rgba(255, 255, 255, 0.72);
   text-decoration: none;
   transition: color 0.18s ease;
 }
 
-.scrut-footer-legal-link:hover {
+.orpe-footer-legal-link:hover {
   color: #fff;
 }
 
-.scrut-footer-copy {
+.orpe-footer-copy {
   margin: 0;
   font-size: 13.5px;
   font-weight: 400;
@@ -2555,104 +2555,104 @@ body {
   color: rgba(255, 255, 255, 0.58);
 }
 
-.scrut-footer-socials {
+.orpe-footer-socials {
   display: flex;
   align-items: center;
   gap: clamp(24px, 2.4vw, 40px);
   flex: none;
 }
 
-.scrut-footer-socials a {
+.orpe-footer-socials a {
   width: clamp(26px, 1.7vw, 30px);
   height: clamp(26px, 1.7vw, 30px);
   color: #fff;
   transition: opacity 0.18s ease;
 }
 
-.scrut-footer-socials a:hover {
+.orpe-footer-socials a:hover {
   opacity: 0.66;
 }
 
-.scrut-footer-socials svg {
+.orpe-footer-socials svg {
   display: block;
   width: 100%;
   height: 100%;
   fill: currentColor;
 }
 
-.scrut-footer-socials--stroke svg {
+.orpe-footer-socials--stroke svg {
   fill: none;
   stroke: currentColor;
 }
 
-.scrut-footer a:focus-visible {
+.orpe-footer a:focus-visible {
   outline: 2px solid #fff;
   outline-offset: 3px;
 }
 
-.scrut-footer ::selection {
+.orpe-footer ::selection {
   background: #fff;
   color: #000;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .scrut-footer-roll-text {
+  .orpe-footer-roll-text {
     transition: none;
   }
 
-  .scrut-footer-media {
+  .orpe-footer-media {
     background: url("/footer-alpine-poster.webp") center / cover no-repeat;
   }
 
-  .scrut-footer-media video {
+  .orpe-footer-media video {
     display: none;
   }
 }
 
 @media (max-width: 900px) {
-  .scrut-footer-top {
+  .orpe-footer-top {
     grid-template-columns: minmax(0, 1fr);
     gap: 34px;
   }
 
-  .scrut-footer-nav {
+  .orpe-footer-nav {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 28px 20px;
   }
 
-  .scrut-footer-panel {
+  .orpe-footer-panel {
     padding-bottom: 28px;
   }
 }
 
 @media (max-width: 640px) {
-  .scrut-footer-bottom {
+  .orpe-footer-bottom {
     flex-wrap: wrap;
     align-items: flex-start;
     gap: 22px;
   }
 
-  .scrut-footer-socials {
+  .orpe-footer-socials {
     margin-left: auto;
   }
 
-  .scrut-footer-headline {
+  .orpe-footer-headline {
     max-width: 12ch;
   }
 }
 
 @media (max-width: 420px) {
-  .scrut-footer-hero {
+  .orpe-footer-hero {
     padding: 96px 18px 64px;
   }
 
-  .scrut-footer-panel {
+  .orpe-footer-panel {
     padding-left: 18px;
     padding-right: 18px;
   }
 
-  .scrut-footer-copy {
+  .orpe-footer-copy {
     font-size: 12.5px;
   }
 }

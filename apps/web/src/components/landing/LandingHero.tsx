@@ -245,9 +245,9 @@ export default function LandingHero() {
         </video>
 
         <header ref={headerRef} className={menuOpen ? "header menu-open" : "header"}>
-          <a className="brand" href="#screen" aria-label="Scrut home">
+          <a className="brand" href="#screen" aria-label="Orpe home">
             <BrandMark size={25} />
-            <span className="brand-name">Scrut</span>
+            <span className="brand-name">Orpe</span>
           </a>
 
           <div
@@ -318,7 +318,7 @@ export default function LandingHero() {
             </h1>
 
             <p className="hero-copy">
-              Point Scrut at your repo and a panel of AI agents — scanners, a red
+              Point Orpe at your repo and a panel of AI agents — scanners, a red
               team, a blue team and a judge — returns a prioritized report with a
               fix for every finding. In minutes, not sprints.
             </p>

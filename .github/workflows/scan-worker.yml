@@ -63,7 +63,7 @@ jobs:
           PANEL_SIZE: "2"
           MODEL_ALLOW_PRICED: "1"
           MAX_UPLOAD_MB: "500"
-          UPLOAD_DIR: /tmp/scrut
+          UPLOAD_DIR: /tmp/orpe
           SCAN_WORKER_CONCURRENCY: "1"
           SCAN_WORKER_POLL_MS: "2000"
           SCAN_TIMEOUT_MS: "600000"
@@ -72,7 +72,7 @@ jobs:
           JITI_FS_CACHE: "false"
         run: |
           set +e
-          mkdir -p /tmp/scrut
+          mkdir -p /tmp/orpe
           # Stop well before the 6h job ceiling so the worker can release any
           # active lease and the pending run can take over seamlessly.
           timeout --signal=TERM --kill-after=45s 19200s \

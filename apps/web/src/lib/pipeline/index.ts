@@ -12,15 +12,15 @@ import {
   normalizeRaw,
   riskScore,
   type Finding,
-} from "@scrut/core";
-import { runDeterministicScanners, runLiveDast, runZapScan } from "@scrut/scanners";
+} from "@orpe/core";
+import { runDeterministicScanners, runLiveDast, runZapScan } from "@orpe/scanners";
 import {
   createAnalystFromEnv,
   type AnalystContext,
   type AnalystEvent,
   type AnalystResult,
-} from "@scrut/analyst";
-import { data } from "@scrut/db";
+} from "@orpe/analyst";
+import { data } from "@orpe/db";
 import { UserSafeError, userSafeFailureLine } from "../failure.js";
 import { deleteArchive, getArchive } from "../archive-store.js";
 import { runPresenceAudit } from "../presence-node.js";
@@ -64,7 +64,7 @@ const UPLOAD_DIR = process.env.UPLOAD_DIR?.trim()
     // ESLint's `cwd` rejects one with "'cwd' must be an absolute path". Resolve
     // against the process cwd so the value stays portable.
     resolve(process.env.UPLOAD_DIR.trim())
-  : join(tmpdir(), "scrut");
+  : join(tmpdir(), "orpe");
 const WORK_DIR = join(UPLOAD_DIR, "work");
 const MAX_ARCHIVE_BYTES =
   configuredUploadMb(process.env.MAX_UPLOAD_MB) * 1024 * 1024;

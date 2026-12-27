@@ -1,4 +1,4 @@
-import type { RawFinding } from "@scrut/core";
+import type { RawFinding } from "@orpe/core";
 import { bootLiveTarget, killLiveTarget, type LiveTarget } from "./live-target.js";
 import { NucleiScanner } from "./nuclei.js";
 

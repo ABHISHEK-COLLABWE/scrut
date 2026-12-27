@@ -19,7 +19,7 @@ vi.mock("@clerk/nextjs/server", () => ({
   currentUser: h.currentUser,
 }));
 
-vi.mock("@scrut/db", () => ({
+vi.mock("@orpe/db", () => ({
   data: { users: { getByClerk: h.getByClerk } },
 }));
 

@@ -61,11 +61,11 @@ const nextConfig = {
   // The workspace packages ship TypeScript source (`main: ./src/index.ts`) and
   // use NodeNext-style `./foo.js` specifiers that point at `./foo.ts` files.
   // tsx resolves that natively in the worker, and tsc resolves it for
-  // typechecking, but webpack does not — so a runtime import of @scrut/core
+  // typechecking, but webpack does not — so a runtime import of @orpe/core
   // failed to build until these two settings were added. (Type-only imports
   // are erased at build time, which is why this only surfaced once the app
   // imported a function rather than a type.)
-  transpilePackages: ["@scrut/core", "@scrut/db", "@scrut/analyst", "@scrut/scanners"],
+  transpilePackages: ["@orpe/core", "@orpe/db", "@orpe/analyst", "@orpe/scanners"],
 
   // The SAST scanner drives ESLint programmatically, and ESLint discovers its
   // own internals with dynamic requires that a bundler cannot follow. Keeping
@@ -97,6 +97,15 @@ const nextConfig = {
     const immutable = [
       { key: "Cache-Control", value: "public, max-age=31536000, immutable" },
     ];
+    // Small UI art that is not versioned with `?v=`: let browsers keep it for
+    // a week and revalidate in the background instead of a conditional
+    // request on every page view.
+    const staticAsset = [
+      {
+        key: "Cache-Control",
+        value: "public, max-age=604800, stale-while-revalidate=86400",
+      },
+    ];
     return [
       { source: "/:all*(mp4|webm)", headers: immutable },
       { source: "/scan-demo-poster.jpg", headers: immutable },
@@ -108,6 +117,9 @@ const nextConfig = {
       { source: "/dashboard-live.webp", headers: immutable },
       { source: "/dashboard-live-1600.webp", headers: immutable },
       { source: "/dashboard-live.png", headers: immutable },
+      { source: "/bot/:path*", headers: staticAsset },
+      { source: "/logos/:path*", headers: staticAsset },
+      { source: "/footer-sky-poster.jpg", headers: staticAsset },
     ];
   },
 };

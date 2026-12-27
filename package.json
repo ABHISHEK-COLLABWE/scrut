@@ -1,8 +1,8 @@
 {
-  "name": "scrut",
+  "name": "orpe",
   "version": "0.1.0",
   "private": true,
-  "description": "Scrut — AI security review for vibe-coded apps",
+  "description": "Orpe — AI security review for vibe-coded apps",
   "workspaces": [
     "apps/*",
     "packages/*"

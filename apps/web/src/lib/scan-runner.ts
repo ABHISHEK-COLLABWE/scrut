@@ -1,4 +1,4 @@
-import { data } from "@scrut/db";
+import { data } from "@orpe/db";
 import { processScanJob } from "./pipeline/index.js";
 
 /** The minimal claim record the queue returns. */

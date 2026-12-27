@@ -13,7 +13,7 @@ import {
 
 export const FAQ_ITEMS = [
   {
-    q: "What does Scrut actually check?",
+    q: "What does Orpe actually check?",
     a: "Every scan runs the built-in deterministic scanners: 13 secret checks (11 credential patterns plus committed .env and secret-file detection), 11 static-analysis rules for injection, XSS and unsafe filesystem or process use, 12 malicious-code rules, and npm advisories for every lockfile in the archive — 36 fixed checks plus dependency advisories. Optional gitleaks, Semgrep and Nuclei packs add their own rules when enabled. Then an AI red team proposes up to 15 attack paths from the code, a blue team tries to refute them, and a judge keeps only the ones the code supports.",
   },
   {
@@ -22,7 +22,7 @@ export const FAQ_ITEMS = [
   },
   {
     q: "How is this different from a linter or GitHub Advanced Security?",
-    a: "Linters pattern-match source; Scrut works out exploit paths from your code, and probes the live URL when you give it one. The red team proposes how an attacker would chain the issues, the blue team kills false positives, and the judge keeps only findings with a working exploit path — so what you get is evidence, not noise.",
+    a: "Linters pattern-match source; Orpe works out exploit paths from your code, and probes the live URL when you give it one. The red team proposes how an attacker would chain the issues, the blue team kills false positives, and the judge keeps only findings with a working exploit path — so what you get is evidence, not noise.",
   },
   {
     q: "Can I try it before paying?",

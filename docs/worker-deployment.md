@@ -70,15 +70,15 @@ because Convex is unreachable or the worker is not claiming.
 Without Compose:
 
 ```bash
-docker build -f Dockerfile.worker -t scrut-worker .
-docker run -d --name scrut-worker --restart unless-stopped \
+docker build -f Dockerfile.worker -t orpe-worker .
+docker run -d --name orpe-worker --restart unless-stopped \
   --env-file .env.worker \
   -p 127.0.0.1:8787:8787 \
-  -v scrut-scratch:/var/lib/scrut \
+  -v orpe-scratch:/var/lib/orpe \
   --read-only --tmpfs /tmp:rw,noexec,nosuid,size=1g \
   --security-opt no-new-privileges:true --cap-drop ALL \
   --memory 4g --cpus 2 --pids-limit 256 \
-  scrut-worker
+  orpe-worker
 ```
 
 For a non-container host, the equivalent is:
@@ -191,7 +191,7 @@ AI_API_KEY                 optional but report quality drops without it
 AI_BASE_URL                optional
 AI_MODEL / AI_MODEL_RT     optional overrides
 ARCHIVE_S3_*               optional, must match web
-UPLOAD_DIR                 /var/lib/scrut in the image
+UPLOAD_DIR                 /var/lib/orpe in the image
 SCAN_WORKER_CONCURRENCY    1 by default
 SCAN_WORKER_HEALTH_PORT    8787 in the image; 0 disables
 SCAN_WORKER_POLL_MS        2000

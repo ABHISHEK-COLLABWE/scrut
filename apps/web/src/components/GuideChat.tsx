@@ -4,11 +4,11 @@ import Image from "next/image";
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 
 /**
- * The Scrut widget: the app-guide bot aboard every page ("Ask Scrut").
+ * The Orpe widget: the app-guide bot aboard every page ("Ask Orpe").
  *
  * The bot has two still poses, swapped by state:
  *   rest     — resting/smiling pose: sit at the lower corner as the launcher,
- *              and greet inside the panel ("Hi! I'm Scrut…")
+ *              and greet inside the panel ("Hi! I'm Orpe…")
  *   thinking — chin-on-hand pose while an answer is being prepared
  * (voice capture and speak-back are unchanged; see notes below.)
  *
@@ -32,9 +32,9 @@ interface GuideTurn {
 }
 
 const MAX_HISTORY = 8;
-const SPEAK_PREF_KEY = "scrut-guide-speak";
+const SPEAK_PREF_KEY = "orpe-guide-speak";
 
-/** Scrut's guide character: the Metalforge ghost, used for both poses. */
+/** Orpe's guide character: the Metalforge ghost, used for both poses. */
 const BOT_REST = "/bot/ghost.png";
 const BOT_THINKING = "/bot/ghost.png";
 /** The launcher uses the ghost's native glide/turn loop from Metalforge. */
@@ -49,7 +49,7 @@ const BOT_STILL = "/bot/ghost-still.png";
 const LAUNCHER_MESSAGE = "Feeling stuck, ask away.";
 
 /** Where the reader parked the launcher, so it stays there next visit. */
-const GUIDE_POS_KEY = "scrut-guide-pos";
+const GUIDE_POS_KEY = "orpe-guide-pos";
 type GuidePos = { x: number; y: number };
 
 /** Keep the whole launcher on screen, with an 8px breathing margin. */
@@ -215,7 +215,7 @@ export default function GuideChat() {
   }, []);
 
   useEffect(() => {
-    const row = document.querySelector(".scrut-footer-bottom");
+    const row = document.querySelector(".orpe-footer-bottom");
     if (!row || typeof IntersectionObserver === "undefined") return;
     const io = new IntersectionObserver((entries) => {
       setFooterRowVisible(entries[0]?.isIntersecting ?? false);
@@ -307,7 +307,7 @@ export default function GuideChat() {
 
   /**
    * ChatGPT-feel: the full answer arrives in one body, and the widget plays
-   * it back token by token so Scrut reads as composing out loud. The link
+   * it back token by token so Orpe reads as composing out loud. The link
    * chips land only once the words are all out. Reduced-motion users get
    * the whole reply at once — the thinking pose and dots already did the
    * "waiting" work.
@@ -402,7 +402,7 @@ export default function GuideChat() {
       if (clip) {
         setError("");
         const form = new FormData();
-        form.append("audio", clip, "scrut-guide.wav");
+        form.append("audio", clip, "orpe-guide.wav");
         if (speakPref) form.append("speak", "1");
         setBusy(true);
         try {
@@ -550,7 +550,7 @@ export default function GuideChat() {
             aria-hidden="true"
           >
             {bubbleText && (
-              <div className="scrut-bubble-in relative w-max max-w-72 rounded-xl border border-neutral-300 bg-white px-3.5 py-2.5 text-sm font-medium text-neutral-700 shadow-sm">
+              <div className="orpe-bubble-in relative w-max max-w-72 rounded-xl border border-neutral-300 bg-white px-3.5 py-2.5 text-sm font-medium text-neutral-700 shadow-sm">
                 {bubbleText}
                 <span
                   className={`absolute top-1/2 h-2.5 w-2.5 -translate-y-1/2 rotate-45 rounded-[2px] border-neutral-300 bg-white ${
@@ -572,8 +572,8 @@ export default function GuideChat() {
             }
             setOpen(true);
           }}
-          aria-label="Ask Scrut — open the guide chat"
-          title="Ask Scrut — drag me anywhere"
+          aria-label="Ask Orpe — open the guide chat"
+          title="Ask Orpe — drag me anywhere"
           onPointerEnter={showAnimatedBot}
           onFocus={showAnimatedBot}
           className="block rounded-full transition duration-200 hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900 focus-visible:ring-offset-2"
@@ -588,7 +588,7 @@ export default function GuideChat() {
             draggable={false}
             className="h-[88px] w-[88px] drop-shadow-[0_10px_20px_rgba(0,0,0,0.24)]"
           />
-          <span className="sr-only">Ask Scrut</span>
+          <span className="sr-only">Ask Orpe</span>
         </button>
       </div>
     );
@@ -598,7 +598,7 @@ export default function GuideChat() {
     <div
       className="fixed right-4 bottom-4 z-50 flex w-[min(92vw,24rem)] flex-col overflow-hidden rounded-2xl border border-neutral-200 bg-white/95 shadow-2xl backdrop-blur sm:right-6 sm:bottom-6"
       role="dialog"
-      aria-label="Ask Scrut guide chat"
+      aria-label="Ask Orpe guide chat"
       data-role="guide-chat-open"
     >
       <div className="flex items-center justify-between border-b border-neutral-200 bg-neutral-900 px-4 py-3 text-white">
@@ -611,7 +611,7 @@ export default function GuideChat() {
             unoptimized
             className="h-6 w-6"
           />
-          Ask Scrut
+          Ask Orpe
         </div>
         <div className="flex items-center gap-1.5">
           <button
@@ -645,14 +645,14 @@ export default function GuideChat() {
           <div className="flex items-start gap-3 py-1">
             <Image
               src={BOT_REST}
-              alt="Scrut, the guide bot, smiling at rest"
+              alt="Orpe, the guide bot, smiling at rest"
               width={96}
               height={96}
               unoptimized
               className="h-24 w-24 shrink-0"
             />
             <div className="rounded-2xl rounded-tl-sm border border-neutral-200 bg-white px-3 py-2 text-sm leading-relaxed text-neutral-700 shadow-sm">
-              <p className="font-medium text-neutral-900">Hey, I&apos;m Scrut. What&apos;s up?</p>
+              <p className="font-medium text-neutral-900">Hey, I&apos;m Orpe. What&apos;s up?</p>
               <p className="mt-1">
                 Ask me what this app does, where the demo lives, how a scan works, or what a plan
                 gets you. Hold <span aria-hidden="true">🎙</span> and just talk if typing&apos;s a hassle.
@@ -691,7 +691,7 @@ export default function GuideChat() {
           <div className="flex items-center gap-2">
             <Image
               src={BOT_THINKING}
-              alt="Scrut thinking"
+              alt="Orpe thinking"
               width={44}
               height={44}
               unoptimized
@@ -709,9 +709,9 @@ export default function GuideChat() {
               >
                 Thinking
                 <span className="flex items-baseline gap-[3px]" aria-hidden="true">
-                  <span className="scrut-think-dot" />
-                  <span className="scrut-think-dot" style={{ animationDelay: "150ms" }} />
-                  <span className="scrut-think-dot" style={{ animationDelay: "300ms" }} />
+                  <span className="orpe-think-dot" />
+                  <span className="orpe-think-dot" style={{ animationDelay: "150ms" }} />
+                  <span className="orpe-think-dot" style={{ animationDelay: "300ms" }} />
                 </span>
               </span>
             )}

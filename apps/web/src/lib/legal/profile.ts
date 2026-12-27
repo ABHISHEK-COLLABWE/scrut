@@ -6,18 +6,18 @@
  * changing them here changes the whole legal section in one edit.
  */
 export const LEGAL_PROFILE = {
-  product: "Scrut",
-  entity: "Scrut",
+  product: "Orpe",
+  entity: "Orpe",
   /** Short descriptor used in the first sentence of most documents. */
-  entityKind: "the operator of Scrut",
+  entityKind: "the operator of Orpe",
   address: "the address we provide on request through the contact below",
   jurisdiction: "India",
   governingLaw: "the laws of India",
   courts: "the courts of India",
-  privacyEmail: "privacy@scrut.app",
-  supportEmail: "support@scrut.app",
-  securityEmail: "security@scrut.app",
-  legalEmail: "legal@scrut.app",
+  privacyEmail: "privacy@orpe.xyz",
+  supportEmail: "support@orpe.xyz",
+  securityEmail: "security@orpe.xyz",
+  legalEmail: "legal@orpe.xyz",
   updated: "28 October 2026",
 } as const;
 

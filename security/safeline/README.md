@@ -1,18 +1,18 @@
-# SafeLine WAF in front of Scrut
+# SafeLine WAF in front of Orpe
 
 Upstream: <https://github.com/chaitin/SafeLine>
 
 SafeLine is a self-hosted reverse proxy and WAF. It is an **infrastructure**
 component: the Next.js app cannot install or start it, and Vercel cannot run it.
 Deploy it on a host with a public IP, point a hostname at it, and proxy to the
-Scrut deployment.
+Orpe deployment.
 
 ## Topology
 
 ```
-browser -> DNS: scrut.example.com
+browser -> DNS: orpe.example.com
         -> SafeLine (TLS + WAF + rate limits)
-        -> https://securoapp.vercel.app
+        -> https://orpe.xyz
 ```
 
 Use a custom domain. Do not point a production WAF at `*.vercel.app` and expect
@@ -33,8 +33,8 @@ create a site:
 
 | Field | Value |
 |---|---|
-| Domain | `scrut.example.com` |
-| Upstream | `https://securoapp.vercel.app` (HTTPS, port 443) |
+| Domain | `orpe.example.com` |
+| Upstream | `https://orpe.xyz` (HTTPS, port 443) |
 | TLS | certificate for the custom domain |
 | Protection | enable the OWASP-style rule set / CRS, bot and rate-limit rules |
 
@@ -44,7 +44,7 @@ internet (VPN/allowlist).
 ## App configuration after the proxy is live
 
 ```bash
-APP_URL=https://scrut.example.com
+APP_URL=https://orpe.example.com
 ```
 
 Also add that origin to Clerk's allowed origins/redirect URLs. The app's
@@ -64,7 +64,7 @@ through. Otherwise per-IP rate limits can be spoofed.
 ## Limits
 
 SafeLine protects traffic; it does not inspect source archives or produce
-Scrut findings. It is not a substitute for ZAP (DAST) or the source scanners.
+Orpe findings. It is not a substitute for ZAP (DAST) or the source scanners.
 
 **Direct uploads bypass the WAF's body inspection.** With
 `CHUNK_DIRECT_UPLOAD=1` (the default), archive slices go from the browser

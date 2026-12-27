@@ -1,4 +1,4 @@
-# OWASP ZAP daemon for Scrut
+# OWASP ZAP daemon for Orpe
 
 Upstream: <https://github.com/zaproxy/zaproxy>
 

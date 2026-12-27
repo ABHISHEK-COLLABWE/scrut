@@ -1,6 +1,6 @@
 import { readFile, readdir } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
-import type { RawFinding } from "@scrut/core";
+import type { RawFinding } from "@orpe/core";
 import type { Scanner } from "./types.js";
 
 interface AuditPackage {

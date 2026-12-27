@@ -20,7 +20,7 @@ import { createServer } from "node:http";
 import { hostname } from "node:os";
 import { randomUUID } from "node:crypto";
 import { config as loadEnv } from "dotenv";
-import { data } from "@scrut/db";
+import { data } from "@orpe/db";
 import { runClaimedScan } from "../apps/web/src/lib/scan-runner.js";
 
 // Shell/deployment variables win over files in production. For local dev the

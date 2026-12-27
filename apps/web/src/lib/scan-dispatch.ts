@@ -1,6 +1,6 @@
 import { after } from "next/server";
 import { randomUUID } from "node:crypto";
-import { data } from "@scrut/db";
+import { data } from "@orpe/db";
 import { runClaimedScan } from "./scan-runner.js";
 
 const INLINE_LEASE_MS = 90_000;

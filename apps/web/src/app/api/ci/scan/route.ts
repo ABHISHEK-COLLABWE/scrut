@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { revalidateTag } from "next/cache";
-import { data } from "@scrut/db";
+import { data } from "@orpe/db";
 import { createScan, scanListTag } from "@/lib/scans";
 import { dispatchInlineScan } from "@/lib/scan-dispatch";
 import { getScanAccess } from "@/lib/auth";
@@ -21,7 +21,7 @@ export const maxDuration = 60;
  * CI entry point: start a scan with a bearer token instead of a session.
  *
  *   POST /api/ci/scan
- *   Authorization: Bearer scrut_ci_…
+ *   Authorization: Bearer orpe_ci_…
  *   Content-Type: multipart/form-data
  *   file=@project.zip
  *
@@ -45,7 +45,7 @@ export async function POST(req: Request) {
   const raw = bearerToken(req);
   if (!raw) {
     return unauthorized(
-      "Send an API token: Authorization: Bearer scrut_ci_… Create one in the dashboard."
+      "Send an API token: Authorization: Bearer orpe_ci_… Create one in the dashboard."
     );
   }
 

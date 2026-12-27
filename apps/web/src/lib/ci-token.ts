@@ -3,11 +3,11 @@ import { createHash, randomBytes } from "node:crypto";
 /**
  * CI token minting and bearer parsing.
  *
- * Format: `scrut_ci_` + 32 random bytes (base64url). The raw value is shown
+ * Format: `orpe_ci_` + 32 random bytes (base64url). The raw value is shown
  * once, at creation. Only its SHA-256 digest is stored; lookups are by digest,
  * so the database never holds a usable credential.
  */
-const PREFIX = "scrut_ci_";
+const PREFIX = "orpe_ci_";
 
 export function mintCiToken(): {
   token: string;

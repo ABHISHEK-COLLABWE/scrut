@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { revalidateTag } from "next/cache";
-import { data } from "@scrut/db";
+import { data } from "@orpe/db";
 import { dispatchInlineScan } from "@/lib/scan-dispatch";
 import {
   getOwnerId,
