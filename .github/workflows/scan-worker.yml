@@ -49,11 +49,17 @@ jobs:
           CONVEX_URL: ${{ secrets.CONVEX_URL }}
           CONVEX_ADMIN_KEY: ${{ secrets.CONVEX_ADMIN_KEY }}
           AI_API_KEY: ${{ secrets.AI_API_KEY }}
-          AI_BASE_URL: https://openrouter.ai/api/v1
-          AI_MODEL_RECON: openai/gpt-oss-120b,openai/gpt-oss-20b,qwen/qwen3.8-27b
-          AI_MODEL_RT: openai/gpt-oss-120b,openai/gpt-oss-20b
-          AI_MODEL_BT: openai/gpt-oss-120b,openai/gpt-oss-20b
-          AI_MODEL_JUDGE: openai/gpt-oss-120b,openai/gpt-oss-20b
+          # 100milionseek free tier: one 100M-token allowance, 5 req/min, and a
+          # single chat model, so every role shares the same weights and the RT
+          # panel runs 1 seat. The AI budget is raised from the 90s default
+          # because recon + RT + BT + judge measured ~95s back-to-back here.
+          AI_BASE_URL: https://100milionseek.top/v1
+          AI_MODEL_RECON: deepseek-v4.1-flash-free
+          AI_MODEL_RT: deepseek-v4.1-flash-free
+          AI_MODEL_BT: deepseek-v4.1-flash-free
+          AI_MODEL_JUDGE: deepseek-v4.1-flash-free
+          AI_BUDGET_MS: "180000"
+          AI_BUDGET_URL_MS: "220000"
           PANEL_SIZE: "2"
           MODEL_ALLOW_PRICED: "1"
           MAX_UPLOAD_MB: "500"
