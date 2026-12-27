@@ -134,10 +134,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       className={`${refDisplay.variable} ${refSans.variable} ${jetbrains.variable} ${instrumentSerif.variable}`}
     >
       <body>
-        {/* Clerk is not a site-wide dependency. Its provider lives on the
-            routes that actually render account UI (product, legal, sign-in,
-            sign-up); the landing's account pill loads its own provider only
-            when a session cookie exists, and the scan surfaces never load
+        {/* Clerk is not a site-wide dependency. Its provider lives only on the
+            routes that actually render account UI (sign-in, sign-up); the
+            landing's account pill loads its own provider only when a session
+            cookie exists, and the marketing/content pages, legal pages and scan
+            surfaces render plain sign-in/sign-up links and never load
             clerk-js. That keeps ~357 KB of third-party auth JavaScript off the
             first paint for signed-out visitors. The boundary stays here as the
             net for a CDN blip — see ClerkAvailability. */}

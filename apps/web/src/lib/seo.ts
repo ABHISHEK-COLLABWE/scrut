@@ -40,8 +40,15 @@ export const SUPPORT_EMAIL = LEGAL_PROFILE.supportEmail;
 export const SECURITY_EMAIL = LEGAL_PROFILE.securityEmail;
 export const PRIVACY_EMAIL = LEGAL_PROFILE.privacyEmail;
 
-export const absoluteUrl = (path = "/") =>
-  new URL(path, `${SITE_URL}/`).toString();
+export const absoluteUrl = (path = "/") => {
+  const url = new URL(path, `${SITE_URL}/`);
+  // Next's metadata resolver renders the home URL as the bare origin
+  // (`https://orpe.xyz`), so the sitemap, JSON-LD, breadcrumbs and llms.txt
+  // spell it the same way instead of disagreeing over a trailing slash.
+  return url.pathname === "/" && !url.search && !url.hash
+    ? SITE_URL
+    : url.toString();
+};
 
 /**
  * The one social card the site uses, composed from the landing hero.
@@ -77,17 +84,21 @@ export function pageMetadata({
   description: string;
   openGraphType?: "website" | "article";
 }): Metadata {
+  // Next resolves a relative "/" against metadataBase to the bare origin;
+  // pass the explicit home URL so canonical and og:url match the sitemap and
+  // JSON-LD spelling (`https://orpe.xyz`) rather than relying on that quirk.
+  const canonical = path === "/" ? absoluteUrl("/") : path;
   return {
     title,
     description,
-    alternates: { canonical: path },
+    alternates: { canonical },
     openGraph: {
       type: openGraphType,
       siteName: SITE_NAME,
       locale: "en_US",
       title,
       description,
-      url: path,
+      url: canonical,
       images: [OG_IMAGE],
     },
     twitter: {
@@ -134,7 +145,7 @@ export function organizationNode(): Node {
     "@type": "Organization",
     "@id": ORGANIZATION_ID,
     name: SITE_NAME,
-    url: `${SITE_URL}/`,
+    url: absoluteUrl("/"),
     logo: {
       "@type": "ImageObject",
       url: absoluteUrl("/icon-512.png"),
@@ -166,7 +177,7 @@ export function websiteNode(): Node {
   return {
     "@type": "WebSite",
     "@id": WEBSITE_ID,
-    url: `${SITE_URL}/`,
+    url: absoluteUrl("/"),
     name: SITE_NAME,
     description: SITE_DESCRIPTION,
     inLanguage: "en",
@@ -179,7 +190,7 @@ export function softwareApplicationNode(): Node {
     "@type": "SoftwareApplication",
     "@id": APPLICATION_ID,
     name: SITE_NAME,
-    url: `${SITE_URL}/`,
+    url: absoluteUrl("/"),
     description: SITE_DESCRIPTION,
     applicationCategory: "SecurityApplication",
     applicationSubCategory: "Web application security scanner",
@@ -232,6 +243,10 @@ export function softwareApplicationNode(): Node {
   };
 }
 
+/** `@id` prefix for a page's fragment nodes; root keeps the conventional `/`. */
+const pageIdBase = (path: string) =>
+  path === "/" ? `${SITE_URL}/` : absoluteUrl(path);
+
 export function webPageNode({
   path,
   name,
@@ -249,7 +264,7 @@ export function webPageNode({
 }): Node {
   return {
     "@type": type,
-    "@id": `${absoluteUrl(path)}#webpage`,
+    "@id": `${pageIdBase(path)}#webpage`,
     url: absoluteUrl(path),
     name,
     description,
@@ -265,7 +280,7 @@ export function breadcrumbNode(
 ): Node {
   return {
     "@type": "BreadcrumbList",
-    "@id": `${absoluteUrl(items[items.length - 1]?.path ?? "/")}#breadcrumb`,
+    "@id": `${pageIdBase(items[items.length - 1]?.path ?? "/")}#breadcrumb`,
     itemListElement: items.map((item, index) => ({
       "@type": "ListItem",
       position: index + 1,
@@ -281,7 +296,7 @@ export function faqPageNode(
 ): Node {
   return {
     "@type": "FAQPage",
-    "@id": `${absoluteUrl(path)}#faq`,
+    "@id": `${pageIdBase(path)}#faq`,
     mainEntity: items.map((item) => ({
       "@type": "Question",
       name: item.q,

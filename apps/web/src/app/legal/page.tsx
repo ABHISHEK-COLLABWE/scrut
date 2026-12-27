@@ -8,17 +8,18 @@ import { breadcrumbNode, graph, pageMetadata, webPageNode } from "@/lib/seo";
 
 const DESCRIPTION =
   "Privacy, terms, billing, AI processing, security and enterprise documents for Orpe.";
+const TITLE = "Legal — privacy, terms and policies — Orpe";
 
 export const metadata: Metadata = pageMetadata({
   path: "/legal",
-  title: "Legal — Orpe",
+  title: TITLE,
   description: DESCRIPTION,
 });
 
 const LEGAL_GRAPH = graph(
   webPageNode({
     path: "/legal",
-    name: "Legal — Orpe",
+    name: TITLE,
     description: DESCRIPTION,
     type: "CollectionPage",
   }),

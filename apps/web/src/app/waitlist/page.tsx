@@ -41,7 +41,7 @@ import {
 export const revalidate = 60;
 
 const TITLE = "Orpe early access — security review for AI-built apps";
-const DESCRIPTION = `Join Orpe's early access list for new checks and product updates. Start a ${TRIAL_DAYS}-day free trial — ${TRIAL_SCANS_PER_DAY} scans a day — then Pro is $${PRO_MONTHLY_USD}/month for ${PRO_SCANS_PER_MONTH} scans of AI-built apps.`;
+const DESCRIPTION = `Join Orpe's early access list for new checks and product updates. Start a ${TRIAL_DAYS}-day free trial with ${TRIAL_SCANS_PER_DAY} scans a day, then Pro is $${PRO_MONTHLY_USD}/month for ${PRO_SCANS_PER_MONTH} scans.`;
 
 const YEARLY_AVAILABLE = yearlyPlanAvailable();
 const YEARLY_CLAUSE = YEARLY_AVAILABLE

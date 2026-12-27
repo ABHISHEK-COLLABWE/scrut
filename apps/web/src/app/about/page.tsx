@@ -37,7 +37,7 @@ import {
 
 const TITLE = "About Orpe — founder, mission and how it works";
 const DESCRIPTION =
-  "Orpe is a security review service for AI-built web apps, built by Abhishek Choudhary and open source under AGPL-3.0. What Orpe does, how it works and the principles behind it.";
+  "Orpe is a security review service for AI-built web apps by Abhishek Choudhary, open source under AGPL-3.0. What Orpe does, how it works and what it costs.";
 const REPO_URL = "https://github.com/ABHISHEK-COLLABWE/scrut";
 
 export const metadata: Metadata = pageMetadata({
@@ -94,7 +94,7 @@ export default function AboutPage() {
   return (
     <main className="landing min-h-screen">
       <JsonLd data={ABOUT_GRAPH} />
-      <SiteHeader />
+      <SiteHeader staticAuth />
 
       <section className="bg-white">
         <div className="mx-auto max-w-[1120px] px-6 pb-12 pt-16">

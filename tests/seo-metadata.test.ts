@@ -76,7 +76,9 @@ describe("per-page metadata", () => {
     // siteName and locale were the fields the hand-retyped pages dropped.
     expect(seo).toContain("siteName: SITE_NAME");
     expect(seo).toContain('locale: "en_US"');
-    expect(seo).toContain("alternates: { canonical: path }");
+    expect(seo).toContain("alternates: { canonical }");
+    // The home canonical keeps the trailing slash the sitemap and JSON-LD use.
+    expect(seo).toContain('const canonical = path === "/" ? absoluteUrl("/") : path;');
   });
 });
 
@@ -226,5 +228,46 @@ describe("FAQ copy", () => {
     const faq = await src("src/lib/faq.ts");
     expect(faq).toContain("deleted as soon as the scan finishes");
     expect(faq).not.toContain("length of the retention window");
+  });
+
+  it("quotes the yearly saving the same way llms.txt and the other pages do", async () => {
+    const faq = await src("src/lib/faq.ts");
+    expect(faq).toContain("PRO_YEARLY_SAVINGS_USD");
+    expect(faq).toContain("(saves $${PRO_YEARLY_SAVINGS_USD})");
+    expect(faq).not.toMatch(/months free/i);
+  });
+});
+
+describe("content pages stay Clerk-free", () => {
+  it("renders static auth links and drops the Clerk route wrappers", async () => {
+    for (const page of ["src/app/about/page.tsx", "src/app/product/page.tsx"]) {
+      expect(await src(page)).toContain("<SiteHeader staticAuth />");
+    }
+    expect(await src("src/components/LegalShell.tsx")).toContain(
+      "<SiteHeader minimal staticAuth />"
+    );
+    expect(await exists("src/app/about/layout.tsx")).toBe(false);
+    expect(await exists("src/app/product/layout.tsx")).toBe(false);
+    expect(await exists("src/app/legal/layout.tsx")).toBe(false);
+    const header = await src("src/components/SiteHeader.tsx");
+    expect(header).toContain("staticAuth");
+    expect(header).toContain('href="/sign-in"');
+    expect(header).toContain('href="/sign-up"');
+  });
+});
+
+describe("first impression and dead ends", () => {
+  it("puts an answer-first description of the real inputs under the home H1", async () => {
+    const hero = (await src("src/components/landing/LandingHero.tsx")).replace(/\s+/g, " ");
+    expect(hero).toContain("a zip, a single file or a live URL");
+    expect(hero).toContain("evidence and a fix for every finding");
+    expect(hero).not.toContain("Point Orpe at your repo");
+  });
+
+  it("serves a branded 404 with links back into the site and noindex", async () => {
+    const notFound = await src("src/app/not-found.tsx");
+    expect(notFound).toContain("robots: { index: false, follow: true }");
+    expect(notFound).toContain('href="/product"');
+    expect(notFound).toContain('href="/scan/demo"');
   });
 });

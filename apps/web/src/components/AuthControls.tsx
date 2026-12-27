@@ -2,6 +2,7 @@
 
 import { SignInButton, SignUpButton, UserButton, useAuth } from "@clerk/nextjs";
 import Link from "next/link";
+import { AUTH_BUTTON, AUTH_BUTTON_SHAPE } from "./authButton";
 import { useClerkLost } from "./ClerkAvailability";
 
 /**
@@ -19,12 +20,9 @@ import { useClerkLost } from "./ClerkAvailability";
  * primary CTA, minus the arrow. Signed in: the avatar's account menu, which
  * carries sign-out with it — there is no separate sign-out link to duplicate.
  */
-const BTN_SHAPE =
-  "inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-[10px] px-4 py-2.5 font-display text-[14px] font-semibold sm:px-5";
+const BTN = AUTH_BUTTON;
 
-const BTN = `${BTN_SHAPE} cursor-pointer bg-[#171717] text-white transition-colors hover:bg-[#2A2A2A]`;
-
-const PLACEHOLDER = `${BTN_SHAPE} select-none bg-[#ECECEA] text-transparent`;
+const PLACEHOLDER = `${AUTH_BUTTON_SHAPE} select-none bg-[#ECECEA] text-transparent`;
 
 export default function AuthControls() {
   const { isLoaded, isSignedIn } = useAuth();

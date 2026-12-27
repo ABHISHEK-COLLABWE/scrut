@@ -317,10 +317,14 @@ export default function LandingHero() {
               </span>
             </h1>
 
+            {/* Answer-first: the first sentence under the H1 names the real
+                inputs and outputs in ~46 words, so an answer engine quoting
+                the top of the page describes the product accurately. */}
             <p className="hero-copy">
-              Point Orpe at your repo and a panel of AI agents — scanners, a red
-              team, a blue team and a judge — returns a prioritized report with a
-              fix for every finding. In minutes, not sprints.
+              Drop in your project — a zip, a single file or a live URL — and a
+              panel of AI agents: scanners, a red team, a blue team and a judge.
+              You get a prioritized report with evidence and a fix for every
+              finding. In minutes, not sprints.
             </p>
 
             <div ref={ctasRef} className="hero-ctas">

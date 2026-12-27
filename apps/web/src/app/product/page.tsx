@@ -41,7 +41,7 @@ const TITLE = "Security scanning for AI-built apps — Orpe";
  */
 const UPLOAD_CAP = advertisedUploadMb();
 const YEARLY_AVAILABLE = yearlyPlanAvailable();
-const DESCRIPTION = `Upload a project up to ${UPLOAD_CAP} MB or scan a live URL. Orpe runs secret, static-analysis and dependency scanners plus an AI red team, and returns a ranked report with a fix for every finding.`;
+const DESCRIPTION = `Upload a project up to ${UPLOAD_CAP} MB or scan a live URL. Orpe runs secret, static-analysis and dependency scanners plus an AI red team, with a fix for every finding.`;
 
 export const metadata: Metadata = pageMetadata({
   path: "/product",
@@ -154,7 +154,7 @@ export default function ProductPage() {
   return (
     <main className="landing min-h-screen">
       <JsonLd data={PRODUCT_GRAPH} />
-      <SiteHeader />
+      <SiteHeader staticAuth />
 
       <section className="bg-white">
         <div className="mx-auto max-w-[1120px] px-6 pb-12 pt-16">
