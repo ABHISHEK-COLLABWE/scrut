@@ -1055,11 +1055,11 @@ html[data-clerk-session] .veproc2 .sign-up .roll-label {
   }
 
   .veproc2 .line-one {
-    transform: scaleX(.78);
+    transform: scaleX(.58);
   }
 
   .veproc2 .line-two {
-    transform: scaleX(.55);
+    transform: scaleX(.63);
   }
 
   .veproc2 .hero-title {

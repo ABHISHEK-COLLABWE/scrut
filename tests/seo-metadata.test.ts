@@ -257,6 +257,12 @@ describe("content pages stay Clerk-free", () => {
 });
 
 describe("first impression and dead ends", () => {
+  it("leads with the vulnerable-vibe-coded-apps promise", async () => {
+    const hero = (await src("src/components/landing/LandingHero.tsx")).replace(/\s+/g, " ");
+    expect(hero).toContain("Vibe-coded apps are vulnerable.");
+    expect(hero).toContain("We make sure yours isn’t.");
+  });
+
   it("puts an answer-first description of the real inputs under the home H1", async () => {
     const hero = (await src("src/components/landing/LandingHero.tsx")).replace(/\s+/g, " ");
     expect(hero).toContain("a zip, a single file or a live URL");

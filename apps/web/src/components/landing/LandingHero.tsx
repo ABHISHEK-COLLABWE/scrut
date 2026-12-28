@@ -310,10 +310,10 @@ export default function LandingHero() {
           <div className="hero-content">
             <h1 className="hero-title" id="hero-title">
               <span className="line line-one">
-                <span className="line-reveal">Security review built</span>
+                <span className="line-reveal">Vibe-coded apps are vulnerable.</span>
               </span>
               <span className="line line-two">
-                <span className="line-reveal">for the way you vibe-code.</span>
+                <span className="line-reveal">We make sure yours isn’t.</span>
               </span>
             </h1>
 

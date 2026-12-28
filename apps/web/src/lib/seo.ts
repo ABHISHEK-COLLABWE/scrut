@@ -31,7 +31,7 @@ export const SITE_URL = (
   process.env.NEXT_PUBLIC_SITE_URL || FALLBACK_SITE_URL
 ).replace(/\/+$/, "");
 /** Last substantive copy change across the public marketing pages (UTC). */
-export const CONTENT_MODIFIED = "2026-12-27T00:00:00.000Z";
+export const CONTENT_MODIFIED = "2026-12-29T00:00:00.000Z";
 export const SITE_NAME = "Orpe";
 export const SITE_TITLE = "Orpe — security review for vibe-coded apps";
 export const SITE_DESCRIPTION =
@@ -62,7 +62,7 @@ export const OG_IMAGE = {
   type: "image/jpeg",
   width: 1200,
   height: 630,
-  alt: "Orpe — security review built for the way you vibe-code",
+  alt: "Orpe — Vibe-coded apps are vulnerable. We make sure yours isn’t.",
 };
 
 /**
