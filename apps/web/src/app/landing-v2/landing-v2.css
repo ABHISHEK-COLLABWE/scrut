@@ -625,7 +625,6 @@ html[data-clerk-session] .veproc2 .sign-up .roll-label {
 .motion-pending .veproc2 .sign-up,
 .motion-pending .veproc2 .hero-account,
 .motion-pending .veproc2 .menu-toggle,
-.motion-pending .veproc2 .hero-copy,
 .motion-pending .veproc2 .primary-cta,
 .motion-pending .veproc2 .secondary-cta,
 .motion-pending .veproc2 .demo-card {
@@ -669,9 +668,13 @@ html[data-clerk-session] .veproc2 .sign-up .roll-label {
   to   { transform: translate3d(0, 0, 0) skewY(0deg); }
 }
 
+/* Transform-only on purpose: the answer-first paragraph under the H1 stays
+   painted from the first frame (never opacity: 0), so it is the page's
+   Largest Contentful Paint candidate at FCP instead of the late-mounted chat
+   launcher. */
 @keyframes entrance-copy {
-  from { opacity: 0; transform: translate3d(0, 8px, 0); }
-  to   { opacity: 1; transform: translate3d(0, 0, 0); }
+  from { transform: translate3d(0, 8px, 0); }
+  to   { transform: translate3d(0, 0, 0); }
 }
 
 @keyframes entrance-card {

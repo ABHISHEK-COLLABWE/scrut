@@ -39,8 +39,42 @@ const BOT_REST = "/bot/ghost.png";
 const BOT_THINKING = "/bot/ghost.png";
 /** The launcher uses the ghost's native glide/turn loop from Metalforge. */
 const BOT_ANIM = "/bot/ghost-anim.png";
-/** 5.8 KB first-paint pose; the 700 KB APNG swaps in on hover/focus. */
-const BOT_STILL = "/bot/ghost-still.png";
+
+/* Resting launcher ghost, traced from the 88px still and drawn inline as SVG.
+   The old bitmap mounted with the chat widget after the page settled and
+   became the phone's Largest Contentful Paint element at ~2.5s; inline SVG
+   paints with the button, stays crisp at every DPR, and never wins LCP. The
+   APNG swaps in on hover/focus. */
+const GHOST_OUTER_D =
+  "M38.1 8.5C39.6 8.4 41.1 8.4 42.5 8.5C43.9 8.6 45.0 8.7 46.6 9.1C48.3 9.6 50.8 10.6 52.3 11.3C53.8 11.9 54.5 12.5 55.6 13.3C56.7 14.0 57.8 14.9 58.9 15.9C59.9 16.9 61.1 18.2 62.0 19.3C62.9 20.3 63.3 20.9 64.0 22.1C64.7 23.3 65.5 25.1 66.0 26.4C66.5 27.6 66.8 28.8 67.0 29.8C67.2 30.8 66.4 29.1 67.4 32.4C68.4 35.6 71.5 44.6 72.9 49.4C74.3 54.1 75.3 58.3 75.9 61.0C76.5 63.8 76.3 64.4 76.4 65.9C76.4 67.4 76.4 68.9 76.3 69.9C76.1 70.9 75.7 71.3 75.3 71.8C74.8 72.3 74.4 72.6 73.8 72.9C73.1 73.1 72.4 73.3 71.3 73.4C70.1 73.4 69.1 73.6 67.0 73.1C64.9 72.6 60.2 70.4 58.4 70.3C56.5 70.1 56.6 71.7 55.9 72.1C55.1 72.6 54.5 72.7 53.9 72.9C53.3 73.0 53.0 73.1 52.3 73.1C51.5 73.1 50.0 72.8 49.4 72.9C48.7 73.0 48.9 73.0 48.4 73.6C47.8 74.3 46.8 76.0 46.0 76.9C45.2 77.8 44.3 78.4 43.4 78.9C42.5 79.4 41.4 79.7 40.5 79.9C39.6 80.0 39.0 79.9 38.3 79.8C37.5 79.6 36.9 79.4 36.3 79.1C35.6 78.8 35.2 78.7 34.3 78.0C33.3 77.3 32.3 76.4 30.8 74.8C29.2 73.1 27.2 70.8 25.1 67.9C23.0 65.0 20.0 60.4 18.1 57.3C16.3 54.1 15.1 51.4 14.1 48.9C13.1 46.3 12.3 44.6 12.0 42.0C11.7 39.4 11.8 36.1 12.1 33.5C12.5 30.9 13.6 28.1 14.3 26.3C14.9 24.4 15.6 23.5 16.3 22.4C16.9 21.3 17.5 20.5 18.1 19.6C18.8 18.8 19.4 18.0 20.3 17.1C21.1 16.3 22.2 15.2 23.3 14.4C24.3 13.5 25.3 12.8 26.5 12.1C27.7 11.4 29.1 10.8 30.4 10.3C31.6 9.8 32.6 9.4 33.9 9.1C35.2 8.8 36.7 8.6 38.1 8.5Z";
+const GHOST_FILL_D =
+  "M38.3 9.7C39.8 9.6 41.0 9.6 42.5 9.7C43.9 9.8 45.0 9.8 46.8 10.4C48.7 11.0 51.8 12.4 53.6 13.3C55.4 14.3 56.4 15.3 57.5 16.1C58.5 16.9 58.8 17.4 59.6 18.3C60.4 19.2 61.4 20.3 62.2 21.3C62.9 22.3 63.3 22.9 64.0 24.3C64.6 25.8 65.7 28.7 66.0 30.0C66.4 31.4 66.0 31.4 66.3 32.6C66.6 33.7 67.7 35.9 68.0 36.9C68.3 38.0 67.9 37.8 68.2 38.9C68.5 39.9 69.4 41.7 69.9 43.2C70.4 44.8 70.8 47.1 71.1 48.2C71.4 49.2 71.2 47.4 71.9 49.5C72.5 51.6 74.2 58.1 74.8 60.9C75.3 63.6 75.1 64.6 75.1 66.1C75.1 67.5 75.1 68.7 74.9 69.6C74.6 70.4 74.0 70.8 73.5 71.2C73.1 71.5 73.4 71.7 72.3 71.9C71.2 72.1 68.1 72.2 66.9 72.1C65.7 72.0 65.7 71.5 65.0 71.3C64.3 71.1 63.6 71.4 62.7 71.0C61.7 70.7 60.1 69.7 59.3 69.3C58.4 69.0 58.2 68.9 57.6 69.2C56.9 69.5 56.1 70.6 55.3 71.0C54.4 71.5 53.7 71.8 52.6 71.9C51.6 72.0 49.8 71.4 49.0 71.5C48.2 71.6 48.4 71.7 47.9 72.4C47.4 73.0 46.8 74.5 46.0 75.4C45.1 76.3 43.5 77.5 42.6 77.9C41.7 78.4 41.5 78.3 40.5 78.3C39.5 78.3 37.8 78.3 36.6 77.9C35.5 77.5 34.7 76.9 33.5 75.9C32.3 74.9 31.4 74.0 29.6 71.9C27.9 69.8 24.9 65.7 23.1 63.2C21.3 60.6 20.2 58.7 19.0 56.6C17.8 54.5 16.5 51.8 16.0 50.6C15.4 49.4 16.0 49.9 15.8 49.5C15.7 49.1 15.1 48.8 15.0 48.4C14.8 48.0 15.0 47.5 14.9 47.1C14.7 46.7 14.3 46.6 14.1 46.1C14.0 45.7 14.1 44.9 13.9 44.3C13.7 43.7 13.2 43.2 13.0 42.4C12.9 41.6 13.0 40.1 13.0 39.6C13.1 39.1 13.1 39.3 13.4 39.2C13.7 39.2 14.2 39.4 14.6 39.2C15.0 39.0 15.6 38.6 15.8 38.0C16.1 37.4 15.8 36.6 16.0 35.8C16.1 35.1 16.8 34.4 16.9 33.7C17.1 32.9 16.9 31.9 16.8 31.5C16.7 31.0 16.6 31.0 16.3 30.9C16.1 30.8 15.6 30.6 15.3 30.8C15.1 30.9 14.9 31.5 14.6 31.6C14.4 31.7 13.8 32.0 13.9 31.2C14.0 30.5 14.3 28.8 15.1 27.0C16.0 25.2 17.3 22.4 19.0 20.3C20.6 18.3 23.0 16.0 25.0 14.5C27.0 13.0 29.4 12.1 30.8 11.4C32.3 10.7 32.5 10.7 33.7 10.4C35.0 10.1 36.9 9.8 38.3 9.7Z";
+
+function GhostStill() {
+  return (
+    <svg
+      viewBox="0 0 88 88"
+      width={88}
+      height={88}
+      aria-hidden="true"
+      focusable="false"
+      className="h-[88px] w-[88px] drop-shadow-[0_10px_20px_rgba(0,0,0,0.24)]"
+    >
+      <defs>
+        <linearGradient id="orpe-guide-ghost-fill" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#f7f8f6" />
+          <stop offset="1" stopColor="#e2e4e1" />
+        </linearGradient>
+      </defs>
+      <path d={GHOST_OUTER_D} fill="#111815" />
+      <path d={GHOST_FILL_D} fill="url(#orpe-guide-ghost-fill)" />
+      <g fill="#0c0c0c">
+        <ellipse cx="15" cy="34.5" rx="4" ry="1.1" transform="rotate(-79.3 15 34.5)" />
+        <ellipse cx="22.7" cy="33.5" rx="4.6" ry="2.4" transform="rotate(-77 22.7 33.5)" />
+      </g>
+    </svg>
+  );
+}
 
 /**
  * The launcher's ambient speech bubble. One line, typed once when the
@@ -224,10 +258,10 @@ export default function GuideChat() {
     return () => io.disconnect();
   }, []);
   /* The 700 KB APNG is ambient decoration; it has no business competing with
-     the hero copy on first paint. Show the 5.8 KB still, and swap the native
-     loop in only when a pointer or keyboard focus reaches the launcher.
-     Reduced-motion users and phones keep the still: on a tall screen the loop
-     is pure weight with nowhere to glide. */
+     the hero copy on first paint. Show the inline SVG rest pose, and swap the
+     native loop in only when a pointer or keyboard focus reaches the launcher.
+     Reduced-motion users and phones keep the SVG pose: on a tall screen the
+     loop is pure weight with nowhere to glide. */
   const showAnimatedBot = useCallback(() => {
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
     if (
@@ -578,16 +612,20 @@ export default function GuideChat() {
           onFocus={showAnimatedBot}
           className="block rounded-full transition duration-200 hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900 focus-visible:ring-offset-2"
         >
-          <Image
-            src={animateBot ? BOT_ANIM : BOT_STILL}
-            alt=""
-            width={88}
-            height={88}
-            unoptimized
-            priority
-            draggable={false}
-            className="h-[88px] w-[88px] drop-shadow-[0_10px_20px_rgba(0,0,0,0.24)]"
-          />
+          {animateBot ? (
+            <Image
+              src={BOT_ANIM}
+              alt=""
+              width={88}
+              height={88}
+              unoptimized
+              priority
+              draggable={false}
+              className="h-[88px] w-[88px] drop-shadow-[0_10px_20px_rgba(0,0,0,0.24)]"
+            />
+          ) : (
+            <GhostStill />
+          )}
           <span className="sr-only">Ask Orpe</span>
         </button>
       </div>

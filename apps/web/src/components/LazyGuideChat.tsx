@@ -7,10 +7,11 @@ import { useEffect, useState } from "react";
  * The floating guide, loaded only after the page has settled.
  *
  * GuideChat is a support leaf, not part of the first screen. Importing it
- * directly from the root layout put its bundle and its bot image on every
- * route's critical path. `ssr: false` plus a short delay (or the first real
- * interaction) keeps the launcher available without letting it compete with
- * the hero for bandwidth or main-thread time.
+ * directly from the root layout put its bundle on every route's critical
+ * path. `ssr: false` plus a short delay (or the first real interaction) keeps
+ * the launcher available without letting it compete with the hero for
+ * bandwidth or main-thread time. The launcher's rest pose is inline SVG, so
+ * it can never become a late Largest Contentful Paint element.
  */
 const GuideChat = dynamic(() => import("./GuideChat"), { ssr: false });
 
