@@ -23,6 +23,17 @@ const CHECKS = [
   { name: "demo report", path: "/scan/demo", titleIncludes: "Live scan report" },
   { name: "waitlist", path: "/waitlist", titleIncludes: "Orpe early access" },
   { name: "about", path: "/about", titleIncludes: "About Orpe" },
+  { name: "guides index", path: "/guides", titleIncludes: "Guides" },
+  {
+    name: "vibe coding security guide",
+    path: "/guides/vibe-coding-security",
+    titleIncludes: "Vibe coding security",
+  },
+  {
+    name: "supabase security checklist",
+    path: "/guides/supabase-security-checklist",
+    titleIncludes: "Supabase security checklist",
+  },
 ];
 
 function findUrlStrings(value, found = []) {

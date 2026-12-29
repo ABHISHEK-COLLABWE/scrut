@@ -67,8 +67,14 @@ ${planLine}
 - Live demo report: ${absoluteUrl("/scan/demo")}
 - About Orpe: ${absoluteUrl("/about")}
 - Early access & product updates: ${absoluteUrl("/waitlist")}
+- Guides index: ${absoluteUrl("/guides")}
 - Legal index: ${absoluteUrl("/legal")}
 - Sitemap: ${absoluteUrl("/sitemap.xml")}
+
+## Guides
+
+- Vibe coding security: how to secure an app built with AI — ${absoluteUrl("/guides/vibe-coding-security")}: why AI-generated apps get breached (secrets in the browser, missing row-level security, endpoints that trust the client, injection, unvetted dependencies), a pre-launch checklist, step-by-step hardening and where Orpe fits.
+- Supabase security checklist — ${absoluteUrl("/guides/supabase-security-checklist")}: enable RLS with per-operation policies and grants, make views run as security_invoker, lock down security definer functions, secure storage buckets and API keys, rotate exposed keys and test policies as anon and authenticated users.
 
 ## Legal documents
 

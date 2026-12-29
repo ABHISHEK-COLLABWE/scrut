@@ -20,6 +20,17 @@ const COLUMNS: { title: string; links: FooterLink[] }[] = [
     ],
   },
   {
+    title: "Guides",
+    links: [
+      { label: "All guides", href: "/guides" },
+      { label: "Vibe coding security", href: "/guides/vibe-coding-security" },
+      {
+        label: "Supabase security checklist",
+        href: "/guides/supabase-security-checklist",
+      },
+    ],
+  },
+  {
     title: "Try it",
     links: [
       { label: "Live demo", href: "/scan/demo" },

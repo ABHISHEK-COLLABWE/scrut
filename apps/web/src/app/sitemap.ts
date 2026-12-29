@@ -4,9 +4,9 @@ import { CONTENT_MODIFIED, absoluteUrl, legalModifiedIso } from "@/lib/seo";
 
 /**
  * The crawlable surface: marketing pages, the demo report, the early access
- * list, the about page and the legal register. Dashboards, scan reports and
- * auth flows are excluded on purpose — they are per-person or redirect to
- * sign-in.
+ * list, the guides, the about page and the legal register. Dashboards, scan
+ * reports and auth flows are excluded on purpose — they are per-person or
+ * redirect to sign-in.
  *
  * `lastModified` comes from explicit copy dates, never the wall clock: a
  * timestamp that changes on every deploy teaches crawlers to distrust
@@ -40,6 +40,24 @@ export default function sitemap(): MetadataRoute.Sitemap {
       lastModified: CONTENT_MODIFIED,
       changeFrequency: "weekly",
       priority: 0.7,
+    },
+    {
+      url: absoluteUrl("/guides"),
+      lastModified: CONTENT_MODIFIED,
+      changeFrequency: "monthly",
+      priority: 0.8,
+    },
+    {
+      url: absoluteUrl("/guides/vibe-coding-security"),
+      lastModified: CONTENT_MODIFIED,
+      changeFrequency: "monthly",
+      priority: 0.9,
+    },
+    {
+      url: absoluteUrl("/guides/supabase-security-checklist"),
+      lastModified: CONTENT_MODIFIED,
+      changeFrequency: "monthly",
+      priority: 0.8,
     },
     {
       url: absoluteUrl("/about"),

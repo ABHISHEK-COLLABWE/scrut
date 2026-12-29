@@ -32,6 +32,8 @@ export const SITE_URL = (
 ).replace(/\/+$/, "");
 /** Last substantive copy change across the public marketing pages (UTC). */
 export const CONTENT_MODIFIED = "2026-12-29T00:00:00.000Z";
+/** First publication date of the guides (UTC). */
+export const GUIDE_PUBLISHED = "2026-12-29T00:00:00.000Z";
 export const SITE_NAME = "Orpe";
 export const SITE_TITLE = "Orpe — security review for vibe-coded apps";
 export const SITE_DESCRIPTION =
@@ -286,6 +288,80 @@ export function breadcrumbNode(
       position: index + 1,
       name: item.name,
       item: absoluteUrl(item.path),
+    })),
+  };
+}
+
+/**
+ * An Article node for the guides. It points at the same Person, Organization
+ * and WebPage ids as the rest of the graph, so a crawler resolves the author
+ * and publisher instead of reading an orphaned byline.
+ */
+export function articleNode({
+  path,
+  headline,
+  description,
+  datePublished = GUIDE_PUBLISHED,
+  dateModified = CONTENT_MODIFIED,
+  articleSection,
+}: {
+  path: string;
+  headline: string;
+  description: string;
+  datePublished?: string;
+  dateModified?: string;
+  articleSection?: string;
+}): Node {
+  return {
+    "@type": "Article",
+    "@id": `${pageIdBase(path)}#article`,
+    headline,
+    description,
+    inLanguage: "en",
+    datePublished,
+    dateModified,
+    author: {
+      "@type": "Person",
+      "@id": FOUNDER_ID,
+      name: FOUNDER.name,
+      url: absoluteUrl("/about"),
+    },
+    publisher: ORGANIZATION_REF,
+    image: {
+      "@type": "ImageObject",
+      url: absoluteUrl(OG_IMAGE.url),
+      width: OG_IMAGE.width,
+      height: OG_IMAGE.height,
+      caption: OG_IMAGE.alt,
+    },
+    mainEntityOfPage: { "@id": `${pageIdBase(path)}#webpage` },
+    isPartOf: WEBSITE_REF,
+    ...(articleSection ? { articleSection } : {}),
+  };
+}
+
+/** A HowTo whose visible step list is rendered from the same array. */
+export function howToNode({
+  path,
+  name,
+  description,
+  steps,
+}: {
+  path: string;
+  name: string;
+  description: string;
+  steps: { name: string; text: string }[];
+}): Node {
+  return {
+    "@type": "HowTo",
+    "@id": `${pageIdBase(path)}#howto`,
+    name,
+    description,
+    step: steps.map((step, index) => ({
+      "@type": "HowToStep",
+      position: index + 1,
+      name: step.name,
+      text: step.text,
     })),
   };
 }

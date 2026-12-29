@@ -45,9 +45,20 @@ describe("per-page metadata", () => {
       "src/app/legal/page.tsx",
       "src/app/legal/[slug]/page.tsx",
       "src/app/waitlist/page.tsx",
+      "src/app/guides/page.tsx",
+      "src/app/guides/vibe-coding-security/page.tsx",
+      "src/app/guides/supabase-security-checklist/page.tsx",
     ];
     for (const page of pages) {
-      expect(await src(page)).toContain("pageMetadata(");
+      const text = await src(page);
+      expect(text, page).toContain("pageMetadata(");
+      // Every literal description must fit the ~160-character snippet budget
+      // (home and the template-literal pages are covered by the schema test).
+      const description = /const DESCRIPTION =\s*\n?\s*"([^"]+)"/.exec(text)?.[1];
+      if (description) {
+        expect(description.length, page).toBeGreaterThan(40);
+        expect(description.length, page).toBeLessThanOrEqual(160);
+      }
     }
   });
 
@@ -64,6 +75,9 @@ describe("per-page metadata", () => {
       "src/app/sitemap.ts",
       "src/app/robots.ts",
       "src/app/llms.txt/route.ts",
+      "src/app/guides/page.tsx",
+      "src/app/guides/vibe-coding-security/page.tsx",
+      "src/app/guides/supabase-security-checklist/page.tsx",
     ];
     for (const file of files) {
       expect(await src(file)).not.toContain("https://securoapp.vercel.app");
@@ -103,6 +117,9 @@ describe("structured data", () => {
       "src/app/legal/page.tsx",
       "src/app/legal/[slug]/page.tsx",
       "src/app/waitlist/page.tsx",
+      "src/app/guides/page.tsx",
+      "src/app/guides/vibe-coding-security/page.tsx",
+      "src/app/guides/supabase-security-checklist/page.tsx",
     ]) {
       expect(await src(page)).toContain("<JsonLd");
     }
@@ -240,7 +257,13 @@ describe("FAQ copy", () => {
 
 describe("content pages stay Clerk-free", () => {
   it("renders static auth links and drops the Clerk route wrappers", async () => {
-    for (const page of ["src/app/about/page.tsx", "src/app/product/page.tsx"]) {
+    for (const page of [
+      "src/app/about/page.tsx",
+      "src/app/product/page.tsx",
+      "src/app/guides/page.tsx",
+      "src/app/guides/vibe-coding-security/page.tsx",
+      "src/app/guides/supabase-security-checklist/page.tsx",
+    ]) {
       expect(await src(page)).toContain("<SiteHeader staticAuth />");
     }
     expect(await src("src/components/LegalShell.tsx")).toContain(
@@ -249,10 +272,144 @@ describe("content pages stay Clerk-free", () => {
     expect(await exists("src/app/about/layout.tsx")).toBe(false);
     expect(await exists("src/app/product/layout.tsx")).toBe(false);
     expect(await exists("src/app/legal/layout.tsx")).toBe(false);
+    expect(await exists("src/app/guides/layout.tsx")).toBe(false);
+    expect(await exists("src/app/guides/vibe-coding-security/layout.tsx")).toBe(false);
+    expect(await exists("src/app/guides/supabase-security-checklist/layout.tsx")).toBe(false);
     const header = await src("src/components/SiteHeader.tsx");
     expect(header).toContain("staticAuth");
     expect(header).toContain('href="/sign-in"');
     expect(header).toContain('href="/sign-up"');
+  });
+});
+
+describe("guides", () => {
+  const PILLAR = "src/app/guides/vibe-coding-security/page.tsx";
+  const SUPABASE = "src/app/guides/supabase-security-checklist/page.tsx";
+  const INDEX = "src/app/guides/page.tsx";
+
+  it("shares one Article and HowTo helper built on the site entity ids", async () => {
+    const seo = await src("src/lib/seo.ts");
+    expect(seo).toContain("export function articleNode(");
+    expect(seo).toContain('"@type": "Article"');
+    expect(seo).toContain('"@type": "HowTo"');
+    expect(seo).toContain('"@type": "HowToStep"');
+    expect(seo).toContain("export const GUIDE_PUBLISHED");
+    expect(seo).toContain("publisher: ORGANIZATION_REF");
+    expect(seo).toMatch(/GUIDE_PUBLISHED = "\d{4}-\d{2}-\d{2}T/);
+    // /product now uses the same helper instead of an inline HowTo block.
+    const product = await src("src/app/product/page.tsx");
+    expect(product).toContain("howToNode({");
+    expect(product).not.toContain('"@type": "HowToStep"');
+  });
+
+  it("leads each guide with a 40–60 word direct answer under the H1", async () => {
+    for (const page of [PILLAR, SUPABASE]) {
+      const text = await src(page);
+      const answer = /const ANSWER =\s*\n?\s*"([^"]+)"/.exec(text)?.[1] ?? "";
+      const words = answer.trim().split(/\s+/).filter(Boolean);
+      expect(words.length, page).toBeGreaterThanOrEqual(40);
+      expect(words.length, page).toBeLessThanOrEqual(60);
+      // GuideHero renders the answer paragraph directly after <h1>.
+      expect(text).toContain("answer={ANSWER}");
+      expect(await src("src/components/guides/GuideChrome.tsx")).toMatch(
+        /<h1 className="guide-h1">\{title\}<\/h1>\s*<p className="guide-answer">\{answer\}<\/p>/
+      );
+    }
+  });
+
+  it("shows the byline and dates that match the schema", async () => {
+    const chrome = await src("src/components/guides/GuideChrome.tsx");
+    expect(chrome).toContain("<time dateTime={publishedIso}>");
+    expect(chrome).toContain("<time dateTime={updatedIso}>");
+    expect(chrome).toContain("Published");
+    expect(chrome).toContain("Updated");
+    for (const page of [PILLAR, SUPABASE]) {
+      const text = await src(page);
+      expect(text).toContain("publishedIso={GUIDE_PUBLISHED}");
+      expect(text).toContain("updatedIso={CONTENT_MODIFIED}");
+      expect(text).toContain("datePublished: GUIDE_PUBLISHED");
+      expect(text).toContain("dateModified: CONTENT_MODIFIED");
+      expect(text).toContain("articleNode({");
+      expect(text).toContain("breadcrumbNode([");
+      expect(text).toContain("{ name: \"Guides\", path: \"/guides\" }");
+      expect(text).toContain("faqPageNode(FAQ, PATH)");
+      // The visible FAQ and the FAQPage schema read the same array.
+      expect(text).toContain("<GuideFaq items={FAQ} />");
+      expect(text).toContain("<GuideToc");
+      expect(text).toContain("<GuideCta");
+    }
+  });
+
+  it("renders the Supabase HowTo steps from the same array as the schema", async () => {
+    const text = await src(SUPABASE);
+    expect(text).toContain("howToNode({");
+    expect(text).toContain("steps: STEPS");
+    expect(text).toContain("{STEPS.map((step) => (");
+    expect(text).toMatch(/const STEPS = \[[\s\S]*?name: "Enable RLS and fix the grants"/);
+    expect(text).toContain("security_invoker = true");
+    expect(text).toContain("set local role authenticated");
+    expect(text).toContain("storage.objects");
+    expect(text).toContain("sb_publishable_");
+    expect(text).toContain("sb_secret_");
+  });
+
+  it("links the guides to each other, the product pages and the free demo", async () => {
+    const pillar = await src(PILLAR);
+    for (const href of [
+      'href="/guides/supabase-security-checklist"',
+      'href="/product"',
+      'href="/scan/demo"',
+      "/sign-up",
+    ]) {
+      expect(pillar, href).toContain(href);
+    }
+    const supabase = await src(SUPABASE);
+    for (const href of [
+      'href="/guides/vibe-coding-security"',
+      'href="/product"',
+      'href="/scan/demo"',
+    ]) {
+      expect(supabase, href).toContain(href);
+    }
+    const index = await src(INDEX);
+    expect(index).toContain('href: "/guides/vibe-coding-security"');
+    expect(index).toContain('href: "/guides/supabase-security-checklist"');
+    expect(index).toContain('type: "CollectionPage"');
+  });
+
+  it("publishes all three guide URLs in the sitemap, llms.txt and footer", async () => {
+    const sitemap = await src("src/app/sitemap.ts");
+    for (const path of [
+      "/guides",
+      "/guides/vibe-coding-security",
+      "/guides/supabase-security-checklist",
+    ]) {
+      expect(sitemap, path).toContain(`absoluteUrl("${path}")`);
+    }
+    const llms = await src("src/app/llms.txt/route.ts");
+    for (const path of [
+      "/guides",
+      "/guides/vibe-coding-security",
+      "/guides/supabase-security-checklist",
+    ]) {
+      expect(llms, path).toContain(`absoluteUrl("${path}")`);
+    }
+    const footer = await src("src/components/SiteFooter.tsx");
+    for (const path of [
+      "/guides",
+      "/guides/vibe-coding-security",
+      "/guides/supabase-security-checklist",
+    ]) {
+      expect(footer, path).toContain(`href: "${path}"`);
+    }
+    const smoke = await readFile(new URL("../scripts/smoke-prod.mjs", import.meta.url), "utf8");
+    for (const path of [
+      "/guides",
+      "/guides/vibe-coding-security",
+      "/guides/supabase-security-checklist",
+    ]) {
+      expect(smoke, path).toContain(`path: "${path}"`);
+    }
   });
 });
 

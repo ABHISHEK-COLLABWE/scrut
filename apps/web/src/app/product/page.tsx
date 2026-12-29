@@ -18,6 +18,7 @@ import {
   breadcrumbNode,
   faqPageNode,
   graph,
+  howToNode,
   pageMetadata,
   webPageNode,
 } from "@/lib/seo";
@@ -132,18 +133,13 @@ const PRODUCT_GRAPH = graph(
     { name: "Home", path: "/" },
     { name: "Product", path: "/product" },
   ]),
-  {
-    "@type": "HowTo",
+  howToNode({
+    path: "/product",
     name: "Scan an AI-built app with Orpe",
     description:
       "Upload the project, let the deterministic scanners and AI red team probe it, then fix what the report ranks highest.",
-    step: STEPS.map((step, index) => ({
-      "@type": "HowToStep",
-      position: index + 1,
-      name: step.title,
-      text: step.body,
-    })),
-  },
+    steps: STEPS.map((step) => ({ name: step.title, text: step.body })),
+  }),
   faqPageNode(PRODUCT_FAQ, "/product")
 );
 
